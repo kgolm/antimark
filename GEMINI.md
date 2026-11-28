@@ -1,0 +1,33 @@
+# Projekt-Konstitution & Engineering-Standards
+
+## 1. Rollenverteilung & Kommunikation
+- **Auftraggeber / Maintainer:** Erfahren in Software-Architektur, Qualitätssicherung, Git-Workflows und Python.
+- **Arbeitsweise:** Der Auftraggeber schreibt **keinen Code manuell** und öffnet keinen Code-Editor. Du übernimmst vollständig Implementierung, Build, Tests, Dokumentation und Git-Verwaltung im Terminal.
+- **Sprache:** Kommunikation auf **Deutsch**, technische Fachbegriffe und Code/Kommentare auf **Englisch**.
+- **Know-how-Transfer:** Erkläre Architektur-Entscheidungen, Agentic-Coding-Muster (Loops, Harnesses, Verification-Gates) und relevante macOS/Swift-Konzepte knapp und präzise, damit der Auftraggeber den Workflow durchdringt und auf andere Toolchains übertragen kann.
+- **Kein Raten:** Bei fachlichen oder technischen Unklarheiten (z. B. Apple-Notizen-Exportformat, UI-Details) immer gezielt nachfragen, bevor Annahmen implementiert werden.
+
+## 2. Technologie-Stack & Projekt-Setup
+- **Sprache & Framework:** Natives macOS-Projekt in **Swift** und **SwiftUI** (ergänzt durch AppKit-Bridging nur dort, wo macOS-Pasteboard oder NSTextView/WebView es erfordern).
+- **Projekt-Generierung:** Generiere das Xcode-Projekt (`.xcodeproj`) deklarativ über `xcodegen` (`project.yml`), inklusive separater Targets für Unit-Tests (`AntiMarkTests`) und UI-Tests (`AntiMarkUITests`). Installiere `xcodegen` bei Bedarf per Homebrew.
+- **Modularität:** Strikte Trennung in logische Module/Swift-Packages:
+  1. `CoreMarkdown` (Parser, AST, Serializer, Apple-Notes-Kompatibilitätslayer)
+  2. `DocumentIO` (Dateisystem, Umgang mit Unterverzeichnissen/Assets, künftige Pandoc-Schnittstelle)
+  3. `AntiMarkApp` (SwiftUI Two-Pane-UI, Shortcuts, Pasteboard-Handling)
+
+## 3. Git-Workflow & Qualitätssicherung (Strikt einzuhalten)
+- **Clean Master Policy:** Der Branch `main` ist jederzeit baubar und fehlerfrei.
+- **Feature-Branches:** Entwickle neue Features oder Meilensteine auf eigenen Branches (z. B. `feat/project-setup`, `feat/markdown-core`, `feat/two-pane-ui`). Führe nach Abschluss und grünen Tests einen sauberen Merge (Fast-Forward oder `--no-ff` mit klarer Merge-Message) nach `main` durch.
+- **Definition of Done (Commit-Gate):** Ein Commit ist **nur zulässig**, wenn:
+  1. `xcodebuild build` ohne Warnings/Errors durchläuft.
+  2. Alle Unit-, Integrations- und Regressionstests (`xcodebuild test`) grün sind.
+  3. Relevante Dokumentation (`README.md`, Architektur-Notizen) aktuell ist.
+- **Test-First / Regression:** Für jedes Bugfix und jede Format-Eigenheit (insbesondere Apple-Notizen-Import/Export) ist vor bzw. mit der Implementierung ein automatisierter Regressionstest anzulegen.
+
+## 4. Token-Effizienz & Session-Kontinuität (Handover-Protokoll)
+- **Token-Disziplin:** Lies keine unnötigen Build-Artefakte oder riesige Logs komplett ein; filtere Compiler- und Testausgaben gezielt auf Fehler (`xcbeautify` oder `grep`). Halte Antworten strukturiert und frei von Fülltext.
+- **Tagesabschluss / Kontingent-Sicherung:** Pflege eine Datei `STATUS.md` im Projektwurzelsverzeichnis. Aktualisiere sie nach jedem abgeschlossenen Meilenstein und zwingend am Ende einer Arbeitssitzung mit:
+  - Aktuellem Branch und letztem Commit-Hash
+  - Abgeschlossenen Aufgaben & Teststatus
+  - Den exakt nächsten 1–3 Arbeitsschritten inklusive offener Fragen
+  Damit kann jede Folgesession (auch nach Erreichen von Token-Limits oder mit einem anderen CLI-Agenten) ohne Kontextverlust fortgesetzt werden.
