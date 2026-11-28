@@ -31,7 +31,7 @@ public enum PaneMode: String, CaseIterable, Identifiable, Sendable {
 }
 
 /// Per-window controller coordinating the source editor (`NSTextView`), offline preview (`WKWebView`),
-/// scroll synchronization, and formatting / checkbox actions.
+/// scroll synchronization, formatting actions, and Apple Notes clipboard operations.
 @MainActor
 @Observable
 final class EditorSessionController {
@@ -39,11 +39,13 @@ final class EditorSessionController {
     var editorScrollRatio: Double = 0.0
     var statusSummary: String = ""
     var attachmentCount: Int = 0
+    var alertMessage: String?
 
     weak var textView: NSTextView?
 
     private let engine = MarkdownEngine()
     private let store = DocumentStore()
+    private let pasteboardBridge = PasteboardBridge()
 
     func updateMetadata(text: String, fileURL: URL?) {
         let lines = text.isEmpty ? 0 : text.components(separatedBy: "\n").count
@@ -104,6 +106,69 @@ final class EditorSessionController {
         documentText.wrappedValue = updated
     }
 
+    // MARK: - Clipboard Actions (Apple Notes Interop)
+
+    /// Returns the currently selected Markdown slice in the editor, or the full document if nothing is selected.
+    func activeMarkdownSelection(documentText: String) -> String {
+        if let textView {
+            let range = textView.selectedRange()
+            if range.length > 0 {
+                return (textView.string as NSString).substring(with: range)
+            }
+            return textView.string
+        }
+        return documentText
+    }
+
+    func copyAsMarkdown(documentText: String) {
+        let slice = activeMarkdownSelection(documentText: documentText)
+        pasteboardBridge.copyAsMarkdown(slice)
+    }
+
+    func copyFormattedForAppleNotes(documentText: String) {
+        let slice = activeMarkdownSelection(documentText: documentText)
+        pasteboardBridge.copyFormattedForAppleNotes(slice)
+    }
+
+    func pasteAsMarkdown(documentText: Binding<String>, fileURL: URL?) {
+        do {
+            let result = try pasteboardBridge.readAsMarkdown(documentURL: fileURL)
+            switch result {
+            case .markdown(let snippet):
+                insertTextAtSelection(snippet, documentText: documentText)
+            case .requiresSavedDocumentForImage:
+                alertMessage = "Please save this document first so pasted images can be stored in its local Attachments folder."
+            case .empty:
+                break
+            }
+        } catch {
+            alertMessage = "Could not paste clipboard contents: \(error.localizedDescription)"
+        }
+    }
+
+    /// Handles pasting an image directly during standard `⌘V` inside the source editor.
+    func handleImagePasteIfApplicable(documentText: Binding<String>, fileURL: URL?) -> Bool {
+        guard pasteboardBridge.hasImageOnlyPayload() else { return false }
+        pasteAsMarkdown(documentText: documentText, fileURL: fileURL)
+        return true
+    }
+
+    func insertTextAtSelection(_ snippet: String, documentText: Binding<String>) {
+        if let textView {
+            let range = textView.selectedRange()
+            if textView.shouldChangeText(in: range, replacementString: snippet) {
+                textView.replaceCharacters(in: range, with: snippet)
+                textView.didChangeText()
+                let caret = NSRange(location: range.location + (snippet as NSString).length, length: 0)
+                textView.setSelectedRange(caret)
+                textView.scrollRangeToVisible(caret)
+                documentText.wrappedValue = textView.string
+            }
+        } else {
+            documentText.wrappedValue.append(snippet)
+        }
+    }
+
     /// Replaces text inside `NSTextView` through Cocoa's text-editing hooks so `⌘Z` Undo works natively.
     func replaceTextWithUndo(in textView: NSTextView, newText: String, newSelection: NSRange) {
         let fullRange = NSRange(location: 0, length: (textView.string as NSString).length)
@@ -121,6 +186,9 @@ struct ActiveEditorActions {
     let setPaneMode: @MainActor (PaneMode) -> Void
     let togglePreviewPane: @MainActor () -> Void
     let applyFormatting: @MainActor (MarkdownFormattingCommand) -> Void
+    let copyAsMarkdown: @MainActor () -> Void
+    let copyFormattedForAppleNotes: @MainActor () -> Void
+    let pasteAsMarkdown: @MainActor () -> Void
 }
 
 private struct ActiveEditorActionsKey: FocusedValueKey {

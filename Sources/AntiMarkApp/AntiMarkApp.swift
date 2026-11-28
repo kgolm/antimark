@@ -1,3 +1,4 @@
+import CoreMarkdown
 import SwiftUI
 
 @main
@@ -10,6 +11,122 @@ struct AntiMarkApp: App {
         }
         .defaultSize(width: 1120, height: 760)
         .commands {
+            // Clipboard commands tailored for Apple Notes round-trip
+            CommandGroup(after: .pasteboard) {
+                Divider()
+                Button("Copy as Markdown") {
+                    editorActions?.copyAsMarkdown()
+                }
+                .keyboardShortcut("c", modifiers: [.shift, .option, .command])
+                .disabled(editorActions == nil)
+
+                Button("Copy Formatted for Apple Notes") {
+                    editorActions?.copyFormattedForAppleNotes()
+                }
+                .keyboardShortcut("c", modifiers: [.option, .command])
+                .disabled(editorActions == nil)
+
+                Button("Paste as Markdown") {
+                    editorActions?.pasteAsMarkdown()
+                }
+                .keyboardShortcut("v", modifiers: [.shift, .option, .command])
+                .disabled(editorActions == nil)
+            }
+
+            // Apple Notes–aligned Format menu (Option A)
+            CommandMenu("Format") {
+                Button("Title (H1)") {
+                    editorActions?.applyFormatting(.heading1)
+                }
+                .keyboardShortcut("t", modifiers: [.shift, .command])
+                .disabled(editorActions == nil)
+
+                Button("Heading (H2)") {
+                    editorActions?.applyFormatting(.heading2)
+                }
+                .keyboardShortcut("h", modifiers: [.shift, .command])
+                .disabled(editorActions == nil)
+
+                Button("Subheading (H3)") {
+                    editorActions?.applyFormatting(.heading3)
+                }
+                .keyboardShortcut("j", modifiers: [.shift, .command])
+                .disabled(editorActions == nil)
+
+                Button("Body") {
+                    editorActions?.applyFormatting(.body)
+                }
+                .keyboardShortcut("b", modifiers: [.shift, .command])
+                .disabled(editorActions == nil)
+
+                Divider()
+
+                Button("Bold") {
+                    editorActions?.applyFormatting(.bold)
+                }
+                .keyboardShortcut("b", modifiers: [.command])
+                .disabled(editorActions == nil)
+
+                Button("Italic") {
+                    editorActions?.applyFormatting(.italic)
+                }
+                .keyboardShortcut("i", modifiers: [.command])
+                .disabled(editorActions == nil)
+
+                Button("Strikethrough") {
+                    editorActions?.applyFormatting(.strikethrough)
+                }
+                .keyboardShortcut("x", modifiers: [.shift, .command])
+                .disabled(editorActions == nil)
+
+                Button("Monospace / Code") {
+                    editorActions?.applyFormatting(.monospace)
+                }
+                .keyboardShortcut("m", modifiers: [.shift, .command])
+                .disabled(editorActions == nil)
+
+                Divider()
+
+                Button("Checklist") {
+                    editorActions?.applyFormatting(.checklist)
+                }
+                .keyboardShortcut("l", modifiers: [.shift, .command])
+                .disabled(editorActions == nil)
+
+                Button("Toggle Checklist Item") {
+                    editorActions?.applyFormatting(.toggleChecklistState)
+                }
+                .keyboardShortcut("u", modifiers: [.shift, .command])
+                .disabled(editorActions == nil)
+
+                Button("Bulleted List") {
+                    editorActions?.applyFormatting(.bulletList)
+                }
+                .keyboardShortcut("7", modifiers: [.option, .command])
+                .disabled(editorActions == nil)
+
+                Button("Numbered List") {
+                    editorActions?.applyFormatting(.numberedList)
+                }
+                .keyboardShortcut("8", modifiers: [.option, .command])
+                .disabled(editorActions == nil)
+
+                Button("Blockquote") {
+                    editorActions?.applyFormatting(.blockquote)
+                }
+                .keyboardShortcut("'", modifiers: [.command])
+                .disabled(editorActions == nil)
+
+                Divider()
+
+                Button("Add Link") {
+                    editorActions?.applyFormatting(.link(url: nil))
+                }
+                .keyboardShortcut("k", modifiers: [.command])
+                .disabled(editorActions == nil)
+            }
+
+            // View Pane toggles
             CommandGroup(after: .toolbar) {
                 Divider()
                 Button("Editor Only") {
