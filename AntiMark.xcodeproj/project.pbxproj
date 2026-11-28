@@ -1,0 +1,605 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		30AFA5CE611DEEBD2DA8CA12 /* CoreMarkdown in Frameworks */ = {isa = PBXBuildFile; productRef = 1AB8DCD7AEA29B2E8E6DC440 /* CoreMarkdown */; };
+		373E55B51DBD83259D3FD5B1 /* DocumentIO in Frameworks */ = {isa = PBXBuildFile; productRef = F7822CBFC1B4485326AA34CF /* DocumentIO */; };
+		55FDD8C350AA1F9180B54196 /* CoreMarkdown in Frameworks */ = {isa = PBXBuildFile; productRef = 206B0C6CB155B474387E9C87 /* CoreMarkdown */; };
+		8A95BB5DAF4816BD3BA13C48 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8711F57F78596CF14B6FFFB /* ContentView.swift */; };
+		9A66D655E9125F0BCC65B8AF /* MarkdownDocument.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4BC129A19B3F5450AF6AD1A /* MarkdownDocument.swift */; };
+		9F1D8524A2FD686005A8B834 /* AntiMarkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F09E32A2CF52FF719CF9FDC3 /* AntiMarkTests.swift */; };
+		9F804FEABA4DE59443760006 /* GoldenMaster in Resources */ = {isa = PBXBuildFile; fileRef = C1CBB8B77FB481FB027D8F37 /* GoldenMaster */; };
+		D020EC60EAD651045E4FEBE7 /* DocumentIO in Frameworks */ = {isa = PBXBuildFile; productRef = B6C847D214BBB9ADE6250404 /* DocumentIO */; };
+		D2F554521B23704711FBA269 /* AntiMarkApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3814AB167FFC000B675E270E /* AntiMarkApp.swift */; };
+		F1050B828651421ADD85586C /* AntiMarkUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43968D75E0EEDF8E240DAC2B /* AntiMarkUITests.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		ABEF59B20E8C9BF45D581F32 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = AC5F3DB8AD057E581570842F /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 6B8EE8016158BF3907C97F5D;
+			remoteInfo = AntiMark;
+		};
+		E013A360B12818DCDC233D1D /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = AC5F3DB8AD057E581570842F /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 6B8EE8016158BF3907C97F5D;
+			remoteInfo = AntiMark;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		11F0610FB09D3EF9354C48BC /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		15CD14D168F8FA61E2B7ACF3 /* AntiMark.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = AntiMark.entitlements; sourceTree = "<group>"; };
+		3814AB167FFC000B675E270E /* AntiMarkApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AntiMarkApp.swift; sourceTree = "<group>"; };
+		43968D75E0EEDF8E240DAC2B /* AntiMarkUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AntiMarkUITests.swift; sourceTree = "<group>"; };
+		506D14726605C2DF8CA2F4AF /* AntiMarkUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AntiMarkUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		A1D16C5924DA1264640A8EE3 /* AntiMark.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AntiMark.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		B288952541DC7FF3C950D359 /* AntiMarkKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = AntiMarkKit; path = Packages/AntiMarkKit; sourceTree = SOURCE_ROOT; };
+		C1CBB8B77FB481FB027D8F37 /* GoldenMaster */ = {isa = PBXFileReference; lastKnownFileType = folder; name = GoldenMaster; path = Fixtures/GoldenMaster; sourceTree = SOURCE_ROOT; };
+		CC0BE1DB259828E1EC95D8E8 /* AntiMarkTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AntiMarkTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		E4BC129A19B3F5450AF6AD1A /* MarkdownDocument.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownDocument.swift; sourceTree = "<group>"; };
+		F09E32A2CF52FF719CF9FDC3 /* AntiMarkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AntiMarkTests.swift; sourceTree = "<group>"; };
+		F8711F57F78596CF14B6FFFB /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		3D6D7533E1464005E84B07F9 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				55FDD8C350AA1F9180B54196 /* CoreMarkdown in Frameworks */,
+				373E55B51DBD83259D3FD5B1 /* DocumentIO in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5587C33FA9254F5CE59565A0 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				30AFA5CE611DEEBD2DA8CA12 /* CoreMarkdown in Frameworks */,
+				D020EC60EAD651045E4FEBE7 /* DocumentIO in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		1D4307CA9F56BDAFF1558EC5 /* AntiMarkTests */ = {
+			isa = PBXGroup;
+			children = (
+				F09E32A2CF52FF719CF9FDC3 /* AntiMarkTests.swift */,
+			);
+			name = AntiMarkTests;
+			path = Sources/AntiMarkTests;
+			sourceTree = "<group>";
+		};
+		4E05F4CBE6C6894CCD061E29 /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				B288952541DC7FF3C950D359 /* AntiMarkKit */,
+			);
+			path = Packages;
+			sourceTree = "<group>";
+		};
+		55CAEF7CFF4BE598E0A08C89 /* AntiMarkApp */ = {
+			isa = PBXGroup;
+			children = (
+				15CD14D168F8FA61E2B7ACF3 /* AntiMark.entitlements */,
+				3814AB167FFC000B675E270E /* AntiMarkApp.swift */,
+				F8711F57F78596CF14B6FFFB /* ContentView.swift */,
+				11F0610FB09D3EF9354C48BC /* Info.plist */,
+				E4BC129A19B3F5450AF6AD1A /* MarkdownDocument.swift */,
+			);
+			name = AntiMarkApp;
+			path = Sources/AntiMarkApp;
+			sourceTree = "<group>";
+		};
+		56F41EFEFA2EDE16A49A3C51 = {
+			isa = PBXGroup;
+			children = (
+				C1CBB8B77FB481FB027D8F37 /* GoldenMaster */,
+				55CAEF7CFF4BE598E0A08C89 /* AntiMarkApp */,
+				1D4307CA9F56BDAFF1558EC5 /* AntiMarkTests */,
+				930DD57CC50F044373C9C9D0 /* AntiMarkUITests */,
+				4E05F4CBE6C6894CCD061E29 /* Packages */,
+				878C27256F352FCA3A38E5C8 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		878C27256F352FCA3A38E5C8 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				A1D16C5924DA1264640A8EE3 /* AntiMark.app */,
+				CC0BE1DB259828E1EC95D8E8 /* AntiMarkTests.xctest */,
+				506D14726605C2DF8CA2F4AF /* AntiMarkUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		930DD57CC50F044373C9C9D0 /* AntiMarkUITests */ = {
+			isa = PBXGroup;
+			children = (
+				43968D75E0EEDF8E240DAC2B /* AntiMarkUITests.swift */,
+			);
+			name = AntiMarkUITests;
+			path = Sources/AntiMarkUITests;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		2B974655B5689B13427645A1 /* AntiMarkUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A276BFB47EAAC45922195336 /* Build configuration list for PBXNativeTarget "AntiMarkUITests" */;
+			buildPhases = (
+				233757DC38002DA7DF8E4CC6 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				0BC97693701DEE11F5A4AC17 /* PBXTargetDependency */,
+			);
+			name = AntiMarkUITests;
+			packageProductDependencies = (
+			);
+			productName = AntiMarkUITests;
+			productReference = 506D14726605C2DF8CA2F4AF /* AntiMarkUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		6B8EE8016158BF3907C97F5D /* AntiMark */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 1C35C8F8B83F055591F53BE3 /* Build configuration list for PBXNativeTarget "AntiMark" */;
+			buildPhases = (
+				FFCCC9E2DE67A848D620A3CE /* Sources */,
+				3D6D7533E1464005E84B07F9 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = AntiMark;
+			packageProductDependencies = (
+				206B0C6CB155B474387E9C87 /* CoreMarkdown */,
+				F7822CBFC1B4485326AA34CF /* DocumentIO */,
+			);
+			productName = AntiMark;
+			productReference = A1D16C5924DA1264640A8EE3 /* AntiMark.app */;
+			productType = "com.apple.product-type.application";
+		};
+		8343215F9A6888DDFF7313A5 /* AntiMarkTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 79E6772F2E5DA13685BC78E1 /* Build configuration list for PBXNativeTarget "AntiMarkTests" */;
+			buildPhases = (
+				0880B9CBB7D678D7C97C9653 /* Sources */,
+				963E9BA024D2F30E573350E3 /* Resources */,
+				5587C33FA9254F5CE59565A0 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				2D0CFC49E36E0664DD11AD46 /* PBXTargetDependency */,
+			);
+			name = AntiMarkTests;
+			packageProductDependencies = (
+				1AB8DCD7AEA29B2E8E6DC440 /* CoreMarkdown */,
+				B6C847D214BBB9ADE6250404 /* DocumentIO */,
+			);
+			productName = AntiMarkTests;
+			productReference = CC0BE1DB259828E1EC95D8E8 /* AntiMarkTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		AC5F3DB8AD057E581570842F /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 2720;
+				TargetAttributes = {
+					2B974655B5689B13427645A1 = {
+						DevelopmentTeam = "";
+						ProvisioningStyle = Manual;
+						TestTargetID = 6B8EE8016158BF3907C97F5D;
+					};
+					6B8EE8016158BF3907C97F5D = {
+						DevelopmentTeam = "";
+						ProvisioningStyle = Manual;
+					};
+					8343215F9A6888DDFF7313A5 = {
+						DevelopmentTeam = "";
+						ProvisioningStyle = Manual;
+					};
+				};
+			};
+			buildConfigurationList = 5D066B7A95292A68243A2B4F /* Build configuration list for PBXProject "AntiMark" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 56F41EFEFA2EDE16A49A3C51;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				CDFE528C2BA9AC6B0495A655 /* XCLocalSwiftPackageReference "Packages/AntiMarkKit" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 878C27256F352FCA3A38E5C8 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				6B8EE8016158BF3907C97F5D /* AntiMark */,
+				8343215F9A6888DDFF7313A5 /* AntiMarkTests */,
+				2B974655B5689B13427645A1 /* AntiMarkUITests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		963E9BA024D2F30E573350E3 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				9F804FEABA4DE59443760006 /* GoldenMaster in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		0880B9CBB7D678D7C97C9653 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				9F1D8524A2FD686005A8B834 /* AntiMarkTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		233757DC38002DA7DF8E4CC6 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F1050B828651421ADD85586C /* AntiMarkUITests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		FFCCC9E2DE67A848D620A3CE /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D2F554521B23704711FBA269 /* AntiMarkApp.swift in Sources */,
+				8A95BB5DAF4816BD3BA13C48 /* ContentView.swift in Sources */,
+				9A66D655E9125F0BCC65B8AF /* MarkdownDocument.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		0BC97693701DEE11F5A4AC17 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 6B8EE8016158BF3907C97F5D /* AntiMark */;
+			targetProxy = ABEF59B20E8C9BF45D581F32 /* PBXContainerItemProxy */;
+		};
+		2D0CFC49E36E0664DD11AD46 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 6B8EE8016158BF3907C97F5D /* AntiMark */;
+			targetProxy = E013A360B12818DCDC233D1D /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		169CE2B5AF4C10EFDD59775B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				COMBINE_HIDPI_IMAGES = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@loader_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = de.antimark.tests;
+				SDKROOT = macosx;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/AntiMark.app/Contents/MacOS/AntiMark";
+			};
+			name = Debug;
+		};
+		2CB76427B31290D5CCC71DC2 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				COMBINE_HIDPI_IMAGES = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = de.antimark.uitests;
+				SDKROOT = macosx;
+				TEST_TARGET_NAME = AntiMark;
+			};
+			name = Release;
+		};
+		49F732A5E2EC4B1A550E8854 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = "";
+				ENABLE_HARDENED_RUNTIME = NO;
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_TREAT_WARNINGS_AS_ERRORS = NO;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		7BBBCC1A5FE129904B846246 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_HARDENED_RUNTIME = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_TREAT_WARNINGS_AS_ERRORS = NO;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		82EAD0D535319365F7059517 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				COMBINE_HIDPI_IMAGES = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = de.antimark.uitests;
+				SDKROOT = macosx;
+				TEST_TARGET_NAME = AntiMark;
+			};
+			name = Debug;
+		};
+		E74FAF6E050DAA62657526A7 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				COMBINE_HIDPI_IMAGES = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@loader_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = de.antimark.tests;
+				SDKROOT = macosx;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/AntiMark.app/Contents/MacOS/AntiMark";
+			};
+			name = Release;
+		};
+		ECED330491AE06BE8EE2D56A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Sources/AntiMarkApp/AntiMark.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				INFOPLIST_FILE = Sources/AntiMarkApp/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = de.antimark.app;
+				PRODUCT_NAME = AntiMark;
+				SDKROOT = macosx;
+			};
+			name = Debug;
+		};
+		FAA9D3C81066B876EDFFEA00 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Sources/AntiMarkApp/AntiMark.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				INFOPLIST_FILE = Sources/AntiMarkApp/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = de.antimark.app;
+				PRODUCT_NAME = AntiMark;
+				SDKROOT = macosx;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		1C35C8F8B83F055591F53BE3 /* Build configuration list for PBXNativeTarget "AntiMark" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				ECED330491AE06BE8EE2D56A /* Debug */,
+				FAA9D3C81066B876EDFFEA00 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		5D066B7A95292A68243A2B4F /* Build configuration list for PBXProject "AntiMark" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7BBBCC1A5FE129904B846246 /* Debug */,
+				49F732A5E2EC4B1A550E8854 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		79E6772F2E5DA13685BC78E1 /* Build configuration list for PBXNativeTarget "AntiMarkTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				169CE2B5AF4C10EFDD59775B /* Debug */,
+				E74FAF6E050DAA62657526A7 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		A276BFB47EAAC45922195336 /* Build configuration list for PBXNativeTarget "AntiMarkUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				82EAD0D535319365F7059517 /* Debug */,
+				2CB76427B31290D5CCC71DC2 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		CDFE528C2BA9AC6B0495A655 /* XCLocalSwiftPackageReference "Packages/AntiMarkKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/AntiMarkKit;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		1AB8DCD7AEA29B2E8E6DC440 /* CoreMarkdown */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = CoreMarkdown;
+		};
+		206B0C6CB155B474387E9C87 /* CoreMarkdown */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = CoreMarkdown;
+		};
+		B6C847D214BBB9ADE6250404 /* DocumentIO */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = DocumentIO;
+		};
+		F7822CBFC1B4485326AA34CF /* DocumentIO */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = DocumentIO;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = AC5F3DB8AD057E581570842F /* Project object */;
+}
