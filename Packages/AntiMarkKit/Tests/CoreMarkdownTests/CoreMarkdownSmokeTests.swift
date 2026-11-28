@@ -249,4 +249,32 @@ struct CoreMarkdownConversionAndHighlightTests {
         // `# not a heading` inside code block must not produce a second heading1 token
         #expect(tokens.filter { $0.kind == .heading1 }.count == 1)
     }
+
+    @Test("Handles AI agent control files (YAML frontmatter, H4-H6, fenced blocks) without mutation")
+    func handlesAIAgentControlFiles() {
+        let agentDoc = """
+        ---
+        name: antimark-agent
+        version: 1
+        ---
+
+        # GEMINI.md
+
+        #### H4 Engineering Rule
+        ##### H5 Sub-Rule
+        ###### H6 Detail
+
+        - Strict `xcodebuild test` gate
+        - Preserve `Attachments/` layout
+        """
+        let html = engine.renderHTMLFragment(agentDoc)
+        #expect(html.contains("<h1"))
+        #expect(html.contains("<h4"))
+        #expect(html.contains("<h5"))
+        #expect(html.contains("<h6"))
+        #expect(html.contains("<code>xcodebuild test</code>"))
+
+        let tokens = engine.syntaxTokens(in: agentDoc)
+        #expect(tokens.filter { $0.kind == .headingOther }.count == 3)
+    }
 }

@@ -11,6 +11,21 @@ struct AntiMarkApp: App {
         }
         .defaultSize(width: 1120, height: 760)
         .commands {
+            // File export & Apple Notes bundle helper commands
+            CommandGroup(after: .saveItem) {
+                Divider()
+                Button("Export as Standalone HTML…") {
+                    editorActions?.exportStandaloneHTML()
+                }
+                .keyboardShortcut("e", modifiers: [.shift, .command])
+                .disabled(editorActions == nil)
+
+                Button("Reveal Attachments in Finder") {
+                    editorActions?.revealAttachmentsFolder()
+                }
+                .disabled(editorActions == nil)
+            }
+
             // Clipboard commands tailored for Apple Notes round-trip
             CommandGroup(after: .pasteboard) {
                 Divider()
