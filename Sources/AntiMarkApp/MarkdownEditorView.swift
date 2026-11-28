@@ -2,11 +2,25 @@ import AppKit
 import CoreMarkdown
 import SwiftUI
 
+/// Custom `NSTextView` subclass that intercepts image-only `⌘V` pastes to persist them
+/// into the Apple Notes `Attachments/` folder while keeping plain text pastes untouched.
+final class AntiMarkTextView: NSTextView {
+    var onInterceptImagePaste: (() -> Bool)?
+
+    override func paste(_ sender: Any?) {
+        if let onInterceptImagePaste, onInterceptImagePaste() {
+            return
+        }
+        super.paste(sender)
+    }
+}
+
 /// Native AppKit `NSTextView` Markdown source editor with subtle syntax highlighting,
 /// disabled smart-quote/dash substitutions (safe for Markdown & AI agent files),
 /// and proportional scroll reporting for synchronized live preview.
 struct MarkdownEditorView: NSViewRepresentable {
     @Binding var text: String
+    let fileURL: URL?
     let controller: EditorSessionController
     var onScrollRatioChange: (Double) -> Void
 
@@ -23,7 +37,7 @@ struct MarkdownEditorView: NSViewRepresentable {
         scrollView.drawsBackground = true
         scrollView.backgroundColor = .textBackgroundColor
 
-        let textView = NSTextView()
+        let textView = AntiMarkTextView()
         textView.minSize = NSSize(width: 0, height: 0)
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         textView.isVerticallyResizable = true
@@ -55,6 +69,13 @@ struct MarkdownEditorView: NSViewRepresentable {
         textView.setAccessibilityLabel("Markdown Source Editor")
 
         textView.delegate = context.coordinator
+        textView.onInterceptImagePaste = { [weak coordinator = context.coordinator] in
+            guard let coordinator else { return false }
+            return coordinator.parent.controller.handleImagePasteIfApplicable(
+                documentText: coordinator.parent.$text,
+                fileURL: coordinator.parent.fileURL
+            )
+        }
         textView.string = text
         context.coordinator.applySyntaxHighlighting(to: textView)
 
@@ -96,7 +117,7 @@ struct MarkdownEditorView: NSViewRepresentable {
     @MainActor
     final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: MarkdownEditorView
-        weak var textView: NSTextView?
+        weak var textView: AntiMarkTextView?
         weak var scrollView: NSScrollView?
         var isEditingFromUser = false
 

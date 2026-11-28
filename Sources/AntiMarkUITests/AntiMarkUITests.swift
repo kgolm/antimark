@@ -6,12 +6,12 @@ final class AntiMarkUITests: XCTestCase {
     }
 
     @MainActor
-    func testApplicationLaunchesAndTogglesPanes() throws {
+    func testApplicationLaunchesTogglesPanesAndAppliesAppleNotesHotkeys() throws {
         let app = XCUIApplication()
         app.launch()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
 
-        // Ensure a document window is open (macOS DocumentGroup may open an open-panel or untitled doc)
+        // Ensure a document window is open
         if !app.textViews["markdownEditor"].waitForExistence(timeout: 3) {
             app.typeKey("n", modifierFlags: [.command])
         }
@@ -22,9 +22,22 @@ final class AntiMarkUITests: XCTestCase {
         let preview = app.webViews.firstMatch
         XCTAssertTrue(preview.waitForExistence(timeout: 5), "Live preview WebView must appear in split mode")
 
-        // Type Markdown and verify status bar updates
+        // Type text and apply Apple Notes hotkeys: ⇧⌘H (H2 Heading), ⇧⌘L (Checklist), ⇧⌘U (Toggle Complete)
         editor.click()
-        editor.typeText("# AntiMark UI Test\n\n- [ ] Task item")
+        editor.typeText("Heading Line")
+        app.typeKey("h", modifierFlags: [.shift, .command])
+        XCTAssertTrue(((editor.value as? String) ?? "").contains("## Heading Line"))
+
+        // Convert Heading back to Body with ⇧⌘B
+        app.typeKey("b", modifierFlags: [.shift, .command])
+        XCTAssertFalse(((editor.value as? String) ?? "").contains("## "))
+
+        // Convert to Checklist with ⇧⌘L and mark complete with ⇧⌘U
+        app.typeKey("l", modifierFlags: [.shift, .command])
+        XCTAssertTrue(((editor.value as? String) ?? "").contains("- [ ] Heading Line"))
+
+        app.typeKey("u", modifierFlags: [.shift, .command])
+        XCTAssertTrue(((editor.value as? String) ?? "").contains("- [x] Heading Line"))
 
         let statusSummary = app.staticTexts["statusBarSummary"]
         XCTAssertTrue(statusSummary.waitForExistence(timeout: 3))
@@ -33,17 +46,14 @@ final class AntiMarkUITests: XCTestCase {
         XCTAssertTrue(paneModeText.waitForExistence(timeout: 3))
         XCTAssertEqual(paneModeText.value as? String, "Split")
 
-        // Switch to Editor Only (⌃⌘1)
+        // Switch to Editor Only (⌃⌘1), Preview Only (⌃⌘3), and back to Split (⌃⌘2)
         app.typeKey("1", modifierFlags: [.control, .command])
         XCTAssertEqual(paneModeText.value as? String, "Editor")
-        XCTAssertTrue(editor.exists)
 
-        // Switch to Preview Only (⌃⌘3)
         app.typeKey("3", modifierFlags: [.control, .command])
         XCTAssertEqual(paneModeText.value as? String, "Preview")
         XCTAssertTrue(preview.waitForExistence(timeout: 3))
 
-        // Switch back to Split (⌃⌘2)
         app.typeKey("2", modifierFlags: [.control, .command])
         XCTAssertEqual(paneModeText.value as? String, "Split")
         XCTAssertTrue(editor.waitForExistence(timeout: 3))

@@ -44,9 +44,29 @@ struct ContentView: View {
                 },
                 applyFormatting: { command in
                     controller.applyFormatting(command, documentText: $document.text)
+                },
+                copyAsMarkdown: {
+                    controller.copyAsMarkdown(documentText: document.text)
+                },
+                copyFormattedForAppleNotes: {
+                    controller.copyFormattedForAppleNotes(documentText: document.text)
+                },
+                pasteAsMarkdown: {
+                    controller.pasteAsMarkdown(documentText: $document.text, fileURL: fileURL)
                 }
             )
         )
+        .alert(
+            "AntiMark",
+            isPresented: Binding(
+                get: { controller.alertMessage != nil },
+                set: { if !$0 { controller.alertMessage = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(controller.alertMessage ?? "")
+        }
         .onAppear {
             controller.updateMetadata(text: document.text, fileURL: fileURL)
         }
@@ -78,6 +98,7 @@ struct ContentView: View {
     private var editorPane: some View {
         MarkdownEditorView(
             text: $document.text,
+            fileURL: fileURL,
             controller: controller,
             onScrollRatioChange: { ratio in
                 controller.editorScrollRatio = ratio

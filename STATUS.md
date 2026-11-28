@@ -1,10 +1,10 @@
 # Projektstatus: AntiMark
 
 ## Git-Stand
-- **Aktueller Branch:** `main` (nach Merge von `feat/two-pane-ui`)
+- **Aktueller Branch:** `main` (nach Merge von `feat/hotkeys-clipboard`)
 - **Build- / Teststatus:**
   - `xcodebuild build`: **GRÜN** (0 eigene Warnings/Errors)
-  - `xcodebuild test`: **GRÜN** (`AntiMarkTests` 5/5, `AntiMarkUITests` 1/1)
+  - `xcodebuild test`: **GRÜN** (`AntiMarkTests` 9/9, `AntiMarkUITests` 1/1)
   - `swift test --package-path Packages/AntiMarkKit`: **GRÜN** (`CoreMarkdownTests` 13/13, `DocumentIOTests` 5/5)
 
 ## Abgeschlossene Aufgaben
@@ -12,15 +12,14 @@
 - [x] **Meilenstein 1 (`feat/project-setup`):** `xcodegen`/`xcbeautify`, `project.yml`, `AntiMarkKit`, `swift-markdown 0.9.0`, anonymisierte Golden-Master-Fixtures.
 - [x] **Meilenstein 2 (`feat/markdown-core`):** `MarkdownHTMLRenderer`, `MarkdownFormattingCommands`, `HTMLToMarkdownConverter`, `MarkdownSyntaxHighlighter`.
 - [x] **Meilenstein 3 (`feat/document-io`):** `DocumentStore`, NFD/NFC-fester `AssetResolver`, `AttachmentStorage`, Pandoc-fähige `DocumentAdapters`.
-- [x] **Meilenstein 4 (`feat/two-pane-ui`):**
-  - `MarkdownEditorView`: Natives AppKit-`NSTextView` mit dezentem Markdown-Syntax-Highlighting (H1–H3, gedimmte Marker, Code-Blöcke, Checklisten, `#Tags`), deaktivierten Smart-Quotes/-Dashes und Scroll-Ratio-Tracking.
-  - `MarkdownPreviewView`: Komplett offline betriebenes `WKWebView` mit eigenem `WKURLSchemeHandler` (`antimark-asset://`) für lokale `Attachments/` ohne Temp-Dateien, Light/Dark-Theme, anklickbare Checkboxen (JS → Swift Bridge), Öffnen lokaler Anhänge & externer Links über `NSWorkspace`, proportionales Scroll-Sync.
-  - `ContentView` & `EditorSessionController`: Two-Pane-SplitView mit Pane-Toggle (`⌃⌘1`/`2`/`3`, `⌃⌘P`), Formatierungs-Toolbar und Statusleiste (Wörter/Zeichen/Zeilen & Anhangs-Indikator).
-  - XCUITest verifiziert App-Start, Texteingabe, Live-WebView und Pane-Umschaltung.
+- [x] **Meilenstein 4 (`feat/two-pane-ui`):** `MarkdownEditorView` (`NSTextView` + Highlighting), `MarkdownPreviewView` (Offline-`WKWebView` + `WKURLSchemeHandler`), Two-Pane-SplitView & Scroll-Sync.
+- [x] **Meilenstein 5 (`feat/hotkeys-clipboard`):**
+  - Vollständiges Apple-Notizen-Format-Menü (`⌘B`, `⌘I`, `⇧⌘T/H/J/B/M/L/U/X`, `⌥⌘7/8`, `⌘'`, `⌘K`).
+  - `PasteboardBridge`: *Copy as Markdown* (`⇧⌥⌘C`), *Copy Formatted for Apple Notes* (`⌥⌘C` mit HTML + RTF + Plain-Text), *Paste as Markdown* (`⇧⌥⌘V` aus Apple-Notes-HTML/RTF), plus automatischer Bild-Paste (`⌘V` / `⇧⌥⌘V`) nach `Attachments/<UPPERCASE-UUID>.png`.
+  - 4 neue isolierte Pasteboard-Tests + erweiterter Shortcut-XCUITest grün.
 
 ## Nächste Arbeitsschritte
-1. **Meilenstein 5 (`feat/hotkeys-clipboard`):** Vollständiges Apple-Notizen-Shortcut-Menü (`⌘B`, `⌘I`, `⇧⌘T/H/J/B/M/L/U/X`, `⌘K`, `⌘'`) sowie `NSPasteboard`-Brücke (*Als Markdown einsetzen* `⇧⌥⌘V`, *Als Markdown kopieren* `⇧⌥⌘C`, *Für Apple Notizen / formatiert kopieren* `⌥⌘C`, Bild-Paste → `Attachments/<UUID>.png`) inkl. automatisierter Pasteboard- & Shortcut-Tests.
-2. **Meilenstein 6 (`feat/polish-v1`):** Feinschliff, End-to-End-Regressionstests (`GEMINI.md`/`SPEC.md` + Apple Notes), finale `README.md` & V1.0-Abnahme.
+1. **Meilenstein 6 (`feat/polish-v1`):** Feinschliff (Export-Menü über `ExportAdapterRegistry`, Regressionstests für KI-Agenten-Steuerungsdateien `GEMINI.md`/`SPEC.md` & YAML-Frontmatter/H4–H6, vollständige `README.md` + Architektur-Notizen, finale Verifikation & V1.0-Abschluss auf `main`).
 
 ## Offene Fragen / Blocker
 - Keine.

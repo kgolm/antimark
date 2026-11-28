@@ -126,4 +126,114 @@ final class AntiMarkTests: XCTestCase {
         XCTAssertEqual(reloaded, edited)
         XCTAssertEqual(engine.toggleCheckbox(in: reloaded, atCheckboxIndex: 0), originalText)
     }
+
+    @MainActor
+    func testPasteboardCopyFormattedAndPasteAsMarkdownRoundTrip() throws {
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+
+        let bridge = PasteboardBridge()
+        let sample = """
+        # Meeting Notes
+
+        Discuss **architecture** and *testing* with [Docs](https://example.com).
+
+        - First item
+        - Second item
+        """
+
+        bridge.copyFormattedForAppleNotes(sample, to: pasteboard)
+        XCTAssertNotNil(pasteboard.string(forType: .html))
+        XCTAssertNotNil(pasteboard.data(forType: .rtf))
+        XCTAssertNotNil(pasteboard.string(forType: .string))
+
+        let pasted = try bridge.readAsMarkdown(from: pasteboard, documentURL: nil)
+        guard case .markdown(let converted) = pasted else {
+            XCTFail("Expected converted markdown from HTML pasteboard")
+            return
+        }
+        XCTAssertTrue(converted.contains("# Meeting Notes"))
+        XCTAssertTrue(converted.contains("**architecture**"))
+        XCTAssertTrue(converted.contains("*testing*"))
+        XCTAssertTrue(converted.contains("[Docs](https://example.com)"))
+        XCTAssertTrue(converted.contains("- First item"))
+    }
+
+    @MainActor
+    func testPasteboardCopyAsMarkdownPreservesExactRawSyntax() throws {
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+
+        let bridge = PasteboardBridge()
+        let raw = "# Title  \n  \n#Fixtures  \n- [x] Done  \n"
+        bridge.copyAsMarkdown(raw, to: pasteboard)
+
+        XCTAssertEqual(pasteboard.string(forType: .string), raw)
+        XCTAssertNil(pasteboard.string(forType: .html))
+    }
+
+    @MainActor
+    func testPasteboardImageSavesIntoAppleNotesAttachmentsDirectory() throws {
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AntiMarkPasteImg-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let docURL = tempDir.appendingPathComponent("Note.md")
+        try DocumentStore().writeText("# Note\n", to: docURL)
+
+        // Valid 1x1 PNG bytes
+        let pngBase64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+        let pngData = try XCTUnwrap(Data(base64Encoded: pngBase64))
+        pasteboard.clearContents()
+        pasteboard.setData(pngData, forType: .png)
+
+        let bridge = PasteboardBridge()
+        XCTAssertTrue(bridge.hasImageOnlyPayload(in: pasteboard))
+
+        // Unsaved document should report requiresSavedDocumentForImage
+        let unsavedResult = try bridge.readAsMarkdown(from: pasteboard, documentURL: nil)
+        XCTAssertEqual(unsavedResult, .requiresSavedDocumentForImage)
+
+        // Saved document persists to Attachments/<UUID>.png and returns Markdown link
+        let savedResult = try bridge.readAsMarkdown(from: pasteboard, documentURL: docURL)
+        guard case .markdown(let snippet) = savedResult else {
+            XCTFail("Expected markdown image snippet")
+            return
+        }
+        XCTAssertTrue(snippet.hasPrefix("![Image](Attachments/"))
+        XCTAssertTrue(snippet.hasSuffix(".png)"))
+
+        let bundle = DocumentStore().inspectBundle(markdownFileURL: docURL)
+        XCTAssertTrue(bundle.hasAttachmentsDirectory)
+        XCTAssertEqual(bundle.attachmentFiles.count, 1)
+    }
+
+    @MainActor
+    func testPasteboardRTFOnlyConvertsToMarkdown() throws {
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+
+        let boldFont = NSFont.boldSystemFont(ofSize: 14)
+        let attr = NSMutableAttributedString(string: "Hello ")
+        attr.append(NSAttributedString(string: "Bold", attributes: [.font: boldFont]))
+        let rtfData = try attr.data(
+            from: NSRange(location: 0, length: attr.length),
+            documentAttributes: [.documentType: NSAttributedString.DocumentType.rtf]
+        )
+        pasteboard.clearContents()
+        pasteboard.setData(rtfData, forType: .rtf)
+
+        let bridge = PasteboardBridge()
+        let result = try bridge.readAsMarkdown(from: pasteboard, documentURL: nil)
+        guard case .markdown(let md) = result else {
+            XCTFail("Expected markdown output from RTF pasteboard")
+            return
+        }
+        XCTAssertTrue(md.contains("Hello"))
+        XCTAssertTrue(md.contains("Bold"))
+    }
 }
