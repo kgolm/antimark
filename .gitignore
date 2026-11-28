@@ -1,0 +1,21 @@
+# Privacy / local real user exports (never commit personal Apple Notes exports)
+Fixtures/AppleNotes/
+
+# macOS metadata
+.DS_Store
+._*
+
+# Xcode & SwiftPM build artifacts
+DerivedData/
+build/
+.build/
+.swiftpm/
+**/xcuserdata/
+*.xcscmblueprint
+*.xccheckout
+*.moved-aside
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+*.xcuserstate

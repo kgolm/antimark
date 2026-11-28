@@ -1,0 +1,91 @@
+name: AntiMark
+options:
+  bundleIdPrefix: de.antimark
+  deploymentTarget:
+    macOS: "26.0"
+  xcodeVersion: "27.2"
+  generateEmptyDirectories: true
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    MACOSX_DEPLOYMENT_TARGET: "26.0"
+    CODE_SIGN_IDENTITY: "-"
+    CODE_SIGN_STYLE: Manual
+    DEVELOPMENT_TEAM: ""
+    ENABLE_HARDENED_RUNTIME: NO
+    GENERATE_INFOPLIST_FILE: NO
+    SWIFT_TREAT_WARNINGS_AS_ERRORS: NO
+
+packages:
+  AntiMarkKit:
+    path: Packages/AntiMarkKit
+
+targets:
+  AntiMark:
+    type: application
+    platform: macOS
+    sources:
+      - path: Sources/AntiMarkApp
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: de.antimark.app
+        PRODUCT_NAME: AntiMark
+        INFOPLIST_FILE: Sources/AntiMarkApp/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Sources/AntiMarkApp/AntiMark.entitlements
+        COMBINE_HIDPI_IMAGES: YES
+    dependencies:
+      - package: AntiMarkKit
+        product: CoreMarkdown
+      - package: AntiMarkKit
+        product: DocumentIO
+
+  AntiMarkTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Sources/AntiMarkTests
+      - path: Fixtures/GoldenMaster
+        buildPhase: resources
+        type: folder
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: de.antimark.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/AntiMark.app/Contents/MacOS/AntiMark"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+    dependencies:
+      - target: AntiMark
+      - package: AntiMarkKit
+        product: CoreMarkdown
+      - package: AntiMarkKit
+        product: DocumentIO
+
+  AntiMarkUITests:
+    type: bundle.ui-testing
+    platform: macOS
+    sources:
+      - path: Sources/AntiMarkUITests
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: de.antimark.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: AntiMark
+    dependencies:
+      - target: AntiMark
+
+schemes:
+  AntiMark:
+    build:
+      targets:
+        AntiMark: all
+        AntiMarkTests: [test]
+        AntiMarkUITests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - AntiMarkTests
+        - AntiMarkUITests
