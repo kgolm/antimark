@@ -53,6 +53,12 @@ struct ContentView: View {
                 },
                 pasteAsMarkdown: {
                     controller.pasteAsMarkdown(documentText: $document.text, fileURL: fileURL)
+                },
+                exportStandaloneHTML: {
+                    controller.exportStandaloneHTML(documentText: document.text, fileURL: fileURL)
+                },
+                revealAttachmentsFolder: {
+                    controller.revealAttachmentsFolder(fileURL: fileURL)
                 }
             )
         )

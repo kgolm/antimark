@@ -236,4 +236,37 @@ final class AntiMarkTests: XCTestCase {
         XCTAssertTrue(md.contains("Hello"))
         XCTAssertTrue(md.contains("Bold"))
     }
+
+    func testAIAgentControlFileRoundTripPreservesExactBytes() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AntiMarkAgentDoc-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let agentMarkdown = """
+        ---
+        role: coordinator
+        ---
+
+        # AGENTS.md
+
+        ## Verification Gate
+        1. `xcodebuild build`
+        2. `xcodebuild test`
+
+        #### Notes
+        Do not reformat untouched lines.
+        """
+        let url = tempDir.appendingPathComponent("AGENTS.md")
+        let store = DocumentStore()
+        try store.writeText(agentMarkdown, to: url)
+
+        let loaded = try store.readText(at: url)
+        XCTAssertEqual(loaded, agentMarkdown)
+
+        let html = MarkdownEngine().renderPreviewDocument(loaded)
+        XCTAssertTrue(html.contains("AGENTS.md"))
+        XCTAssertTrue(html.contains("<h4"))
+        XCTAssertTrue(html.contains("<code>xcodebuild test</code>"))
+    }
 }

@@ -4,6 +4,7 @@ import DocumentIO
 import Foundation
 import Observation
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Controls which panes are visible in a document window.
 public enum PaneMode: String, CaseIterable, Identifiable, Sendable {
@@ -130,6 +131,41 @@ final class EditorSessionController {
         pasteboardBridge.copyFormattedForAppleNotes(slice)
     }
 
+    func exportStandaloneHTML(documentText: String, fileURL: URL?) {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.html]
+        let defaultName = fileURL?.deletingPathExtension().lastPathComponent ?? "Untitled"
+        panel.nameFieldStringValue = "\(defaultName).html"
+        guard panel.runModal() == .OK, let destination = panel.url else { return }
+
+        let resolver: (@Sendable (String) -> String)? = fileURL.map { docURL in
+            let assetResolver = AssetResolver(documentURL: docURL)
+            return { raw in assetResolver.resolveForWebPreview(raw) }
+        }
+        let html = engine.renderPreviewDocument(
+            documentText,
+            options: HTMLRenderOptions(mode: .preview, assetURLResolver: resolver)
+        )
+        do {
+            try store.writeText(html, to: destination)
+        } catch {
+            alertMessage = "Could not export HTML: \(error.localizedDescription)"
+        }
+    }
+
+    func revealAttachmentsFolder(fileURL: URL?) {
+        guard let fileURL else {
+            alertMessage = "Save this document first to create or inspect its local Attachments folder."
+            return
+        }
+        let info = store.inspectBundle(markdownFileURL: fileURL)
+        if info.hasAttachmentsDirectory {
+            NSWorkspace.shared.activateFileViewerSelecting([info.attachmentsDirectoryURL])
+        } else {
+            NSWorkspace.shared.activateFileViewerSelecting([info.baseDirectoryURL])
+        }
+    }
+
     func pasteAsMarkdown(documentText: Binding<String>, fileURL: URL?) {
         do {
             let result = try pasteboardBridge.readAsMarkdown(documentURL: fileURL)
@@ -189,6 +225,8 @@ struct ActiveEditorActions {
     let copyAsMarkdown: @MainActor () -> Void
     let copyFormattedForAppleNotes: @MainActor () -> Void
     let pasteAsMarkdown: @MainActor () -> Void
+    let exportStandaloneHTML: @MainActor () -> Void
+    let revealAttachmentsFolder: @MainActor () -> Void
 }
 
 private struct ActiveEditorActionsKey: FocusedValueKey {
