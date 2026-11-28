@@ -76,4 +76,54 @@ final class AntiMarkTests: XCTestCase {
         let doc = MarkdownDocument(text: sample)
         XCTAssertEqual(doc.text, sample)
     }
+
+    func testAppleNotesBundleRoundTripPreservesDirectoryAndAttachments() throws {
+        let root = try goldenMasterRoot()
+        let sourceBundle = root.appendingPathComponent("Attachments Note")
+
+        let tempRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AntiMarkBundleRT-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempRoot, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempRoot) }
+
+        let copiedBundle = tempRoot.appendingPathComponent("Attachments Note")
+        try FileManager.default.copyItem(at: sourceBundle, to: copiedBundle)
+
+        let mdURL = copiedBundle.appendingPathComponent("Attachments Note.md")
+        let store = DocumentStore()
+        let beforeBundle = store.inspectBundle(markdownFileURL: mdURL)
+        XCTAssertTrue(beforeBundle.hasAttachmentsDirectory)
+        XCTAssertEqual(beforeBundle.attachmentFiles.count, 6)
+
+        // Snapshot all attachment byte payloads before editing
+        var beforePayloads: [String: Data] = [:]
+        for file in beforeBundle.attachmentFiles {
+            beforePayloads[file.lastPathComponent] = try Data(contentsOf: file)
+        }
+
+        // Open, resolve every attachment reference, toggle a checkbox, and save
+        let originalText = try store.readText(at: mdURL)
+        let engine = MarkdownEngine()
+        let resolver = AssetResolver(documentURL: mdURL)
+
+        let refs = engine.extractAttachmentReferences(from: originalText)
+        XCTAssertEqual(refs.count, 6)
+        for ref in refs {
+            let resolvedURL = try XCTUnwrap(resolver.resolveLocalFileURL(for: ref.rawDestination))
+            XCTAssertTrue(FileManager.default.fileExists(atPath: resolvedURL.path), "Missing resolved asset: \(ref.rawDestination)")
+        }
+
+        let edited = engine.toggleCheckbox(in: originalText, atCheckboxIndex: 0)
+        try store.writeText(edited, to: mdURL)
+
+        // Verify round-trip: Attachments folder untouched, links intact, edited markdown saved
+        let afterBundle = store.inspectBundle(markdownFileURL: mdURL)
+        XCTAssertEqual(afterBundle.attachmentFiles.map(\.lastPathComponent), beforeBundle.attachmentFiles.map(\.lastPathComponent))
+        for file in afterBundle.attachmentFiles {
+            XCTAssertEqual(try Data(contentsOf: file), beforePayloads[file.lastPathComponent])
+        }
+        let reloaded = try store.readText(at: mdURL)
+        XCTAssertEqual(reloaded, edited)
+        XCTAssertEqual(engine.toggleCheckbox(in: reloaded, atCheckboxIndex: 0), originalText)
+    }
 }
