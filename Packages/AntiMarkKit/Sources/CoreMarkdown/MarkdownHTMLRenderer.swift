@@ -1,0 +1,565 @@
+import Foundation
+import Markdown
+
+/// Configuration for rendering Markdown AST into HTML.
+public struct HTMLRenderOptions: Sendable {
+    public enum Mode: Sendable, Equatable {
+        /// Interactive preview rendered inside AntiMark's offline WKWebView.
+        case preview
+        /// Clean HTML tailored for pasting rich text into Apple Notes and other macOS apps.
+        case clipboard
+    }
+
+    public var mode: Mode
+    /// Optional closure that maps a raw Markdown destination (e.g. `Attachments/UUID.png`)
+    /// into a displayable URL string (e.g. resolved `file://` URL or encoded relative path).
+    public var assetURLResolver: (@Sendable (String) -> String)?
+
+    public init(
+        mode: Mode = .preview,
+        assetURLResolver: (@Sendable (String) -> String)? = nil
+    ) {
+        self.mode = mode
+        self.assetURLResolver = assetURLResolver
+    }
+}
+
+/// Visits a `swift-markdown` AST and produces semantic HTML5 output with Apple Notes compatibility.
+public struct MarkdownHTMLRenderer {
+    private let options: HTMLRenderOptions
+    private var checkboxCounter: Int = 0
+
+    public init(options: HTMLRenderOptions = .init()) {
+        self.options = options
+    }
+
+    public mutating func renderFragment(_ document: Document) -> String {
+        checkboxCounter = 0
+        return document.children.map { render($0) }.joined()
+    }
+
+    public mutating func renderFullDocument(_ document: Document) -> String {
+        let body = renderFragment(document)
+        return """
+        <!DOCTYPE html>
+        <html lang="en">
+        <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <style>
+        \(Self.previewStylesheet)
+        </style>
+        </head>
+        <body>
+        <article class="markdown-body">
+        \(body)
+        </article>
+        <script>
+        \(Self.previewScript)
+        </script>
+        </body>
+        </html>
+        """
+    }
+
+    // MARK: - Block & Inline Dispatch
+
+    private mutating func render(_ markup: any Markup) -> String {
+        switch markup {
+        case let heading as Heading:
+            return renderHeading(heading)
+        case let paragraph as Paragraph:
+            return renderParagraph(paragraph)
+        case let text as Text:
+            return renderText(text.string)
+        case let strong as Strong:
+            return "<strong>\(renderChildren(strong))</strong>"
+        case let emphasis as Emphasis:
+            return "<em>\(renderChildren(emphasis))</em>"
+        case let strike as Strikethrough:
+            return "<del>\(renderChildren(strike))</del>"
+        case let inlineCode as InlineCode:
+            return "<code>\(Self.escapeHTML(inlineCode.code))</code>"
+        case let codeBlock as CodeBlock:
+            return renderCodeBlock(codeBlock)
+        case let blockQuote as BlockQuote:
+            return "<blockquote\(lineAttr(blockQuote))>\(renderChildren(blockQuote))</blockquote>\n"
+        case let unorderedList as UnorderedList:
+            let hasTasks = unorderedList.listItems.contains { $0.checkbox != nil }
+            let cls = hasTasks ? " class=\"task-list\"" : ""
+            return "<ul\(cls)\(lineAttr(unorderedList))>\n\(renderChildren(unorderedList))</ul>\n"
+        case let orderedList as OrderedList:
+            let start = orderedList.startIndex != 1 ? " start=\"\(orderedList.startIndex)\"" : ""
+            return "<ol\(start)\(lineAttr(orderedList))>\n\(renderChildren(orderedList))</ol>\n"
+        case let listItem as ListItem:
+            return renderListItem(listItem)
+        case let table as Table:
+            return renderTable(table)
+        case let image as Image:
+            return renderImage(image)
+        case let link as Link:
+            return renderLink(link)
+        case is ThematicBreak:
+            return "<hr>\n"
+        case is LineBreak:
+            return "<br>\n"
+        case is SoftBreak:
+            return "\n"
+        case let inlineHTML as InlineHTML:
+            return Self.escapeHTML(inlineHTML.rawHTML)
+        case let htmlBlock as HTMLBlock:
+            return "<pre class=\"raw-html\"><code>\(Self.escapeHTML(htmlBlock.rawHTML))</code></pre>\n"
+        default:
+            return renderChildren(markup)
+        }
+    }
+
+    private mutating func renderChildren(_ markup: any Markup) -> String {
+        markup.children.map { render($0) }.joined()
+    }
+
+    private mutating func renderHeading(_ heading: Heading) -> String {
+        let level = min(max(heading.level, 1), 6)
+        return "<h\(level)\(lineAttr(heading))>\(renderChildren(heading))</h\(level)>\n"
+    }
+
+    private mutating func renderParagraph(_ paragraph: Paragraph) -> String {
+        "<p\(lineAttr(paragraph))>\(renderChildren(paragraph))</p>\n"
+    }
+
+    private func renderCodeBlock(_ codeBlock: CodeBlock) -> String {
+        let langClass: String
+        if let language = codeBlock.language?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !language.isEmpty {
+            let safeLang = language.filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" || $0 == "+" }
+            langClass = safeLang.isEmpty ? "" : " class=\"language-\(safeLang)\""
+        } else {
+            langClass = ""
+        }
+        return "<pre\(lineAttr(codeBlock))><code\(langClass)>\(Self.escapeHTML(codeBlock.code))</code></pre>\n"
+    }
+
+    private mutating func renderListItem(_ item: ListItem) -> String {
+        if let checkbox = item.checkbox {
+            let index = checkboxCounter
+            checkboxCounter += 1
+            let isChecked = (checkbox == .checked)
+            let inner = renderListItemInnerContent(item)
+            if options.mode == .clipboard {
+                let symbol = isChecked ? "☑" : "☐"
+                return "<li>\(symbol) \(inner)</li>\n"
+            }
+            let checkedAttr = isChecked ? " checked" : ""
+            let itemClass = isChecked ? "task-list-item checked" : "task-list-item"
+            return "<li class=\"\(itemClass)\"\(lineAttr(item))><label class=\"task-label\"><input type=\"checkbox\" class=\"task-checkbox\" data-checkbox-index=\"\(index)\"\(checkedAttr)><span class=\"task-text\">\(inner)</span></label></li>\n"
+        }
+        let inner = renderListItemInnerContent(item)
+        return "<li\(lineAttr(item))>\(inner)</li>\n"
+    }
+
+    private mutating func renderListItemInnerContent(_ item: ListItem) -> String {
+        let children = Array(item.children)
+        if children.count == 1, let paragraph = children.first as? Paragraph {
+            return renderChildren(paragraph)
+        }
+        return children.map { render($0) }.joined()
+    }
+
+    private mutating func renderTable(_ table: Table) -> String {
+        let alignments = table.columnAlignments
+        var html = "<div class=\"table-wrapper\"\(lineAttr(table))><table>\n"
+
+        // Head
+        html += "<thead>\n<tr>\n"
+        for (colIdx, cell) in table.head.cells.enumerated() {
+            let align = alignmentStyle(for: alignments, index: colIdx)
+            html += "<th\(align)>\(renderChildren(cell))</th>\n"
+        }
+        html += "</tr>\n</thead>\n"
+
+        // Body
+        let bodyRows = Array(table.body.rows)
+        if !bodyRows.isEmpty {
+            html += "<tbody>\n"
+            for row in bodyRows {
+                html += "<tr>\n"
+                for (colIdx, cell) in row.cells.enumerated() {
+                    let align = alignmentStyle(for: alignments, index: colIdx)
+                    html += "<td\(align)>\(renderChildren(cell))</td>\n"
+                }
+                html += "</tr>\n"
+            }
+            html += "</tbody>\n"
+        }
+
+        html += "</table></div>\n"
+        return html
+    }
+
+    private func alignmentStyle(for alignments: [Table.ColumnAlignment?], index: Int) -> String {
+        guard index < alignments.count, let alignment = alignments[index] else { return "" }
+        switch alignment {
+        case .left:
+            return " style=\"text-align: left;\""
+        case .center:
+            return " style=\"text-align: center;\""
+        case .right:
+            return " style=\"text-align: right;\""
+        }
+    }
+
+    private func renderImage(_ image: Image) -> String {
+        let rawSource = image.source ?? ""
+        let safeRaw = sanitizeURL(rawSource)
+        let resolvedSource = sanitizeURL(resolveURL(safeRaw))
+        let alt = image.plainText
+        let kind = AttachmentReference.classify(destination: safeRaw, usesImageSyntax: true)
+
+        // Apple Notes exports PDF attachments using Markdown image syntax: ![PDF](Attachments/<UUID>.pdf)
+        if kind == .pdf {
+            let displayName = alt.isEmpty ? (safeRaw as NSString).lastPathComponent : alt
+            if options.mode == .clipboard {
+                return "<a href=\"\(Self.escapeAttribute(resolvedSource))\">\(Self.escapeHTML(displayName))</a>"
+            }
+            return """
+            <a class="attachment-card attachment-pdf" href="\(Self.escapeAttribute(resolvedSource))" data-attachment-path="\(Self.escapeAttribute(safeRaw))"><span class="attachment-badge">PDF</span><span class="attachment-name">\(Self.escapeHTML(displayName))</span></a>
+            """
+        }
+
+        let titleAttr = image.title.map { " title=\"\(Self.escapeAttribute($0))\"" } ?? ""
+        return "<img src=\"\(Self.escapeAttribute(resolvedSource))\" alt=\"\(Self.escapeAttribute(alt))\"\(titleAttr) loading=\"lazy\">"
+    }
+
+    private mutating func renderLink(_ link: Link) -> String {
+        let rawDestination = link.destination ?? ""
+        let safeRaw = sanitizeURL(rawDestination)
+        let resolved = sanitizeURL(resolveURL(safeRaw))
+        let kind = AttachmentReference.classify(destination: safeRaw, usesImageSyntax: false)
+        let innerHTML = renderChildren(link)
+        let titleAttr = link.title.map { " title=\"\(Self.escapeAttribute($0))\"" } ?? ""
+
+        if options.mode == .preview && safeRaw != "#" && (kind == .audio || kind == .document || kind == .pdf) {
+            let ext = ((safeRaw as NSString).pathExtension).uppercased()
+            let badge = ext.isEmpty ? "FILE" : ext
+            let cardClass = kind == .audio ? "attachment-card attachment-audio" : "attachment-card"
+            let card = """
+            <a class="\(cardClass)" href="\(Self.escapeAttribute(resolved))"\(titleAttr) data-attachment-path="\(Self.escapeAttribute(safeRaw))"><span class="attachment-badge">\(Self.escapeHTML(badge))</span><span class="attachment-name">\(innerHTML)</span></a>
+            """
+            if kind == .audio {
+                return """
+                <span class="audio-attachment">\(card)<audio controls preload="metadata" src="\(Self.escapeAttribute(resolved))"></audio></span>
+                """
+            }
+            return card
+        }
+
+        return "<a href=\"\(Self.escapeAttribute(resolved))\"\(titleAttr)>\(innerHTML)</a>"
+    }
+
+    private func renderText(_ text: String) -> String {
+        let escaped = Self.escapeHTML(text)
+        guard options.mode == .preview else {
+            return escaped
+        }
+        return Self.highlightAppleNotesTags(inEscapedHTML: escaped)
+    }
+
+    private func resolveURL(_ raw: String) -> String {
+        if let resolver = options.assetURLResolver {
+            return resolver(raw)
+        }
+        return raw
+    }
+
+    private func sanitizeURL(_ url: String) -> String {
+        let trimmed = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lower = trimmed.lowercased()
+        if lower.hasPrefix("javascript:") || lower.hasPrefix("vbscript:") || lower.hasPrefix("data:text/html") {
+            return "#"
+        }
+        return trimmed
+    }
+
+    private func lineAttr(_ markup: any Markup) -> String {
+        guard options.mode == .preview, let line = markup.range?.lowerBound.line else {
+            return ""
+        }
+        return " data-line=\"\(line)\""
+    }
+
+    // MARK: - Escaping & Apple Notes Tags
+
+    static func escapeHTML(_ text: String) -> String {
+        var result = ""
+        result.reserveCapacity(text.count)
+        for char in text {
+            switch char {
+            case "&": result.append("&amp;")
+            case "<": result.append("&lt;")
+            case ">": result.append("&gt;")
+            default: result.append(char)
+            }
+        }
+        return result
+    }
+
+    static func escapeAttribute(_ text: String) -> String {
+        escapeHTML(text)
+            .replacingOccurrences(of: "\"", with: "&quot;")
+            .replacingOccurrences(of: "'", with: "&#39;")
+    }
+
+    private static let appleTagRegex: NSRegularExpression? = try? NSRegularExpression(
+        pattern: #"(^|[\s(])(#[A-Za-zÀ-ÖØ-öø-ÿ0-9_-]+)"#,
+        options: []
+    )
+
+    static func highlightAppleNotesTags(inEscapedHTML escaped: String) -> String {
+        guard let regex = appleTagRegex, escaped.contains("#") else {
+            return escaped
+        }
+        let nsText = escaped as NSString
+        let matches = regex.matches(in: escaped, range: NSRange(location: 0, length: nsText.length))
+        guard !matches.isEmpty else { return escaped }
+
+        var output = escaped
+        for match in matches.reversed() {
+            let tagRange = match.range(at: 2)
+            guard let swiftRange = Range(tagRange, in: output) else { continue }
+            let tag = String(output[swiftRange])
+            // Do not style numeric HTML entities like &#39; (already preceded by & so regex excludes it, extra guard).
+            guard !tag.hasPrefix("#x"), tag.count > 1 else { continue }
+            output.replaceSubrange(swiftRange, with: "<span class=\"apple-tag\">\(tag)</span>")
+        }
+        return output
+    }
+
+    // MARK: - Offline Preview Stylesheet & Script
+
+    private static let previewStylesheet = """
+    :root {
+        color-scheme: light dark;
+        --bg: #ffffff;
+        --fg: #1d1d1f;
+        --fg-secondary: #6e6e73;
+        --border: #d2d2d7;
+        --surface: #f5f5f7;
+        --accent: #e5a00d;
+        --link: #0066cc;
+        --tag-bg: rgba(229, 160, 13, 0.14);
+        --tag-fg: #a16c00;
+        --code-bg: #f5f5f7;
+        --quote-border: #d2d2d7;
+    }
+    @media (prefers-color-scheme: dark) {
+        :root {
+            --bg: #1e1e1e;
+            --fg: #f5f5f7;
+            --fg-secondary: #a1a1a6;
+            --border: #3a3a3c;
+            --surface: #2c2c2e;
+            --accent: #ffd60a;
+            --link: #4da3ff;
+            --tag-bg: rgba(255, 214, 10, 0.16);
+            --tag-fg: #ffd60a;
+            --code-bg: #2c2c2e;
+            --quote-border: #48484a;
+        }
+    }
+    * { box-sizing: border-box; }
+    html, body {
+        margin: 0;
+        padding: 0;
+        background: var(--bg);
+        color: var(--fg);
+        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+        font-size: 15px;
+        line-height: 1.6;
+        -webkit-font-smoothing: antialiased;
+    }
+    .markdown-body {
+        max-width: 820px;
+        margin: 0 auto;
+        padding: 24px 28px 64px;
+        word-wrap: break-word;
+    }
+    h1, h2, h3, h4, h5, h6 {
+        margin-top: 1.35em;
+        margin-bottom: 0.45em;
+        font-weight: 700;
+        line-height: 1.25;
+        letter-spacing: -0.015em;
+    }
+    h1 { font-size: 1.85em; margin-top: 0.2em; }
+    h2 { font-size: 1.4em; }
+    h3 { font-size: 1.15em; }
+    p { margin: 0.65em 0; }
+    a { color: var(--link); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    code {
+        font-family: "SF Mono", ui-monospace, Menlo, monospace;
+        font-size: 0.88em;
+        background: var(--code-bg);
+        padding: 0.14em 0.38em;
+        border-radius: 5px;
+    }
+    pre {
+        background: var(--code-bg);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 12px 14px;
+        overflow-x: auto;
+        line-height: 1.5;
+    }
+    pre code {
+        background: transparent;
+        padding: 0;
+        border-radius: 0;
+        font-size: 0.86em;
+    }
+    blockquote {
+        margin: 0.9em 0;
+        padding: 0.15em 0 0.15em 14px;
+        border-left: 3px solid var(--quote-border);
+        color: var(--fg-secondary);
+    }
+    ul, ol {
+        padding-left: 1.5em;
+        margin: 0.6em 0;
+    }
+    li { margin: 0.25em 0; }
+    ul.task-list {
+        list-style: none;
+        padding-left: 0.2em;
+    }
+    .task-label {
+        display: inline-flex;
+        align-items: flex-start;
+        gap: 8px;
+        cursor: pointer;
+    }
+    .task-checkbox {
+        margin-top: 4px;
+        accent-color: var(--accent);
+        cursor: pointer;
+    }
+    .task-list-item.checked .task-text {
+        color: var(--fg-secondary);
+        text-decoration: line-through;
+    }
+    .table-wrapper {
+        overflow-x: auto;
+        margin: 1em 0;
+    }
+    table {
+        border-collapse: collapse;
+        width: 100%;
+        font-size: 0.94em;
+    }
+    th, td {
+        border: 1px solid var(--border);
+        padding: 8px 12px;
+        text-align: left;
+        vertical-align: top;
+    }
+    thead th {
+        background: var(--surface);
+        font-weight: 600;
+    }
+    hr {
+        border: none;
+        border-top: 1px solid var(--border);
+        margin: 1.4em 0;
+    }
+    img {
+        max-width: 100%;
+        height: auto;
+        border-radius: 8px;
+        margin: 0.5em 0;
+        display: block;
+    }
+    .apple-tag {
+        display: inline-block;
+        padding: 0.05em 0.45em;
+        border-radius: 6px;
+        background: var(--tag-bg);
+        color: var(--tag-fg);
+        font-weight: 500;
+    }
+    .attachment-card {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 7px 12px;
+        margin: 4px 0;
+        border-radius: 8px;
+        border: 1px solid var(--border);
+        background: var(--surface);
+        color: var(--fg);
+        text-decoration: none;
+        font-size: 0.92em;
+    }
+    .attachment-card:hover {
+        border-color: var(--link);
+        text-decoration: none;
+    }
+    .attachment-badge {
+        display: inline-block;
+        padding: 2px 6px;
+        border-radius: 4px;
+        background: var(--link);
+        color: #ffffff;
+        font-size: 0.72em;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+    }
+    .attachment-pdf .attachment-badge {
+        background: #d93025;
+    }
+    .attachment-audio .attachment-badge {
+        background: #af52de;
+    }
+    .audio-attachment {
+        display: inline-flex;
+        flex-direction: column;
+        gap: 6px;
+        margin: 4px 0;
+    }
+    .audio-attachment audio {
+        max-width: 320px;
+        height: 32px;
+    }
+    """
+
+    private static let previewScript = """
+    document.addEventListener('change', function(event) {
+        const target = event.target;
+        if (target && target.classList && target.classList.contains('task-checkbox')) {
+            const index = parseInt(target.getAttribute('data-checkbox-index'), 10);
+            if (!isNaN(index) && window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.antimark) {
+                window.webkit.messageHandlers.antimark.postMessage({ type: 'toggleCheckbox', index: index });
+            }
+        }
+    });
+    window.antimarkScrollToRatio = function(ratio) {
+        const clamped = Math.max(0, Math.min(1, ratio));
+        const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+        window.scrollTo({ top: maxScroll * clamped, behavior: 'auto' });
+    };
+    window.antimarkScrollToLine = function(line) {
+        const nodes = document.querySelectorAll('[data-line]');
+        let best = null;
+        for (const node of nodes) {
+            const nLine = parseInt(node.getAttribute('data-line'), 10);
+            if (!isNaN(nLine) && nLine <= line) {
+                best = node;
+            } else if (!isNaN(nLine) && nLine > line) {
+                break;
+            }
+        }
+        if (best) {
+            best.scrollIntoView({ block: 'start', behavior: 'auto' });
+        }
+    };
+    """
+}
