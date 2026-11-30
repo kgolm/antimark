@@ -41,7 +41,7 @@ struct AntiMarkApp: App {
                 .keyboardShortcut("c", modifiers: [.shift, .option, .command])
                 .disabled(editorActions == nil)
 
-                Button("Copy Formatted for Apple Notes") {
+                Button("Copy as Rich Text (HTML/RTF)") {
                     editorActions?.copyFormattedForAppleNotes()
                 }
                 .keyboardShortcut("c", modifiers: [.option, .command])
