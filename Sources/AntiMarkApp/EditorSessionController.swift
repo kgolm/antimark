@@ -152,6 +152,66 @@ final class EditorSessionController {
         pasteboardBridge.copyFormattedForAppleNotes(slice)
     }
 
+    func saveAs(documentText: String, fileURL: URL?) {
+        let panel = NSSavePanel()
+        panel.title = "Save As"
+        panel.allowedContentTypes = [.markdownDocument, .plainText]
+        panel.canCreateDirectories = true
+
+        let defaultName: String
+        if let fileURL {
+            defaultName = fileURL.lastPathComponent
+            panel.directoryURL = fileURL.deletingLastPathComponent()
+        } else {
+            defaultName = "Untitled.md"
+        }
+        panel.nameFieldStringValue = defaultName
+
+        var copyAttachmentsCheckbox: NSButton?
+        if let fileURL {
+            let bundle = store.inspectBundle(markdownFileURL: fileURL)
+            if bundle.hasAttachmentsDirectory && !bundle.attachmentFiles.isEmpty {
+                let count = bundle.attachmentFiles.count
+                let label = count == 1
+                    ? "Copy Attachments folder (1 item)"
+                    : "Copy Attachments folder (\(count) items)"
+                let checkbox = NSButton(checkboxWithTitle: label, target: nil, action: nil)
+                checkbox.state = .on
+                checkbox.translatesAutoresizingMaskIntoConstraints = false
+
+                let container = NSView(frame: NSRect(x: 0, y: 0, width: 320, height: 34))
+                container.addSubview(checkbox)
+                NSLayoutConstraint.activate([
+                    checkbox.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 12),
+                    checkbox.centerYAnchor.constraint(equalTo: container.centerYAnchor)
+                ])
+                panel.accessoryView = container
+                copyAttachmentsCheckbox = checkbox
+            }
+        }
+
+        guard panel.runModal() == .OK, let destination = panel.url else { return }
+        let shouldCopyAttachments = (copyAttachmentsCheckbox?.state == .on)
+
+        do {
+            let result = try store.saveAs(
+                text: documentText,
+                from: fileURL,
+                to: destination,
+                copyAttachments: shouldCopyAttachments
+            )
+            // Open the newly saved document so the user continues editing at the new location
+            if result.destinationURL.standardizedFileURL != fileURL?.standardizedFileURL {
+                NSDocumentController.shared.openDocument(
+                    withContentsOf: result.destinationURL,
+                    display: true
+                ) { _, _, _ in }
+            }
+        } catch {
+            alertMessage = "Could not save document: \(error.localizedDescription)"
+        }
+    }
+
     func exportStandaloneHTML(documentText: String, fileURL: URL?) {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.html]
@@ -253,6 +313,7 @@ struct ActiveEditorActions {
     let copyAsMarkdown: @MainActor () -> Void
     let copyFormattedForAppleNotes: @MainActor () -> Void
     let pasteAsMarkdown: @MainActor () -> Void
+    let saveAs: @MainActor () -> Void
     let exportStandaloneHTML: @MainActor () -> Void
     let revealAttachmentsFolder: @MainActor () -> Void
 }

@@ -117,4 +117,59 @@ struct DocumentIOTests {
             try unavailablePandoc.export(DocumentExportRequest(markdown: "# Hi", destinationURL: docxURL, format: .docx))
         }
     }
+
+    @Test("Save As optionally copies sibling Attachments folder to a new directory and handles same-directory rename")
+    func testsSaveAsWithOptionalAttachmentsCopy() throws {
+        let store = DocumentStore()
+        let rootDir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: rootDir) }
+
+        let sourceDir = rootDir.appendingPathComponent("Original", isDirectory: true)
+        let sourceAttachments = sourceDir.appendingPathComponent("Attachments", isDirectory: true)
+        try FileManager.default.createDirectory(at: sourceAttachments, withIntermediateDirectories: true)
+
+        let sourceNoteURL = sourceDir.appendingPathComponent("Note.md")
+        let noteBody = "# Note  \n![Photo](Attachments/AAA.png)  \n"
+        try store.writeText(noteBody, to: sourceNoteURL)
+        let imageBytes = Data([0x89, 0x50, 0x4E, 0x47, 0x01, 0x02])
+        try imageBytes.write(to: sourceAttachments.appendingPathComponent("AAA.png"))
+
+        // 1. Save As into new folder WITH Attachments copy
+        let destWithDir = rootDir.appendingPathComponent("CopiedWithAttachments", isDirectory: true)
+        let destWithNote = destWithDir.appendingPathComponent("Note Copy.md")
+        let resWith = try store.saveAs(
+            text: noteBody,
+            from: sourceNoteURL,
+            to: destWithNote,
+            copyAttachments: true
+        )
+        #expect(resWith.copiedAttachmentsCount == 1)
+        #expect(try store.readText(at: destWithNote) == noteBody)
+        let copiedImageURL = destWithDir.appendingPathComponent("Attachments/AAA.png")
+        #expect(try Data(contentsOf: copiedImageURL) == imageBytes)
+
+        // 2. Save As into new folder WITHOUT Attachments copy
+        let destWithoutDir = rootDir.appendingPathComponent("CopiedWithoutAttachments", isDirectory: true)
+        let destWithoutNote = destWithoutDir.appendingPathComponent("Note Only.md")
+        let resWithout = try store.saveAs(
+            text: noteBody,
+            from: sourceNoteURL,
+            to: destWithoutNote,
+            copyAttachments: false
+        )
+        #expect(resWithout.copiedAttachmentsCount == 0)
+        #expect(try store.readText(at: destWithoutNote) == noteBody)
+        #expect(!FileManager.default.fileExists(atPath: destWithoutDir.appendingPathComponent("Attachments").path))
+
+        // 3. Save As into the SAME folder (rename) must not duplicate or fail
+        let renamedURL = sourceDir.appendingPathComponent("Note Renamed.md")
+        let resSameDir = try store.saveAs(
+            text: noteBody,
+            from: sourceNoteURL,
+            to: renamedURL,
+            copyAttachments: true
+        )
+        #expect(resSameDir.copiedAttachmentsCount == 0)
+        #expect(try store.readText(at: renamedURL) == noteBody)
+    }
 }

@@ -11,8 +11,14 @@ struct AntiMarkApp: App {
         }
         .defaultSize(width: 1120, height: 760)
         .commands {
-            // File export & Apple Notes bundle helper commands
+            // File save-as, export & Apple Notes bundle helper commands
             CommandGroup(after: .saveItem) {
+                Button("Save As…") {
+                    editorActions?.saveAs()
+                }
+                .keyboardShortcut("s", modifiers: [.shift, .option, .command])
+                .disabled(editorActions == nil)
+
                 Divider()
                 Button("Export as Standalone HTML…") {
                     editorActions?.exportStandaloneHTML()
