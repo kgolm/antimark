@@ -87,7 +87,10 @@ final class EditorSessionController {
         }
     }
 
-    /// Toggles a checklist item triggered by clicking a checkbox in the preview pane.
+    var isSuppressingScrollSync: Bool = false
+
+    /// Toggles a checklist item triggered by clicking a checkbox in the preview pane
+    /// without scrolling either the editor or the preview pane.
     func toggleCheckbox(at index: Int, documentText: Binding<String>) {
         let currentText = textView?.string ?? documentText.wrappedValue
         let updated = engine.toggleCheckbox(in: currentText, atCheckboxIndex: index)
@@ -95,14 +98,23 @@ final class EditorSessionController {
 
         if let textView {
             let previousSelection = textView.selectedRange()
+            let savedScrollOrigin = textView.enclosingScrollView?.contentView.bounds.origin
             let maxLen = (updated as NSString).length
             let safeLoc = min(previousSelection.location, maxLen)
             let safeLen = min(previousSelection.length, maxLen - safeLoc)
+
+            isSuppressingScrollSync = true
             replaceTextWithUndo(
                 in: textView,
                 newText: updated,
-                newSelection: NSRange(location: safeLoc, length: safeLen)
+                newSelection: NSRange(location: safeLoc, length: safeLen),
+                scrollToSelection: false
             )
+            if let savedScrollOrigin, let clipView = textView.enclosingScrollView?.contentView {
+                clipView.scroll(to: savedScrollOrigin)
+                textView.enclosingScrollView?.reflectScrolledClipView(clipView)
+            }
+            isSuppressingScrollSync = false
         }
         documentText.wrappedValue = updated
     }
@@ -206,13 +218,20 @@ final class EditorSessionController {
     }
 
     /// Replaces text inside `NSTextView` through Cocoa's text-editing hooks so `⌘Z` Undo works natively.
-    func replaceTextWithUndo(in textView: NSTextView, newText: String, newSelection: NSRange) {
+    func replaceTextWithUndo(
+        in textView: NSTextView,
+        newText: String,
+        newSelection: NSRange,
+        scrollToSelection: Bool = true
+    ) {
         let fullRange = NSRange(location: 0, length: (textView.string as NSString).length)
         if textView.shouldChangeText(in: fullRange, replacementString: newText) {
             textView.replaceCharacters(in: fullRange, with: newText)
             textView.didChangeText()
             textView.setSelectedRange(newSelection)
-            textView.scrollRangeToVisible(newSelection)
+            if scrollToSelection {
+                textView.scrollRangeToVisible(newSelection)
+            }
         }
     }
 }

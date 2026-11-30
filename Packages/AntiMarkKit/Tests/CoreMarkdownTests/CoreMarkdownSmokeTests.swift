@@ -105,11 +105,12 @@ struct CoreMarkdownRenderingTests {
         #expect(refs[4].kind == .externalLink)
     }
 
-    @Test("Generates full offline preview HTML with dark mode support")
+    @Test("Generates full offline preview HTML with dark mode support and in-place DOM update helper")
     func generatesOfflinePreviewDocument() {
         let doc = engine.renderPreviewDocument("# Hello")
         #expect(doc.contains("<!DOCTYPE html>"))
         #expect(doc.contains("prefers-color-scheme: dark"))
+        #expect(doc.contains("antimarkUpdateBody"))
         #expect(doc.contains("antimarkScrollToRatio"))
     }
 }

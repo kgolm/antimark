@@ -8,21 +8,24 @@ final class AntiMarkUITests: XCTestCase {
     @MainActor
     func testApplicationLaunchesTogglesPanesAndAppliesAppleNotesHotkeys() throws {
         let app = XCUIApplication()
+        // Prevent macOS from restoring windows left open from manual user sessions
+        app.launchArguments += ["-ApplePersistenceIgnoreState", "YES"]
         app.launch()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
 
-        // Ensure a document window is open
-        if !app.textViews["markdownEditor"].waitForExistence(timeout: 3) {
-            app.typeKey("n", modifierFlags: [.command])
-        }
+        // Always open a fresh untitled document window for deterministic testing
+        app.typeKey("n", modifierFlags: [.command])
 
-        let editor = app.textViews["markdownEditor"]
+        let window = app.windows.firstMatch
+        XCTAssertTrue(window.waitForExistence(timeout: 5))
+
+        let editor = window.textViews["markdownEditor"].firstMatch
         XCTAssertTrue(editor.waitForExistence(timeout: 5), "Markdown source editor must appear in document window")
 
-        let preview = app.webViews.firstMatch
+        let preview = window.webViews.firstMatch
         XCTAssertTrue(preview.waitForExistence(timeout: 5), "Live preview WebView must appear in split mode")
 
-        // Type text and apply Apple Notes hotkeys: ⇧⌘H (H2 Heading), ⇧⌘L (Checklist), ⇧⌘U (Toggle Complete)
+        // Type text and apply Apple Notes hotkeys: ⇧⌘H (H2 Heading), ⇧⌘B (Body), ⇧⌘L (Checklist), ⇧⌘U (Toggle Complete)
         editor.click()
         editor.typeText("Heading Line")
         app.typeKey("h", modifierFlags: [.shift, .command])
@@ -39,10 +42,10 @@ final class AntiMarkUITests: XCTestCase {
         app.typeKey("u", modifierFlags: [.shift, .command])
         XCTAssertTrue(((editor.value as? String) ?? "").contains("- [x] Heading Line"))
 
-        let statusSummary = app.staticTexts["statusBarSummary"]
+        let statusSummary = window.staticTexts["statusBarSummary"].firstMatch
         XCTAssertTrue(statusSummary.waitForExistence(timeout: 3))
 
-        let paneModeText = app.staticTexts["statusBarPaneMode"]
+        let paneModeText = window.staticTexts["statusBarPaneMode"].firstMatch
         XCTAssertTrue(paneModeText.waitForExistence(timeout: 3))
         XCTAssertEqual(paneModeText.value as? String, "Split")
 

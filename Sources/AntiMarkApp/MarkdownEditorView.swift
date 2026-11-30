@@ -157,6 +157,7 @@ struct MarkdownEditorView: NSViewRepresentable {
         }
 
         @objc func scrollBoundsDidChange(_ notification: Notification) {
+            guard !parent.controller.isSuppressingScrollSync else { return }
             guard let scrollView, let documentView = scrollView.documentView else { return }
             let clipBounds = scrollView.contentView.bounds
             let maxOffset = max(0, documentView.bounds.height - clipBounds.height)
