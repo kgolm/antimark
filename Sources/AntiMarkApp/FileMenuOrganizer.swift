@@ -1,14 +1,17 @@
 import AppKit
 
-/// Reorganizes macOS `DocumentGroup`'s File menu so AntiMark's custom **Save As…**
-/// (with optional `Attachments/` folder copy) sits directly below **Save** with `⇧⌘S`,
-/// while keeping **Duplicate** accessible directly underneath with `⌥⇧⌘S`.
+/// Forwarding `NSMenuDelegate` proxy on macOS `DocumentGroup`'s **File** menu.
+/// Ensures AntiMark's custom **Save As…** (`⇧⌘S`, with optional `Attachments/` copy)
+/// ALWAYS sits directly below **Save** (`⌘S`) and **Duplicate** sits directly below it (`⌥⇧⌘S`),
+/// even after SwiftUI or `NSDocumentController` dynamically updates the File menu.
 @MainActor
-final class FileMenuOrganizer: NSObject {
+final class FileMenuOrganizer: NSObject, NSMenuDelegate {
     static let shared = FileMenuOrganizer()
     static let customSaveAsTitle = "Save As…"
 
     private var isInstalled = false
+    private weak var observedFileMenu: NSMenu?
+    private weak var originalDelegate: (any NSMenuDelegate)?
 
     func install() {
         guard !isInstalled else { return }
@@ -16,56 +19,107 @@ final class FileMenuOrganizer: NSObject {
 
         NotificationCenter.default.addObserver(
             self,
-            selector: #selector(handleMenuOrWindowEvent(_:)),
+            selector: #selector(handleLifecycleEvent(_:)),
             name: NSMenu.didBeginTrackingNotification,
             object: nil
         )
         NotificationCenter.default.addObserver(
             self,
-            selector: #selector(handleMenuOrWindowEvent(_:)),
+            selector: #selector(handleLifecycleEvent(_:)),
             name: NSWindow.didBecomeKeyNotification,
             object: nil
         )
 
+        attachAndOrganizeMainFileMenu()
         DispatchQueue.main.async { [weak self] in
-            self?.organizeMainFileMenu()
+            self?.attachAndOrganizeMainFileMenu()
         }
     }
 
-    @objc private func handleMenuOrWindowEvent(_ notification: Notification) {
-        if let menu = notification.object as? NSMenu {
-            if Self.isFileMenu(menu) {
-                Self.organize(fileMenu: menu)
-            }
+    @objc private func handleLifecycleEvent(_ notification: Notification) {
+        if let menu = notification.object as? NSMenu, Self.isFileMenu(menu) {
+            attachDelegateIfNeeded(to: menu)
+            Self.organize(fileMenu: menu)
         } else {
-            organizeMainFileMenu()
+            attachAndOrganizeMainFileMenu()
         }
     }
 
-    func organizeMainFileMenu() {
+    func attachAndOrganizeMainFileMenu() {
         guard let mainMenu = NSApp.mainMenu else { return }
         for item in mainMenu.items {
             if let submenu = item.submenu, Self.isFileMenu(submenu) {
+                attachDelegateIfNeeded(to: submenu)
                 Self.organize(fileMenu: submenu)
                 return
             }
         }
     }
 
+    private func attachDelegateIfNeeded(to fileMenu: NSMenu) {
+        observedFileMenu = fileMenu
+        if fileMenu.delegate !== self {
+            originalDelegate = fileMenu.delegate
+            fileMenu.delegate = self
+        }
+    }
+
+    // MARK: - Forwarding NSMenuDelegate
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        originalDelegate?.menuNeedsUpdate?(menu)
+        if Self.isFileMenu(menu) {
+            Self.organize(fileMenu: menu)
+        }
+    }
+
+    func menuWillOpen(_ menu: NSMenu) {
+        originalDelegate?.menuWillOpen?(menu)
+        if Self.isFileMenu(menu) {
+            Self.organize(fileMenu: menu)
+        }
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        originalDelegate?.menuDidClose?(menu)
+    }
+
+    func menu(_ menu: NSMenu, willHighlight item: NSMenuItem?) {
+        originalDelegate?.menu?(menu, willHighlight: item)
+    }
+
+    func menuHasKeyEquivalent(
+        _ menu: NSMenu,
+        for event: NSEvent,
+        target: AutoreleasingUnsafeMutablePointer<AnyObject?>,
+        action: UnsafeMutablePointer<Selector?>
+    ) -> Bool {
+        if Self.isFileMenu(menu) {
+            originalDelegate?.menuNeedsUpdate?(menu)
+            Self.organize(fileMenu: menu)
+        }
+        if let forward = originalDelegate?.menuHasKeyEquivalent {
+            return forward(menu, event, target, action)
+        }
+        return false
+    }
+
+    // MARK: - Menu Organization
+
     static func isFileMenu(_ menu: NSMenu) -> Bool {
         menu.items.contains { $0.action == #selector(NSDocument.save(_:)) }
     }
 
     /// Idempotently places AntiMark's custom `Save As…` item (`⇧⌘S`) immediately after `Save` (`⌘S`),
-    /// removes AppKit's hidden alternate `saveDocumentAs:` item, and assigns `⌥⇧⌘S` to `Duplicate`.
+    /// removes AppKit's built-in `saveDocumentAs:` item, and keeps `Duplicate` directly below it (`⌥⇧⌘S`).
     static func organize(fileMenu: NSMenu) {
         let saveSelector = #selector(NSDocument.save(_:))
         let saveAsSelector = #selector(NSDocument.saveAs(_:))
         let duplicateSelector = #selector(NSDocument.duplicate(_:))
 
-        // 1. Remove AppKit's built-in hidden alternate "Save As…" item so it cannot steal shortcuts
+        // 1. Remove AppKit's built-in `saveDocumentAs:` item (whether visible or hidden alternate)
         let builtInSaveAsItems = fileMenu.items.filter { item in
-            item.action == saveAsSelector || (item.isAlternate && item.title == customSaveAsTitle)
+            item.action == saveAsSelector || (item.isAlternate && isSaveAsTitle(item.title))
         }
         for item in builtInSaveAsItems {
             fileMenu.removeItem(item)
@@ -78,18 +132,20 @@ final class FileMenuOrganizer: NSObject {
 
         if let duplicateItem = fileMenu.items.first(where: { $0.action == duplicateSelector }) {
             duplicateItem.isAlternate = false
+            duplicateItem.isHidden = false
             duplicateItem.keyEquivalent = "s"
             duplicateItem.keyEquivalentModifierMask = [.command, .shift, .option]
         }
 
         guard let customSaveAsIndex = fileMenu.items.firstIndex(where: {
-            $0.title == customSaveAsTitle && $0.action != saveAsSelector
+            isSaveAsTitle($0.title) && $0.action != saveAsSelector
         }) else {
             return
         }
 
         let customSaveAsItem = fileMenu.items[customSaveAsIndex]
         customSaveAsItem.isAlternate = false
+        customSaveAsItem.isHidden = false
         customSaveAsItem.keyEquivalent = "s"
         customSaveAsItem.keyEquivalentModifierMask = [.command, .shift]
 
@@ -100,8 +156,12 @@ final class FileMenuOrganizer: NSObject {
             fileMenu.insertItem(customSaveAsItem, at: adjustedTarget)
         }
 
-        // 3. Clean up any consecutive separators created by moving the item
+        // 3. Clean up any consecutive separators left behind after moving Save As…
         collapseDuplicateSeparators(in: fileMenu)
+    }
+
+    private static func isSaveAsTitle(_ title: String) -> Bool {
+        title == customSaveAsTitle || title == "Save As..."
     }
 
     private static func collapseDuplicateSeparators(in menu: NSMenu) {

@@ -381,4 +381,48 @@ final class AntiMarkTests: XCTestCase {
         XCTAssertEqual(duplicateItem.keyEquivalent, "s")
         XCTAssertEqual(duplicateItem.keyEquivalentModifierMask, [.command, .shift, .option])
     }
+
+    @MainActor
+    func testLiveHostAppFileMenuHasSaveAsDirectlyBelowSave() {
+        FileMenuOrganizer.shared.install()
+        let mainMenu = NSApp.mainMenu
+        let fileMenu = mainMenu?.items.compactMap(\.submenu).first { submenu in
+            submenu.title == "File" || submenu.items.contains { $0.title == "Save" || $0.title == "New" }
+        }
+        XCTAssertNotNil(fileMenu, "Live host app must expose File menu; top menus: \(mainMenu?.items.map(\.title) ?? [])")
+        if let fileMenu {
+            // Simulate AppKit opening the File menu (triggers delegate menuNeedsUpdate + menuWillOpen + update)
+            fileMenu.delegate?.menuNeedsUpdate?(fileMenu)
+            fileMenu.delegate?.menuWillOpen?(fileMenu)
+            fileMenu.update()
+
+            let dump = fileMenu.items.enumerated().map { idx, item in
+                "[\(idx)] title='\(item.title)' action=\(item.action.map(NSStringFromSelector) ?? "nil") key='\(item.keyEquivalent)' mods=\(item.keyEquivalentModifierMask.rawValue) alt=\(item.isAlternate) hidden=\(item.isHidden)"
+            }.joined(separator: "\n")
+
+            let saveAsItems = fileMenu.items.filter { $0.title == "Save As…" || $0.title == "Save As..." }
+            XCTAssertEqual(saveAsItems.count, 1, "Expected exactly one Save As… item:\n\(dump)")
+
+            let saveIdx = fileMenu.items.firstIndex { $0.action == #selector(NSDocument.save(_:)) }
+            let saveAsIdx = fileMenu.items.firstIndex { $0.title == "Save As…" || $0.title == "Save As..." }
+            let duplicateIdx = fileMenu.items.firstIndex { $0.action == #selector(NSDocument.duplicate(_:)) }
+
+            XCTAssertNotNil(saveIdx, "No Save item:\n\(dump)")
+            XCTAssertNotNil(saveAsIdx, "No Save As item:\n\(dump)")
+            if let saveIdx, let saveAsIdx {
+                XCTAssertEqual(saveAsIdx, saveIdx + 1, "Save As not directly under Save:\n\(dump)")
+                let saveAsItem = fileMenu.items[saveAsIdx]
+                XCTAssertNotEqual(saveAsItem.action, #selector(NSDocument.saveAs(_:)), "Must be AntiMark's custom Save As, not AppKit's built-in:\n\(dump)")
+                XCTAssertEqual(saveAsItem.keyEquivalent.lowercased(), "s", "Missing keyEquivalent:\n\(dump)")
+                XCTAssertEqual(saveAsItem.keyEquivalentModifierMask, [.command, .shift], "Expected ⇧⌘S:\n\(dump)")
+                XCTAssertFalse(saveAsItem.isAlternate)
+            }
+            if let saveIdx, let duplicateIdx {
+                XCTAssertEqual(duplicateIdx, saveIdx + 2, "Duplicate should appear right below Save As…:\n\(dump)")
+                let dupItem = fileMenu.items[duplicateIdx]
+                XCTAssertFalse(dupItem.isAlternate)
+                XCTAssertEqual(dupItem.keyEquivalentModifierMask, [.command, .shift, .option], "Expected ⌥⇧⌘S on Duplicate:\n\(dump)")
+            }
+        }
+    }
 }
