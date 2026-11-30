@@ -33,7 +33,7 @@ antimark/
 - **Offline-`WKWebView` mit eigenem `WKURLSchemeHandler` (`antimark-asset://`):** Lokale `Attachments/` werden über `DocumentIO.AssetResolver` direkt aus dem Dateisystem ausgeliefert – ohne temporäre HTML-Dateien, komplett offline und NFC/NFD-normalisierungsfest.
 - **Stückweise linear interpoliertes Zeilen-Scroll-Sync & In-place DOM-Updates:** Jeder Block sowie lokale Bilder, PDF- und Anhangs-Cards tragen `data-line`-Anker aus dem Markdown-AST. Beim Scrollen im Editor interpoliert die Vorschau präzise zwischen den umgebenden Zeilenankern (stabil auch bei sehr großen Bildern). Live-Änderungen und Checkbox-Klicks patchen `.markdown-body` in-place via `callAsyncJavaScript` unter Erhalt der exakten Scroll-Position.
 - **Kein ungefragtes Umformatieren (Round-Trip-Invarianz):** Der Editor arbeitet auf reinem UTF-8-Quelltext (`isRichText = false`, Smart Quotes/Dashes deaktiviert). Trailing Double Spaces (`  `), `#Tags`, `*`- vs. `-`-Listen, YAML-Frontmatter und H4–H6 bleiben byte-identisch erhalten.
-- **Apple-Notizen-Anhangslogik:** PDFs mit Bild-Syntax (`![PDF](Attachments/<UUID>.pdf)`) werden als klickbare PDF-Cards statt defekter `<img>`-Tags gerendert; Audio (`.m4a`) und Dokumente (`.pages`, `.docx`) als Anhangs-Cards mit Öffnen über `NSWorkspace`. Eingefügte Bilder landen unter `Attachments/<UPPERCASE-UUID>.png`. *Save As…* (`⇧⌥⌘S`) bietet bei Wechsel des Zielordners eine Checkbox zum Mitkopieren von `Attachments/`.
+- **Apple-Notizen-Anhangslogik:** PDFs mit Bild-Syntax (`![PDF](Attachments/<UUID>.pdf)`) werden als klickbare PDF-Cards statt defekter `<img>`-Tags gerendert; Audio (`.m4a`) und Dokumente (`.pages`, `.docx`) als Anhangs-Cards mit Öffnen über `NSWorkspace`. Eingefügte Bilder landen unter `Attachments/<UPPERCASE-UUID>.png`. *Save As…* (`⇧⌘S`) bietet bei Wechsel des Zielordners eine Checkbox zum Mitkopieren von `Attachments/`.
 - **Erweiterbare Adapter-Schnittstelle:** `DocumentExportAdapter` / `DocumentImportAdapter` und `ExportAdapterRegistry` (inkl. vorbereiteter `PandocExportAdapter`-Anbindung) sind komplett vom Editor-Kern entkoppelt.
 
 ---
@@ -60,7 +60,8 @@ antimark/
 | **Als Markdown einsetzen (HTML/RTF/Bild)** | `⇧⌥⌘V` |
 | **Nur Editor / Split / Nur Vorschau** | `⌃⌘1` / `⌃⌘2` / `⌃⌘3` |
 | **Vorschau ein-/ausblenden** | `⌃⌘P` |
-| **Speichern unter… (inkl. optionalem `Attachments/`-Copy)** | `⇧⌥⌘S` |
+| **Speichern unter… (inkl. optionalem `Attachments/`-Copy)** | `⇧⌘S` |
+| **Duplizieren** | `⌥⇧⌘S` |
 | **Als eigenständiges HTML exportieren** | `⇧⌘E` |
 
 ---
@@ -82,5 +83,5 @@ xcodebuild test -project AntiMark.xcodeproj -scheme AntiMark -destination platfo
 ## Manuelle Abnahme-Checkliste (Apple Notizen Kompatibilität)
 1. Einen Export-Ordner aus Apple Notizen (`.md` + `Attachments/`) in AntiMark öffnen (`⌘O`).
 2. Prüfen: Bilder inline sichtbar, PDF als PDF-Card klickbar, `.m4a`/`.pages`/`.docx` per Klick in der Standard-App öffenbar, `#Tags` hervorgehoben, Scroll-Sync bleibt auch über große Bilder hinweg stabil.
-3. Eine Checkliste per Klick in der Vorschau abhaken (ohne Scroll-Sprung), Überschrift/Fett via `⇧⌘H` / `⌘B` ergänzen und speichern (`⌘S`) sowie *Save As…* (`⇧⌥⌘S`) in einen neuen Ordner inkl. `Attachments/` testen.
+3. Eine Checkliste per Klick in der Vorschau abhaken (ohne Scroll-Sprung), Überschrift/Fett via `⇧⌘H` / `⌘B` ergänzen und speichern (`⌘S`) sowie *Save As…* (`⇧⌘S`) in einen neuen Ordner inkl. `Attachments/` testen.
 4. Zwischenablage-Round-Trip: In Apple Notizen *„Als Markdown kopieren“* → in AntiMark *„Paste as Markdown“* (`⇧⌥⌘V`) → in AntiMark *„Copy as Markdown“* (`⇧⌥⌘C`) → in Apple Notizen *„Als Markdown einsetzen“*. *(Hinweis: Apple Notizen' Datei-Befehl „Markdown importieren…“ unterstützt systemseitig unter macOS 26+ keine lokalen Anhänge.)*

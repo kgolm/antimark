@@ -3,6 +3,7 @@ import SwiftUI
 
 @main
 struct AntiMarkApp: App {
+    @NSApplicationDelegateAdaptor(AntiMarkAppDelegate.self) private var appDelegate
     @FocusedValue(\.activeEditorActions) private var editorActions
 
     var body: some Scene {
@@ -13,10 +14,10 @@ struct AntiMarkApp: App {
         .commands {
             // File save-as, export & Apple Notes bundle helper commands
             CommandGroup(after: .saveItem) {
-                Button("Save As…") {
+                Button(FileMenuOrganizer.customSaveAsTitle) {
                     editorActions?.saveAs()
                 }
-                .keyboardShortcut("s", modifiers: [.shift, .option, .command])
+                .keyboardShortcut("s", modifiers: [.shift, .command])
                 .disabled(editorActions == nil)
 
                 Divider()

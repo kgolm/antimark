@@ -12,7 +12,7 @@ Entwicklung einer nativen, produktionstauglichen macOS-Anwendung namens **AntiMa
   - Nahtloses Kopieren und Einfügen zwischen AntiMark und Apple Notizen über die expliziten Befehle *„Als Markdown kopieren“* (`⇧⌥⌘C`) und *„Als Markdown einsetzen“* (`⇧⌥⌘V`) im Zusammenspiel mit Apple Notizen' eigenem *„Als Markdown kopieren / einsetzen“*, ergänzt durch *„Copy as Rich Text (HTML/RTF)“* (`⌥⌘C`) für weitere macOS-Apps sowie automatische Bild-Ablage nach `Attachments/<UUID>.png`.
 - **Bedienung & Hotkeys (macOS-nativ):**
   - Ergonomie, Navigation und Tastaturkürzel orientieren sich eng an Apple Notizen (`⇧⌘T` H1, `⇧⌘H` H2, `⇧⌘J` H3, `⇧⌘B` Body, `⌘B` Fett, `⌘I` Kursiv, `⇧⌘X` Durchgestrichen, `⇧⌘M` Monospace, `⇧⌘L` Checkliste, `⇧⌘U` Checkliste abhaken, `⌘K` Link).
-  - Standardkonformes macOS-Verhalten (Fenster-Management, Datei-Dialoge inkl. *Save As…* `⇧⌥⌘S`, Zuletzt benutzt, Auto-Save/Versions, Dark/Light Mode).
+  - Standardkonformes macOS-Verhalten (Fenster-Management, Datei-Dialoge inkl. *Save As…* `⇧⌘S`, Zuletzt benutzt, Auto-Save/Versions, Dark/Light Mode).
 - **Funktionsumfang Markdown (V1):**
   - Alle von Apple Notizen unterstützten Markdown-Elemente: Überschriften (H1–H3, sowie H4–H6 und YAML-Frontmatter für KI-Dateien), Fett, Kursiv, Durchgestrichen, Monospace/Code-Blöcke, Aufzählungslisten (`*`), Spiegelstrichlisten (`-`), nummerierte Listen, Checklisten (`- [ ]` / `- [x]`), Blockquotes, Links, Tabellen, `#Tags` und lokale Bilder/Anhänge.
 
