@@ -305,4 +305,31 @@ final class AntiMarkTests: XCTestCase {
         XCTAssertEqual(scrollView.contentView.bounds.origin.y, beforeOrigin.y, accuracy: 1.0)
         XCTAssertFalse(controller.isSuppressingScrollSync)
     }
+
+    @MainActor
+    func testComputeScrollPositionTracksVisibleLineNumbersAccurately() {
+        let scrollView = NSScrollView(frame: NSRect(x: 0, y: 0, width: 400, height: 100))
+        let textView = NSTextView(frame: NSRect(x: 0, y: 0, width: 400, height: 100))
+        textView.isVerticallyResizable = true
+        textView.textContainer?.widthTracksTextView = true
+        textView.font = NSFont.monospacedSystemFont(ofSize: 13.5, weight: .regular)
+        scrollView.documentView = textView
+
+        let lines = (1...60).map { "Line \($0) content" }
+        textView.string = lines.joined(separator: "\n")
+        textView.layoutManager?.ensureLayout(for: textView.textContainer!)
+
+        let topPos = MarkdownEditorView.Coordinator.computeScrollPosition(scrollView: scrollView, textView: textView)
+        XCTAssertEqual(topPos.exactLine, 1.0, accuracy: 0.01)
+        XCTAssertEqual(topPos.totalLines, 60)
+        XCTAssertFalse(topPos.isAtBottom)
+
+        // Scroll partway down
+        scrollView.contentView.scroll(to: NSPoint(x: 0, y: 260))
+        scrollView.reflectScrolledClipView(scrollView.contentView)
+        let midPos = MarkdownEditorView.Coordinator.computeScrollPosition(scrollView: scrollView, textView: textView)
+        XCTAssertGreaterThan(midPos.exactLine, 10.0)
+        XCTAssertLessThan(midPos.exactLine, 35.0)
+        XCTAssertFalse(midPos.isAtBottom)
+    }
 }

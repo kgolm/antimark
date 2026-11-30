@@ -106,8 +106,8 @@ struct ContentView: View {
             text: $document.text,
             fileURL: fileURL,
             controller: controller,
-            onScrollRatioChange: { ratio in
-                controller.editorScrollRatio = ratio
+            onScrollPositionChange: { position in
+                controller.editorScrollPosition = position
             }
         )
     }
@@ -116,7 +116,7 @@ struct ContentView: View {
         MarkdownPreviewView(
             markdown: document.text,
             documentURL: fileURL,
-            scrollRatio: controller.editorScrollRatio,
+            scrollPosition: controller.editorScrollPosition,
             onToggleCheckbox: { index in
                 controller.toggleCheckbox(at: index, documentText: $document.text)
             }

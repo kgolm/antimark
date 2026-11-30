@@ -278,4 +278,33 @@ struct CoreMarkdownConversionAndHighlightTests {
         let tokens = engine.syntaxTokens(in: agentDoc)
         #expect(tokens.filter { $0.kind == .headingOther }.count == 3)
     }
+
+    @Test("Maps UTF-16 offsets to exact 1-based line numbers including Unicode and attaches data-line to inline attachments")
+    func mapsLineNumbersAndEmitsAttachmentAnchors() {
+        let md = """
+        # Überschrift  
+          
+        Ein Foto  
+        ![Foto](Attachments/11111111-2222-3333-4444-555555555555.jpeg)  
+        Audio  
+        [Clip](Attachments/44444444-5555-6666-7777-888888888888.m4a)  
+        ![PDF](Attachments/33333333-4444-5555-6666-777777777777.pdf)  
+        """
+        #expect(MarkdownLineMapper.totalLineCount(in: md) == 7)
+        #expect(MarkdownLineMapper.lineNumber(atUTF16Offset: 0, in: md) == 1)
+
+        let ns = md as NSString
+        let photoLoc = ns.range(of: "![Foto]").location
+        let pdfLoc = ns.range(of: "![PDF]").location
+        #expect(MarkdownLineMapper.lineNumber(atUTF16Offset: photoLoc, in: md) == 4)
+        #expect(MarkdownLineMapper.lineNumber(atUTF16Offset: pdfLoc, in: md) == 7)
+
+        let html = engine.renderHTMLFragment(md)
+        #expect(html.contains("src=\"Attachments/11111111-2222-3333-4444-555555555555.jpeg\" alt=\"Foto\" data-line=\"4\""))
+        #expect(html.contains("data-line=\"6\""))
+        #expect(html.contains("attachment-pdf\" data-line=\"7\""))
+
+        let fullDoc = engine.renderPreviewDocument(md)
+        #expect(fullDoc.contains("antimarkScrollToLine"))
+    }
 }

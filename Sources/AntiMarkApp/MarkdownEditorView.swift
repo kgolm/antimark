@@ -22,7 +22,7 @@ struct MarkdownEditorView: NSViewRepresentable {
     @Binding var text: String
     let fileURL: URL?
     let controller: EditorSessionController
-    var onScrollRatioChange: (Double) -> Void
+    var onScrollPositionChange: (ScrollSyncPosition) -> Void
 
     func makeCoordinator() -> Coordinator {
         Coordinator(parent: self)
@@ -158,15 +158,54 @@ struct MarkdownEditorView: NSViewRepresentable {
 
         @objc func scrollBoundsDidChange(_ notification: Notification) {
             guard !parent.controller.isSuppressingScrollSync else { return }
-            guard let scrollView, let documentView = scrollView.documentView else { return }
+            guard let scrollView, let textView else { return }
+            let position = Self.computeScrollPosition(scrollView: scrollView, textView: textView)
+            parent.onScrollPositionChange(position)
+        }
+
+        static func computeScrollPosition(scrollView: NSScrollView, textView: NSTextView) -> ScrollSyncPosition {
+            let source = textView.string
+            let totalLines = MarkdownLineMapper.totalLineCount(in: source)
             let clipBounds = scrollView.contentView.bounds
-            let maxOffset = max(0, documentView.bounds.height - clipBounds.height)
-            guard maxOffset > 0 else {
-                parent.onScrollRatioChange(0)
-                return
+            let maxOffset = max(0, textView.bounds.height - clipBounds.height)
+
+            guard !source.isEmpty,
+                  let layoutManager = textView.layoutManager,
+                  let textContainer = textView.textContainer else {
+                return ScrollSyncPosition(exactLine: 1.0, totalLines: totalLines, isAtBottom: false)
             }
-            let ratio = min(max(Double(clipBounds.origin.y / maxOffset), 0), 1)
-            parent.onScrollRatioChange(ratio)
+
+            if clipBounds.origin.y <= 1.0 {
+                return ScrollSyncPosition(exactLine: 1.0, totalLines: totalLines, isAtBottom: false)
+            }
+
+            let isAtBottom = maxOffset > 0 && clipBounds.origin.y >= maxOffset - 2.0
+            let containerOrigin = textView.textContainerOrigin
+            let visiblePoint = NSPoint(
+                x: 0,
+                y: max(0, clipBounds.origin.y - containerOrigin.y)
+            )
+            let glyphIndex = layoutManager.glyphIndex(
+                for: visiblePoint,
+                in: textContainer,
+                fractionOfDistanceThroughGlyph: nil
+            )
+            let charIndex = layoutManager.characterIndexForGlyph(at: glyphIndex)
+            let lineNum = MarkdownLineMapper.lineNumber(atUTF16Offset: charIndex, in: source)
+
+            var fraction = 0.0
+            if glyphIndex < layoutManager.numberOfGlyphs {
+                let lineRect = layoutManager.lineFragmentRect(forGlyphAt: glyphIndex, effectiveRange: nil)
+                if lineRect.height > 0 {
+                    fraction = min(max(Double((visiblePoint.y - lineRect.minY) / lineRect.height), 0.0), 0.999)
+                }
+            }
+
+            return ScrollSyncPosition(
+                exactLine: Double(lineNum) + fraction,
+                totalLines: totalLines,
+                isAtBottom: isAtBottom
+            )
         }
 
         func applySyntaxHighlighting(to textView: NSTextView) {
