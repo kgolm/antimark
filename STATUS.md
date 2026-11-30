@@ -1,7 +1,8 @@
 # Projektstatus: AntiMark
 
 ## Git-Stand
-- **Aktueller Branch:** `main` (Version 1.0 + Abnahme-Issue-Fixes vollständig gemergt)
+- **Aktueller Branch:** `main`
+- **Basis-Commit (V1.0 formal abgenommen):** `22fdff6`
 - **Build- / Teststatus:**
   - `xcodebuild build`: **GRÜN** (0 eigene Warnings/Errors)
   - `xcodebuild test`: **GRÜN** (`AntiMarkTests` 14/14, `AntiMarkUITests` 1/1)
@@ -9,19 +10,18 @@
   - **Gesamt:** 36/36 automatisierte Tests grün
 
 ## Abgeschlossene Aufgaben
-- [x] **V1.0 MVP (M1–M6):** Projekt-Setup, `CoreMarkdown`, `DocumentIO`, Two-Pane-UI, Apple-Notizen-Shortcuts, `PasteboardBridge`, KI-Dateien-Regressionstests.
-- [x] **Abnahme-Fix 1 (`fix/preview-checkbox-scroll`):** In-place DOM-Updates via `callAsyncJavaScript` (`antimarkUpdateBody`) + Erhalt der Editor-Scrollposition beim Checkbox-Klick (`scrollToSelection: false`, `isSuppressingScrollSync`); UI-Test gegen macOS Window-Restoration gehärtet (`-ApplePersistenceIgnoreState YES`).
-- [x] **Abnahme-Fix 2 (`fix/line-based-scroll-sync`):** `MarkdownLineMapper` + `data-line`-Anker auch auf inline Bildern/PDFs/Anhängen + stückweise linear interpoliertes Zeilen-Scroll-Sync (`antimarkScrollToLine`).
-- [x] **Abnahme-Fix 3 (`feat/save-as-with-attachments`):** Explizites *Save As…* (`⇧⌥⌘S`) im *Ablage*-Menü mit nativer Checkbox im `NSSavePanel` zum optionalen Mitkopieren des `Attachments/`-Ordners (`DocumentStore.saveAs`).
-- [x] **Abnahme-Fix 4 (`docs/spec-readme-cleanup`):** Umbenennung in *Copy as Rich Text (HTML/RTF)*, Aktualisierung von `SPEC.md` & `README.md` (Apple-Notes-Import-Systemgrenze & verifizierter Markdown-Clipboard-Workflow), `tests tmp/` und `.spm-cache/` in `.gitignore` aufgenommen.
-- [x] **Abnahme-Fix 5 (`fix/file-menu-save-as` & `fix/file-menu-delegate-proxy`):** `FileMenuOrganizer` als weiterleitender `NSMenuDelegate`-Proxy auf dem *File*-Menü (überlebt SwiftUIs `menuNeedsUpdate`), platziert genau ein *Save As…* (`⇧⌘S`) direkt unter *Save* (`⌘S`) und *Duplicate* (`⌥⇧⌘S`) direkt darunter; verifiziert durch Host-App-Menütest & strengen XCUITest.
+- [x] **V1.0 MVP formal abgenommen (M1–M6 + alle 5 Abnahme-Fixes):**
+  - Modulare Architektur (`CoreMarkdown`, `DocumentIO`, `AntiMarkApp`), deklaratives `project.yml` (`xcodegen`).
+  - Two-Pane-UI (`NSTextView` + Syntax-Highlighting, Offline-`WKWebView` + `WKURLSchemeHandler`, zeilenbasiertes anker-interpoliertes Scroll-Sync, In-place DOM-Updates ohne Scroll-Sprung beim Checkbox-Klick).
+  - Apple-Notizen-Hotkeys, *Save As…* (`⇧⌘S`) direkt unter *Save* inkl. optionaler `Attachments/`-Mitkopie, *Duplicate* (`⌥⇧⌘S`), `PasteboardBridge` (*Copy as Markdown*, *Paste as Markdown*, *Copy as Rich Text (HTML/RTF)*, Bild-Paste → `Attachments/<UUID>.png`).
+  - Erweiterbare `DocumentExportAdapter`/`DocumentImportAdapter`-Protokolle + `PandocExportAdapter`-Grundgerüst in `DocumentIO` bereits vorbereitet.
 
-## Nächste Arbeitsschritte
-1. **Erneute kurze Abnahme durch Auftraggeber:** `AntiMark.app` testen auf:
-   - Zeilenbasiertes Scroll-Sync bei Dokumenten mit Bildern/Anhängen
-   - Checkbox-Abhaken im Preview ohne Scroll-Sprung
-   - *Save As…* (`⇧⌥⌘S`) inkl. Checkbox *„Copy Attachments folder“*
-2. **Optional:** Release-Build nach `/Applications/AntiMark.app` kopieren.
+## Nächste Arbeitsschritte (V1.1 – Pandoc Import/Export)
+1. **Anforderungen für Pandoc Import/Export klären:** Gewünschte Ziel-/Quellformate (z. B. DOCX, PDF, RTF, HTML), PDF-Engine-Entscheidung (natives `WKWebView.createPDF` vs. Pandoc/LaTeX/Typst), `--extract-media` nach `Attachments/` beim Import, optionales `--reference-doc` für DOCX-Styling und Apple-Notes-Pre-Processing (`![PDF](...)`).
+2. **Feature-Branch `feat/pandoc-import-export`:** Ausbau von `PandocExportAdapter` & neuem `PandocImportAdapter` in `DocumentIO` inkl. Regressionstests (mit realem `pandoc` oder Mock-Skript im Test-Harness).
+3. **UI-Integration & optionaler Release-Build:** *File → Import…* / *File → Export…* (async mit Fortschrittsanzeige, nicht-blockierend auf MainActor) sowie optionales Deployment als Release-Build nach `/Applications/AntiMark.app`.
 
-## Offene Fragen / Blocker
-- Keine.
+## Offene Fragen / Vorbereitung nächste Session
+- Auswahl der Ziel-/Quellformate für V1.1 (DOCX, PDF, RTF, HTML, …)
+- PDF-Export nativ über `WKWebView` (zero dependency, 1:1 wie Vorschau) oder über Pandoc-Engine (`typst` / LaTeX)?
+- Medien-Extraktion bei DOCX-Import (`--extract-media` → `Attachments/`) & optionales Word-Template (`--reference-doc`)?
