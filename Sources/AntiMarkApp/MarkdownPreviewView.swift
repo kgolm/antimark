@@ -57,7 +57,7 @@ final class LocalAssetSchemeHandler: NSObject, WKURLSchemeHandler {
 struct MarkdownPreviewView: NSViewRepresentable {
     let markdown: String
     let documentURL: URL?
-    let scrollRatio: Double
+    let scrollPosition: ScrollSyncPosition
     var onToggleCheckbox: (Int) -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -90,7 +90,7 @@ struct MarkdownPreviewView: NSViewRepresentable {
         context.coordinator.parent = self
         context.coordinator.schemeHandler?.documentURL = documentURL
         context.coordinator.scheduleRender(markdown: markdown, documentURL: documentURL)
-        context.coordinator.syncScroll(to: scrollRatio)
+        context.coordinator.syncScroll(to: scrollPosition)
     }
 
     static func dismantleNSView(_ nsView: WKWebView, coordinator: Coordinator) {
@@ -107,7 +107,7 @@ struct MarkdownPreviewView: NSViewRepresentable {
         private let engine = MarkdownEngine()
         private var lastRenderedMarkdown: String?
         private var lastRenderedDocumentURL: URL?
-        private var lastScrollRatio: Double = -1
+        private var lastScrollPosition: ScrollSyncPosition?
         private var isShellLoaded: Bool = false
         private var pendingRenderTask: Task<Void, Never>?
 
@@ -165,19 +165,32 @@ struct MarkdownPreviewView: NSViewRepresentable {
             }
         }
 
-        func syncScroll(to ratio: Double) {
-            guard abs(ratio - lastScrollRatio) > 0.005 else { return }
-            lastScrollRatio = ratio
+        func syncScroll(to position: ScrollSyncPosition) {
+            if let last = lastScrollPosition,
+               abs(position.exactLine - last.exactLine) < 0.05,
+               position.isAtBottom == last.isAtBottom,
+               position.totalLines == last.totalLines {
+                return
+            }
+            lastScrollPosition = position
             guard isShellLoaded else { return }
-            webView?.evaluateJavaScript("window.antimarkScrollToRatio(\(ratio));", completionHandler: nil)
+            applyScrollPosition(position, in: webView)
+        }
+
+        private func applyScrollPosition(_ position: ScrollSyncPosition, in webView: WKWebView?) {
+            let atBottomLiteral = position.isAtBottom ? "true" : "false"
+            webView?.evaluateJavaScript(
+                "window.antimarkScrollToLine(\(position.exactLine), \(position.totalLines), \(atBottomLiteral));",
+                completionHandler: nil
+            )
         }
 
         // MARK: - WKNavigationDelegate
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             isShellLoaded = true
-            if lastScrollRatio > 0 {
-                webView.evaluateJavaScript("window.antimarkScrollToRatio(\(lastScrollRatio));", completionHandler: nil)
+            if let lastScrollPosition, lastScrollPosition.exactLine > 1.02 || lastScrollPosition.isAtBottom {
+                applyScrollPosition(lastScrollPosition, in: webView)
             }
         }
 

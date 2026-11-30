@@ -99,8 +99,8 @@ public struct MarkdownHTMLRenderer {
             return renderImage(image)
         case let link as Link:
             return renderLink(link)
-        case is ThematicBreak:
-            return "<hr>\n"
+        case let thematicBreak as ThematicBreak:
+            return "<hr\(lineAttr(thematicBreak))>\n"
         case is LineBreak:
             return "<br>\n"
         case is SoftBreak:
@@ -222,12 +222,12 @@ public struct MarkdownHTMLRenderer {
                 return "<a href=\"\(Self.escapeAttribute(resolvedSource))\">\(Self.escapeHTML(displayName))</a>"
             }
             return """
-            <a class="attachment-card attachment-pdf" href="\(Self.escapeAttribute(resolvedSource))" data-attachment-path="\(Self.escapeAttribute(safeRaw))"><span class="attachment-badge">PDF</span><span class="attachment-name">\(Self.escapeHTML(displayName))</span></a>
+            <a class="attachment-card attachment-pdf"\(lineAttr(image)) href="\(Self.escapeAttribute(resolvedSource))" data-attachment-path="\(Self.escapeAttribute(safeRaw))"><span class="attachment-badge">PDF</span><span class="attachment-name">\(Self.escapeHTML(displayName))</span></a>
             """
         }
 
         let titleAttr = image.title.map { " title=\"\(Self.escapeAttribute($0))\"" } ?? ""
-        return "<img src=\"\(Self.escapeAttribute(resolvedSource))\" alt=\"\(Self.escapeAttribute(alt))\"\(titleAttr) loading=\"lazy\">"
+        return "<img src=\"\(Self.escapeAttribute(resolvedSource))\" alt=\"\(Self.escapeAttribute(alt))\"\(lineAttr(image))\(titleAttr) loading=\"lazy\">"
     }
 
     private mutating func renderLink(_ link: Link) -> String {
@@ -243,11 +243,11 @@ public struct MarkdownHTMLRenderer {
             let badge = ext.isEmpty ? "FILE" : ext
             let cardClass = kind == .audio ? "attachment-card attachment-audio" : "attachment-card"
             let card = """
-            <a class="\(cardClass)" href="\(Self.escapeAttribute(resolved))"\(titleAttr) data-attachment-path="\(Self.escapeAttribute(safeRaw))"><span class="attachment-badge">\(Self.escapeHTML(badge))</span><span class="attachment-name">\(innerHTML)</span></a>
+            <a class="\(cardClass)"\(lineAttr(link)) href="\(Self.escapeAttribute(resolved))"\(titleAttr) data-attachment-path="\(Self.escapeAttribute(safeRaw))"><span class="attachment-badge">\(Self.escapeHTML(badge))</span><span class="attachment-name">\(innerHTML)</span></a>
             """
             if kind == .audio {
                 return """
-                <span class="audio-attachment">\(card)<audio controls preload="metadata" src="\(Self.escapeAttribute(resolved))"></audio></span>
+                <span class="audio-attachment"\(lineAttr(link))>\(card)<audio controls preload="metadata" src="\(Self.escapeAttribute(resolved))"></audio></span>
                 """
             }
             return card
@@ -558,20 +558,73 @@ public struct MarkdownHTMLRenderer {
         const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
         window.scrollTo({ top: maxScroll * clamped, behavior: 'auto' });
     };
-    window.antimarkScrollToLine = function(line) {
+    window.antimarkScrollToLine = function(exactLine, totalLines, isAtBottom) {
+        const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+        if (maxScroll <= 0) {
+            return;
+        }
+        if (isAtBottom) {
+            window.scrollTo({ top: maxScroll, behavior: 'auto' });
+            return;
+        }
+        if (exactLine <= 1.02) {
+            window.scrollTo({ top: 0, behavior: 'auto' });
+            return;
+        }
+
         const nodes = document.querySelectorAll('[data-line]');
-        let best = null;
+        const anchors = [];
         for (const node of nodes) {
-            const nLine = parseInt(node.getAttribute('data-line'), 10);
-            if (!isNaN(nLine) && nLine <= line) {
-                best = node;
-            } else if (!isNaN(nLine) && nLine > line) {
+            const line = parseInt(node.getAttribute('data-line'), 10);
+            if (isNaN(line)) continue;
+            const rect = node.getBoundingClientRect();
+            if (rect.height === 0 && rect.width === 0) continue;
+            const y = Math.max(0, rect.top + window.scrollY - 16);
+            anchors.push({ line: line, y: y });
+        }
+
+        if (anchors.length === 0) {
+            const ratio = Math.max(0, Math.min(1, (exactLine - 1) / Math.max(1, totalLines - 1)));
+            window.scrollTo({ top: maxScroll * ratio, behavior: 'auto' });
+            return;
+        }
+
+        anchors.sort(function(a, b) {
+            return a.line !== b.line ? a.line - b.line : a.y - b.y;
+        });
+
+        // Deduplicate by line (keep earliest vertical anchor) and enforce monotonic y
+        const points = [{ line: 1, y: 0 }];
+        for (const anchor of anchors) {
+            const last = points[points.length - 1];
+            if (anchor.line === last.line) continue;
+            const clampedY = Math.min(maxScroll, Math.max(last.y, anchor.y));
+            points.push({ line: anchor.line, y: clampedY });
+        }
+        const lastPoint = points[points.length - 1];
+        const endLine = Math.max(totalLines, lastPoint.line + 1);
+        if (endLine > lastPoint.line) {
+            points.push({ line: endLine, y: maxScroll });
+        }
+
+        // Piecewise-linear interpolation between bracketing line anchors
+        let prev = points[0];
+        let next = points[points.length - 1];
+        for (let i = 0; i < points.length; i++) {
+            if (points[i].line <= exactLine) {
+                prev = points[i];
+            } else {
+                next = points[i];
                 break;
             }
         }
-        if (best) {
-            best.scrollIntoView({ block: 'start', behavior: 'auto' });
+
+        let targetY = prev.y;
+        if (next.line > prev.line) {
+            const t = Math.max(0, Math.min(1, (exactLine - prev.line) / (next.line - prev.line)));
+            targetY = prev.y + t * (next.y - prev.y);
         }
+        window.scrollTo({ top: Math.max(0, Math.min(maxScroll, targetY)), behavior: 'auto' });
     };
     """
 }

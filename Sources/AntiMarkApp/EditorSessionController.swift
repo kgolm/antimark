@@ -31,13 +31,22 @@ public enum PaneMode: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+/// Represents the source editor's exact top visible line position for anchor-based preview scroll sync.
+struct ScrollSyncPosition: Equatable, Sendable {
+    var exactLine: Double
+    var totalLines: Int
+    var isAtBottom: Bool
+
+    static let top = ScrollSyncPosition(exactLine: 1.0, totalLines: 1, isAtBottom: false)
+}
+
 /// Per-window controller coordinating the source editor (`NSTextView`), offline preview (`WKWebView`),
 /// scroll synchronization, formatting actions, and Apple Notes clipboard operations.
 @MainActor
 @Observable
 final class EditorSessionController {
     var paneMode: PaneMode = .split
-    var editorScrollRatio: Double = 0.0
+    var editorScrollPosition: ScrollSyncPosition = .top
     var statusSummary: String = ""
     var attachmentCount: Int = 0
     var alertMessage: String?
