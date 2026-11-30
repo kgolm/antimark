@@ -1,5 +1,7 @@
-# Privacy / local real user exports (never commit personal Apple Notes exports)
+# Privacy / local real user exports & manual acceptance artifacts
 Fixtures/AppleNotes/
+tests tmp/
+.spm-cache/
 
 # macOS metadata
 .DS_Store

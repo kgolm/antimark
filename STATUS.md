@@ -1,26 +1,26 @@
 # Projektstatus: AntiMark
 
 ## Git-Stand
-- **Aktueller Branch:** `main` (Version 1.0 MVP vollständig gemergt)
+- **Aktueller Branch:** `main` (Version 1.0 + Abnahme-Issue-Fixes vollständig gemergt)
 - **Build- / Teststatus:**
   - `xcodebuild build`: **GRÜN** (0 eigene Warnings/Errors)
-  - `xcodebuild test`: **GRÜN** (`AntiMarkTests` 10/10, `AntiMarkUITests` 1/1)
-  - `swift test --package-path Packages/AntiMarkKit`: **GRÜN** (`CoreMarkdownTests` 14/14, `DocumentIOTests` 5/5)
-  - **Gesamt:** 30/30 automatisierte Tests grün
+  - `xcodebuild test`: **GRÜN** (`AntiMarkTests` 12/12, `AntiMarkUITests` 1/1)
+  - `swift test --package-path Packages/AntiMarkKit`: **GRÜN** (`CoreMarkdownTests` 15/15, `DocumentIOTests` 6/6)
+  - **Gesamt:** 34/34 automatisierte Tests grün
 
-## Abgeschlossene Aufgaben (V1.0 MVP)
-- [x] Basis-Commit (`GEMINI.md`, `SPEC.md`, `STATUS.md`) auf `main`
-- [x] **Meilenstein 1 (`feat/project-setup`):** `xcodegen`/`xcbeautify`, `.gitignore` (schließt `Fixtures/AppleNotes/` aus), `project.yml`, lokales Swift-Package `AntiMarkKit`, `swift-markdown 0.9.0`, anonymisierte Golden-Master-Fixtures.
-- [x] **Meilenstein 2 (`feat/markdown-core`):** `MarkdownHTMLRenderer`, `MarkdownFormattingCommands`, `HTMLToMarkdownConverter`, `MarkdownSyntaxHighlighter`, Apple-Notizen-Kompatibilitätslayer (Trailing Spaces, `#Tags`, `![PDF](...)`, URL-Sanitizing).
-- [x] **Meilenstein 3 (`feat/document-io`):** `DocumentStore`, NFC/NFD-fester `AssetResolver`, `AttachmentStorage` (`Attachments/<UPPERCASE-UUID>.png`), Pandoc-fähige `DocumentAdapters`.
-- [x] **Meilenstein 4 (`feat/two-pane-ui`):** `MarkdownEditorView` (`NSTextView` + dezentes Highlighting), `MarkdownPreviewView` (Offline-`WKWebView` + `WKURLSchemeHandler`), Split-View, Scroll-Sync & Pane-Toggle (`⌃⌘1/2/3`, `⌃⌘P`).
-- [x] **Meilenstein 5 (`feat/hotkeys-clipboard`):** Vollständiges Apple-Notizen-Shortcut-Menü (`⌘B`, `⌘I`, `⇧⌘T/H/J/B/M/L/U/X`, `⌥⌘7/8`, `⌘'`, `⌘K`) & `PasteboardBridge` (*Copy as Markdown*, *Copy Formatted for Apple Notes*, *Paste as Markdown*, Bild-Paste → `Attachments/<UUID>.png`).
-- [x] **Meilenstein 6 (`feat/polish-v1`):** Standalone-HTML-Export (`⇧⌘E`), *Reveal Attachments in Finder*, Regressionstests für KI-Agenten-Dateien (`GEMINI.md`/`AGENTS.md`/YAML-Frontmatter/H4–H6), vollständige `README.md` inkl. Abnahme-Checkliste.
+## Abgeschlossene Aufgaben
+- [x] **V1.0 MVP (M1–M6):** Projekt-Setup, `CoreMarkdown`, `DocumentIO`, Two-Pane-UI, Apple-Notizen-Shortcuts, `PasteboardBridge`, KI-Dateien-Regressionstests.
+- [x] **Abnahme-Fix 1 (`fix/preview-checkbox-scroll`):** In-place DOM-Updates via `callAsyncJavaScript` (`antimarkUpdateBody`) + Erhalt der Editor-Scrollposition beim Checkbox-Klick (`scrollToSelection: false`, `isSuppressingScrollSync`); UI-Test gegen macOS Window-Restoration gehärtet (`-ApplePersistenceIgnoreState YES`).
+- [x] **Abnahme-Fix 2 (`fix/line-based-scroll-sync`):** `MarkdownLineMapper` + `data-line`-Anker auch auf inline Bildern/PDFs/Anhängen + stückweise linear interpoliertes Zeilen-Scroll-Sync (`antimarkScrollToLine`).
+- [x] **Abnahme-Fix 3 (`feat/save-as-with-attachments`):** Explizites *Save As…* (`⇧⌥⌘S`) im *Ablage*-Menü mit nativer Checkbox im `NSSavePanel` zum optionalen Mitkopieren des `Attachments/`-Ordners (`DocumentStore.saveAs`).
+- [x] **Abnahme-Fix 4 (`docs/spec-readme-cleanup`):** Umbenennung in *Copy as Rich Text (HTML/RTF)*, Aktualisierung von `SPEC.md` & `README.md` (Apple-Notes-Import-Systemgrenze & verifizierter Markdown-Clipboard-Workflow), `tests tmp/` und `.spm-cache/` in `.gitignore` aufgenommen.
 
-## Nächste Arbeitsschritte (Abnahme & optionale V1.1-Ausbaustufe)
-1. **Manuelle Abnahme durch Auftraggeber:** `AntiMark.app` starten, einen echten Export-Ordner aus `Fixtures/AppleNotes/` öffnen, bearbeiten, speichern und über *Apple Notizen → Ablage → Markdown importieren…* die Round-Trip-Treue sowie Copy/Paste (`⌥⌘C` / `⇧⌥⌘V`) prüfen.
-2. **Optionale Release-Installation:** Auf Wunsch Release-Build (`xcodebuild -configuration Release`) nach `/Applications/AntiMark.app` kopieren und App-Icon ergänzen.
-3. **Optionale V1.1-Erweiterungen:** Pandoc-UI-Dialog für DOCX/PDF-Export (Adapter-Schnittstelle in `DocumentIO` ist bereits vorbereitet) oder optionale Ordner-Sidebar.
+## Nächste Arbeitsschritte
+1. **Erneute kurze Abnahme durch Auftraggeber:** `AntiMark.app` testen auf:
+   - Zeilenbasiertes Scroll-Sync bei Dokumenten mit Bildern/Anhängen
+   - Checkbox-Abhaken im Preview ohne Scroll-Sprung
+   - *Save As…* (`⇧⌥⌘S`) inkl. Checkbox *„Copy Attachments folder“*
+2. **Optional:** Release-Build nach `/Applications/AntiMark.app` kopieren.
 
 ## Offene Fragen / Blocker
 - Keine.
