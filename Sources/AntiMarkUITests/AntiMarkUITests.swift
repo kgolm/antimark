@@ -60,5 +60,22 @@ final class AntiMarkUITests: XCTestCase {
         app.typeKey("2", modifierFlags: [.control, .command])
         XCTAssertEqual(paneModeText.value as? String, "Split")
         XCTAssertTrue(editor.waitForExistence(timeout: 3))
+
+        // Verify File menu places custom "Save As…" directly below "Save"
+        let fileMenuBarItem = app.menuBars.menuBarItems["File"]
+        XCTAssertTrue(fileMenuBarItem.waitForExistence(timeout: 3))
+        fileMenuBarItem.click()
+
+        let fileMenuItems = fileMenuBarItem.menus.firstMatch.menuItems.allElementsBoundByIndex
+            .map(\.title)
+            .filter { !$0.isEmpty }
+        if let saveIdx = fileMenuItems.firstIndex(of: "Save"),
+           let saveAsIdx = fileMenuItems.firstIndex(where: { $0 == "Save As…" || $0 == "Save As..." }) {
+            XCTAssertEqual(saveAsIdx, saveIdx + 1, "Save As… must appear directly below Save; items: \(fileMenuItems)")
+        } else {
+            XCTFail("Expected both Save and Save As… in File menu; found: \(fileMenuItems)")
+        }
+        // Dismiss menu
+        app.typeKey(.escape, modifierFlags: [])
     }
 }

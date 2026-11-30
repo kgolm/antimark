@@ -332,4 +332,53 @@ final class AntiMarkTests: XCTestCase {
         XCTAssertLessThan(midPos.exactLine, 35.0)
         XCTAssertFalse(midPos.isAtBottom)
     }
+
+    @MainActor
+    func testFileMenuOrganizerPlacesSaveAsUnderSaveWithShiftCommandS() {
+        let menu = NSMenu(title: "File")
+
+        let closeItem = NSMenuItem(title: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        let saveItem = NSMenuItem(title: "Save", action: #selector(NSDocument.save(_:)), keyEquivalent: "s")
+        saveItem.keyEquivalentModifierMask = [.command]
+
+        let duplicateItem = NSMenuItem(title: "Duplicate", action: #selector(NSDocument.duplicate(_:)), keyEquivalent: "s")
+        duplicateItem.keyEquivalentModifierMask = [.command, .shift]
+
+        let hiddenSaveAs = NSMenuItem(title: "Save As…", action: #selector(NSDocument.saveAs(_:)), keyEquivalent: "s")
+        hiddenSaveAs.keyEquivalentModifierMask = [.command, .shift, .option]
+        hiddenSaveAs.isAlternate = true
+
+        let shareItem = NSMenuItem(title: "Share", action: nil, keyEquivalent: "")
+        let customSaveAs = NSMenuItem(title: FileMenuOrganizer.customSaveAsTitle, action: #selector(NSObject.description), keyEquivalent: "")
+        let exportHTML = NSMenuItem(title: "Export as Standalone HTML…", action: nil, keyEquivalent: "e")
+
+        menu.addItem(closeItem)
+        menu.addItem(saveItem)
+        menu.addItem(duplicateItem)
+        menu.addItem(hiddenSaveAs)
+        menu.addItem(.separator())
+        menu.addItem(shareItem)
+        menu.addItem(customSaveAs)
+        menu.addItem(.separator())
+        menu.addItem(exportHTML)
+
+        // Organize twice to verify idempotency
+        FileMenuOrganizer.organize(fileMenu: menu)
+        FileMenuOrganizer.organize(fileMenu: menu)
+
+        let saveIndex = menu.index(of: saveItem)
+        let customIndex = menu.index(of: customSaveAs)
+        let duplicateIndex = menu.index(of: duplicateItem)
+
+        XCTAssertEqual(customIndex, saveIndex + 1, "Save As… must appear directly beneath Save")
+        XCTAssertEqual(duplicateIndex, saveIndex + 2, "Duplicate should appear right below Save As…")
+        XCTAssertEqual(menu.index(of: hiddenSaveAs), -1, "Hidden AppKit Save As… alternate must be removed")
+
+        XCTAssertEqual(customSaveAs.keyEquivalent, "s")
+        XCTAssertEqual(customSaveAs.keyEquivalentModifierMask, [.command, .shift])
+        XCTAssertFalse(customSaveAs.isAlternate)
+
+        XCTAssertEqual(duplicateItem.keyEquivalent, "s")
+        XCTAssertEqual(duplicateItem.keyEquivalentModifierMask, [.command, .shift, .option])
+    }
 }

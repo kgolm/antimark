@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		0EBA6C6C92E6E4220796E02F /* FileMenuOrganizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFD15A3358DB8D027BFF0563 /* FileMenuOrganizer.swift */; };
 		147B6A6632B083179B77BDD2 /* MarkdownEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6A5324D8478157BE0292FD6 /* MarkdownEditorView.swift */; };
 		1A8B2068B2A1B0A857F077A8 /* EditorSessionController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1ABBC5841518DC3CF4BA31D /* EditorSessionController.swift */; };
 		30AFA5CE611DEEBD2DA8CA12 /* CoreMarkdown in Frameworks */ = {isa = PBXBuildFile; productRef = 1AB8DCD7AEA29B2E8E6DC440 /* CoreMarkdown */; };
@@ -48,6 +49,7 @@
 		43968D75E0EEDF8E240DAC2B /* AntiMarkUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AntiMarkUITests.swift; sourceTree = "<group>"; };
 		506D14726605C2DF8CA2F4AF /* AntiMarkUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AntiMarkUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A1D16C5924DA1264640A8EE3 /* AntiMark.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AntiMark.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		AFD15A3358DB8D027BFF0563 /* FileMenuOrganizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileMenuOrganizer.swift; sourceTree = "<group>"; };
 		B1ABBC5841518DC3CF4BA31D /* EditorSessionController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorSessionController.swift; sourceTree = "<group>"; };
 		B288952541DC7FF3C950D359 /* AntiMarkKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = AntiMarkKit; path = Packages/AntiMarkKit; sourceTree = SOURCE_ROOT; };
 		C1CBB8B77FB481FB027D8F37 /* GoldenMaster */ = {isa = PBXFileReference; lastKnownFileType = folder; name = GoldenMaster; path = Fixtures/GoldenMaster; sourceTree = SOURCE_ROOT; };
@@ -105,6 +107,7 @@
 				3814AB167FFC000B675E270E /* AntiMarkApp.swift */,
 				F8711F57F78596CF14B6FFFB /* ContentView.swift */,
 				B1ABBC5841518DC3CF4BA31D /* EditorSessionController.swift */,
+				AFD15A3358DB8D027BFF0563 /* FileMenuOrganizer.swift */,
 				11F0610FB09D3EF9354C48BC /* Info.plist */,
 				E4BC129A19B3F5450AF6AD1A /* MarkdownDocument.swift */,
 				D6A5324D8478157BE0292FD6 /* MarkdownEditorView.swift */,
@@ -292,6 +295,7 @@
 				D2F554521B23704711FBA269 /* AntiMarkApp.swift in Sources */,
 				8A95BB5DAF4816BD3BA13C48 /* ContentView.swift in Sources */,
 				1A8B2068B2A1B0A857F077A8 /* EditorSessionController.swift in Sources */,
+				0EBA6C6C92E6E4220796E02F /* FileMenuOrganizer.swift in Sources */,
 				9A66D655E9125F0BCC65B8AF /* MarkdownDocument.swift in Sources */,
 				147B6A6632B083179B77BDD2 /* MarkdownEditorView.swift in Sources */,
 				500796A18305730B46784148 /* MarkdownPreviewView.swift in Sources */,
