@@ -54,6 +54,9 @@ struct ContentView: View {
                 pasteAsMarkdown: {
                     controller.pasteAsMarkdown(documentText: $document.text, fileURL: fileURL)
                 },
+                saveAs: {
+                    controller.saveAs(documentText: document.text, fileURL: fileURL)
+                },
                 exportStandaloneHTML: {
                     controller.exportStandaloneHTML(documentText: document.text, fileURL: fileURL)
                 },

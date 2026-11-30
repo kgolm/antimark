@@ -23,6 +23,17 @@ public struct DocumentBundleInfo: Sendable, Equatable {
     }
 }
 
+/// Result returned after performing a Save As operation with optional attachment bundle copying.
+public struct SaveAsResult: Sendable, Equatable {
+    public let destinationURL: URL
+    public let copiedAttachmentsCount: Int
+
+    public init(destinationURL: URL, copiedAttachmentsCount: Int) {
+        self.destinationURL = destinationURL
+        self.copiedAttachmentsCount = copiedAttachmentsCount
+    }
+}
+
 /// Lossless UTF-8 document storage for Markdown files and Apple Notes export bundles.
 public struct DocumentStore: Sendable {
     public static let appleNotesAttachmentsFolderName = "Attachments"
@@ -42,6 +53,51 @@ public struct DocumentStore: Sendable {
     public func writeText(_ text: String, to url: URL) throws {
         let data = Data(text.utf8)
         try data.write(to: url, options: .atomic)
+    }
+
+    /// Saves `text` to `destinationURL` and optionally copies a sibling `Attachments/` folder
+    /// when saving into a different directory.
+    public func saveAs(
+        text: String,
+        from sourceURL: URL?,
+        to destinationURL: URL,
+        copyAttachments: Bool
+    ) throws -> SaveAsResult {
+        let destDir = destinationURL.deletingLastPathComponent().standardizedFileURL
+        try FileManager.default.createDirectory(at: destDir, withIntermediateDirectories: true)
+        try writeText(text, to: destinationURL)
+
+        guard copyAttachments, let sourceURL else {
+            return SaveAsResult(destinationURL: destinationURL, copiedAttachmentsCount: 0)
+        }
+
+        let sourceDir = sourceURL.deletingLastPathComponent().standardizedFileURL
+        guard sourceDir != destDir else {
+            return SaveAsResult(destinationURL: destinationURL, copiedAttachmentsCount: 0)
+        }
+
+        let sourceBundle = inspectBundle(markdownFileURL: sourceURL)
+        guard sourceBundle.hasAttachmentsDirectory, !sourceBundle.attachmentFiles.isEmpty else {
+            return SaveAsResult(destinationURL: destinationURL, copiedAttachmentsCount: 0)
+        }
+
+        let destAttachmentsDir = destDir.appendingPathComponent(
+            Self.appleNotesAttachmentsFolderName,
+            isDirectory: true
+        )
+        try FileManager.default.createDirectory(at: destAttachmentsDir, withIntermediateDirectories: true)
+
+        var copiedCount = 0
+        for file in sourceBundle.attachmentFiles {
+            let targetFile = destAttachmentsDir.appendingPathComponent(file.lastPathComponent)
+            if FileManager.default.fileExists(atPath: targetFile.path) {
+                try FileManager.default.removeItem(at: targetFile)
+            }
+            try FileManager.default.copyItem(at: file, to: targetFile)
+            copiedCount += 1
+        }
+
+        return SaveAsResult(destinationURL: destinationURL, copiedAttachmentsCount: copiedCount)
     }
 
     /// Inspects the directory containing `markdownFileURL` for Apple Notes `Attachments/` assets
