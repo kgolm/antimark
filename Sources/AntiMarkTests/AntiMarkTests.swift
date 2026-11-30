@@ -1,6 +1,7 @@
 import CoreMarkdown
 import DocumentIO
 import Foundation
+import SwiftUI
 import XCTest
 @testable import AntiMark
 
@@ -268,5 +269,40 @@ final class AntiMarkTests: XCTestCase {
         XCTAssertTrue(html.contains("AGENTS.md"))
         XCTAssertTrue(html.contains("<h4"))
         XCTAssertTrue(html.contains("<code>xcodebuild test</code>"))
+    }
+
+    @MainActor
+    func testToggleCheckboxPreservesEditorScrollPosition() {
+        let scrollView = NSScrollView(frame: NSRect(x: 0, y: 0, width: 400, height: 120))
+        let textView = NSTextView(frame: NSRect(x: 0, y: 0, width: 400, height: 120))
+        textView.isVerticallyResizable = true
+        textView.textContainer?.widthTracksTextView = true
+        scrollView.documentView = textView
+
+        var lines: [String] = []
+        for idx in 1...40 {
+            lines.append("Line \(idx)")
+        }
+        lines.append("- [ ] Target checkbox item")
+        var text = lines.joined(separator: "\n")
+        textView.string = text
+        textView.setSelectedRange(NSRange(location: 0, length: 0))
+        textView.layoutManager?.ensureLayout(for: textView.textContainer!)
+
+        // Scroll editor down away from caret at line 1
+        let scrolledOrigin = NSPoint(x: 0, y: 200)
+        scrollView.contentView.scroll(to: scrolledOrigin)
+        scrollView.reflectScrolledClipView(scrollView.contentView)
+        let beforeOrigin = scrollView.contentView.bounds.origin
+
+        let controller = EditorSessionController()
+        controller.textView = textView
+
+        let binding = Binding(get: { text }, set: { text = $0 })
+        controller.toggleCheckbox(at: 0, documentText: binding)
+
+        XCTAssertTrue(text.contains("- [x] Target checkbox item"))
+        XCTAssertEqual(scrollView.contentView.bounds.origin.y, beforeOrigin.y, accuracy: 1.0)
+        XCTAssertFalse(controller.isSuppressingScrollSync)
     }
 }

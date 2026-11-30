@@ -541,6 +541,18 @@ public struct MarkdownHTMLRenderer {
             }
         }
     });
+    window.antimarkUpdateBody = function(html) {
+        const scrollX = window.scrollX;
+        const scrollY = window.scrollY;
+        const body = document.querySelector('.markdown-body');
+        if (body) {
+            body.innerHTML = html;
+            window.scrollTo({ left: scrollX, top: scrollY, behavior: 'auto' });
+            requestAnimationFrame(function() {
+                window.scrollTo({ left: scrollX, top: scrollY, behavior: 'auto' });
+            });
+        }
+    };
     window.antimarkScrollToRatio = function(ratio) {
         const clamped = Math.max(0, Math.min(1, ratio));
         const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);

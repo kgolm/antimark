@@ -108,6 +108,7 @@ struct MarkdownPreviewView: NSViewRepresentable {
         private var lastRenderedMarkdown: String?
         private var lastRenderedDocumentURL: URL?
         private var lastScrollRatio: Double = -1
+        private var isShellLoaded: Bool = false
         private var pendingRenderTask: Task<Void, Never>?
 
         init(parent: MarkdownPreviewView) {
@@ -133,6 +134,7 @@ struct MarkdownPreviewView: NSViewRepresentable {
 
         func renderImmediately(markdown: String, documentURL: URL?) {
             guard let webView else { return }
+            let documentChanged = (documentURL != lastRenderedDocumentURL)
             lastRenderedMarkdown = markdown
             lastRenderedDocumentURL = documentURL
 
@@ -146,19 +148,34 @@ struct MarkdownPreviewView: NSViewRepresentable {
                     return LocalAssetSchemeHandler.assetURLString(for: rawDestination)
                 }
             )
-            let html = engine.renderPreviewDocument(markdown, options: options)
-            webView.loadHTMLString(html, baseURL: nil)
+
+            if isShellLoaded && !documentChanged {
+                let fragment = engine.renderHTMLFragment(markdown, options: options)
+                webView.callAsyncJavaScript(
+                    "window.antimarkUpdateBody(html);",
+                    arguments: ["html": fragment],
+                    in: nil,
+                    in: .page,
+                    completionHandler: nil
+                )
+            } else {
+                isShellLoaded = false
+                let html = engine.renderPreviewDocument(markdown, options: options)
+                webView.loadHTMLString(html, baseURL: nil)
+            }
         }
 
         func syncScroll(to ratio: Double) {
             guard abs(ratio - lastScrollRatio) > 0.005 else { return }
             lastScrollRatio = ratio
+            guard isShellLoaded else { return }
             webView?.evaluateJavaScript("window.antimarkScrollToRatio(\(ratio));", completionHandler: nil)
         }
 
         // MARK: - WKNavigationDelegate
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            isShellLoaded = true
             if lastScrollRatio > 0 {
                 webView.evaluateJavaScript("window.antimarkScrollToRatio(\(lastScrollRatio));", completionHandler: nil)
             }
