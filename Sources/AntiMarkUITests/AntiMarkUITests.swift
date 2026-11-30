@@ -61,7 +61,7 @@ final class AntiMarkUITests: XCTestCase {
         XCTAssertEqual(paneModeText.value as? String, "Split")
         XCTAssertTrue(editor.waitForExistence(timeout: 3))
 
-        // Verify File menu places custom "Save As…" directly below "Save"
+        // Verify File menu places AntiMark's single "Save As…" directly below "Save" (and Duplicate below it)
         let fileMenuBarItem = app.menuBars.menuBarItems["File"]
         XCTAssertTrue(fileMenuBarItem.waitForExistence(timeout: 3))
         fileMenuBarItem.click()
@@ -69,9 +69,15 @@ final class AntiMarkUITests: XCTestCase {
         let fileMenuItems = fileMenuBarItem.menus.firstMatch.menuItems.allElementsBoundByIndex
             .map(\.title)
             .filter { !$0.isEmpty }
+        let saveAsMatches = fileMenuItems.filter { $0 == "Save As…" || $0 == "Save As..." }
+        XCTAssertEqual(saveAsMatches.count, 1, "Expected exactly one Save As… entry in File menu; items: \(fileMenuItems)")
+
         if let saveIdx = fileMenuItems.firstIndex(of: "Save"),
            let saveAsIdx = fileMenuItems.firstIndex(where: { $0 == "Save As…" || $0 == "Save As..." }) {
             XCTAssertEqual(saveAsIdx, saveIdx + 1, "Save As… must appear directly below Save; items: \(fileMenuItems)")
+            if let dupIdx = fileMenuItems.firstIndex(of: "Duplicate") {
+                XCTAssertEqual(dupIdx, saveIdx + 2, "Duplicate must appear below Save As…; items: \(fileMenuItems)")
+            }
         } else {
             XCTFail("Expected both Save and Save As… in File menu; found: \(fileMenuItems)")
         }
