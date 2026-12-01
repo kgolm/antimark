@@ -202,6 +202,42 @@ struct DocumentIOTests {
         #expect(output.contains("![PDF Inside Code](Attachments/example.pdf)"))
     }
 
+    @Test("Converts Pandoc multi-line raw HTML img tags to Markdown and rewrites local links to file:// URLs")
+    func convertsRawHTMLImagesAndRewritesLocalFileLinks() throws {
+        let tempDir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let attachmentsDir = tempDir.appendingPathComponent("Attachments", isDirectory: true)
+        try FileManager.default.createDirectory(at: attachmentsDir, withIntermediateDirectories: true)
+        let pdfFile = attachmentsDir.appendingPathComponent("spec.pdf")
+        try Data("%PDF-1.4".utf8).write(to: pdfFile)
+
+        let importedFromDocx = """
+        # Befund
+
+        <img src="Attachments/image1.png"
+        style="width:6.29921in;height:8.70437in" />
+
+        <img src="Attachments/image2.png" alt="Chart 2" />
+
+        ```html
+        <img src="Attachments/inside-code.png" />
+        ```
+        """
+        let cleaned = PandocMarkdownPreprocessor.convertRawHTMLImagesToMarkdown(importedFromDocx)
+        #expect(cleaned.contains("![](Attachments/image1.png)"))
+        #expect(cleaned.contains("![Chart 2](Attachments/image2.png)"))
+        #expect(cleaned.contains("<img src=\"Attachments/inside-code.png\" />"))
+        #expect(!cleaned.contains("width:6.29921in"))
+
+        let exportInput = "![Pic](Attachments/pic.png)\n[Spec](Attachments/spec.pdf)\n[Web](https://apple.com)\n"
+        let rewritten = PandocMarkdownPreprocessor.rewriteLocalLinksToFileURLs(exportInput, baseDirectoryURL: tempDir)
+        #expect(rewritten.contains("![Pic](Attachments/pic.png)"))
+        #expect(rewritten.contains("[Web](https://apple.com)"))
+        #expect(rewritten.contains("[Spec](file://"))
+        #expect(rewritten.contains("Attachments/spec.pdf)"))
+    }
+
     @Test("Mock PandocExportAdapter passes exact flags for DOCX (+reference-doc), self-contained HTML, and RTF")
     func mockPandocExportPassesExpectedFlags() throws {
         let tempDir = try makeTempDirectory()
@@ -249,11 +285,13 @@ struct DocumentIOTests {
         #expect(docxArgs.contains("-f\ngfm"))
         #expect(docxArgs.contains("--reference-doc\n\(refDoc.path)"))
         #expect(docxArgs.contains("--resource-path\n\(tempDir.path)"))
-        #expect(sentInput.contains("[PDF](Attachments/spec.pdf)"))
+        #expect(sentInput.contains("[PDF](file://"))
+        #expect(sentInput.contains("/Attachments/spec.pdf)"))
+        #expect(!sentInput.contains("![PDF]("))
         #expect(sentInput.contains("![Pic](Attachments/pic.png)"))
         #expect(try String(contentsOf: docxOut, encoding: .utf8) == "MOCK_OUTPUT")
 
-        // 2. HTML self-contained
+        // 2. HTML self-contained (keeps relative attachment links & embeds images)
         let htmlOut = tempDir.appendingPathComponent("out.html")
         try adapter.export(DocumentExportRequest(
             markdown: markdown,
@@ -263,10 +301,13 @@ struct DocumentIOTests {
             embedResources: true
         ))
         let htmlArgs = try String(contentsOf: argsLog, encoding: .utf8)
+        let htmlSentInput = try String(contentsOf: inputCopy, encoding: .utf8)
         #expect(htmlArgs.contains("--standalone"))
         #expect(htmlArgs.contains("--embed-resources"))
+        #expect(htmlSentInput.contains("[PDF](Attachments/spec.pdf)"))
+        #expect(htmlSentInput.contains("![Pic](Attachments/pic.png)"))
 
-        // 3. RTF standalone
+        // 3. RTF standalone (rewrites local attachment links to file:// URLs)
         let rtfOut = tempDir.appendingPathComponent("out.rtf")
         try adapter.export(DocumentExportRequest(
             markdown: markdown,
@@ -275,8 +316,11 @@ struct DocumentIOTests {
             format: .rtf
         ))
         let rtfArgs = try String(contentsOf: argsLog, encoding: .utf8)
+        let rtfSentInput = try String(contentsOf: inputCopy, encoding: .utf8)
         #expect(rtfArgs.contains("--standalone"))
         #expect(!rtfArgs.contains("--embed-resources"))
+        #expect(rtfSentInput.contains("[PDF](file://"))
+        #expect(rtfSentInput.contains("/Attachments/spec.pdf)"))
     }
 
     @Test("Mock PandocImportAdapter extracts embedded media into Attachments/ and rewrites relative links")
@@ -302,7 +346,8 @@ struct DocumentIOTests {
             done
             mkdir -p "$MEDIA/media"
             printf 'PNGDATA' > "$MEDIA/media/chart1.png"
-            printf '# Quarterly\\n\\n![Chart](%s/media/chart1.png)\\n' "$MEDIA" > "$OUT"
+            printf 'JPGDATA' > "$MEDIA/flat-photo.jpg"
+            printf '# Quarterly\\n\\n![Chart](%s/media/chart1.png)\\n\\n![Flat](%s/flat-photo.jpg)\\n' "$MEDIA" "$MEDIA" > "$OUT"
             """
         )
 
@@ -322,9 +367,13 @@ struct DocumentIOTests {
         #expect(importArgs.contains("--wrap=none"))
         #expect(importArgs.contains("--extract-media"))
         #expect(result.markdown.contains("![Chart](Attachments/chart1.png)"))
-        #expect(result.extractedAttachments.count == 1)
+        #expect(result.markdown.contains("![Flat](Attachments/flat-photo.jpg)"))
+        #expect(!result.markdown.contains("Attachments/Attachments/"))
+        #expect(result.extractedAttachments.count == 2)
         let expectedAsset = destDir.appendingPathComponent("Attachments/chart1.png")
+        let expectedFlatAsset = destDir.appendingPathComponent("Attachments/flat-photo.jpg")
         #expect(try String(contentsOf: expectedAsset, encoding: .utf8) == "PNGDATA")
+        #expect(try String(contentsOf: expectedFlatAsset, encoding: .utf8) == "JPGDATA")
     }
 
     @Test("Mock Pandoc adapters propagate non-zero exit codes and stderr cleanly")

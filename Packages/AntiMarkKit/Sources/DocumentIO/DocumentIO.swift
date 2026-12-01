@@ -55,30 +55,21 @@ public struct DocumentStore: Sendable {
         try data.write(to: url, options: .atomic)
     }
 
-    /// Saves `text` to `destinationURL` and optionally copies a sibling `Attachments/` folder
-    /// when saving into a different directory.
-    public func saveAs(
-        text: String,
+    /// Copies a sibling `Attachments/` folder from `sourceURL`'s parent directory into
+    /// `destinationFileURL`'s parent directory when both directories differ.
+    @discardableResult
+    public func copySiblingAttachments(
         from sourceURL: URL?,
-        to destinationURL: URL,
-        copyAttachments: Bool
-    ) throws -> SaveAsResult {
-        let destDir = destinationURL.deletingLastPathComponent().standardizedFileURL
-        try FileManager.default.createDirectory(at: destDir, withIntermediateDirectories: true)
-        try writeText(text, to: destinationURL)
-
-        guard copyAttachments, let sourceURL else {
-            return SaveAsResult(destinationURL: destinationURL, copiedAttachmentsCount: 0)
-        }
-
+        to destinationFileURL: URL
+    ) throws -> Int {
+        guard let sourceURL else { return 0 }
         let sourceDir = sourceURL.deletingLastPathComponent().standardizedFileURL
-        guard sourceDir != destDir else {
-            return SaveAsResult(destinationURL: destinationURL, copiedAttachmentsCount: 0)
-        }
+        let destDir = destinationFileURL.deletingLastPathComponent().standardizedFileURL
+        guard sourceDir != destDir else { return 0 }
 
         let sourceBundle = inspectBundle(markdownFileURL: sourceURL)
         guard sourceBundle.hasAttachmentsDirectory, !sourceBundle.attachmentFiles.isEmpty else {
-            return SaveAsResult(destinationURL: destinationURL, copiedAttachmentsCount: 0)
+            return 0
         }
 
         let destAttachmentsDir = destDir.appendingPathComponent(
@@ -96,7 +87,26 @@ public struct DocumentStore: Sendable {
             try FileManager.default.copyItem(at: file, to: targetFile)
             copiedCount += 1
         }
+        return copiedCount
+    }
 
+    /// Saves `text` to `destinationURL` and optionally copies a sibling `Attachments/` folder
+    /// when saving into a different directory.
+    public func saveAs(
+        text: String,
+        from sourceURL: URL?,
+        to destinationURL: URL,
+        copyAttachments: Bool
+    ) throws -> SaveAsResult {
+        let destDir = destinationURL.deletingLastPathComponent().standardizedFileURL
+        try FileManager.default.createDirectory(at: destDir, withIntermediateDirectories: true)
+        try writeText(text, to: destinationURL)
+
+        guard copyAttachments else {
+            return SaveAsResult(destinationURL: destinationURL, copiedAttachmentsCount: 0)
+        }
+
+        let copiedCount = try copySiblingAttachments(from: sourceURL, to: destinationURL)
         return SaveAsResult(destinationURL: destinationURL, copiedAttachmentsCount: copiedCount)
     }
 

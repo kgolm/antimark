@@ -318,4 +318,30 @@ struct CoreMarkdownConversionAndHighlightTests {
         #expect(printHTML.contains("disabled checked"))
         #expect(!printHTML.contains("antimarkUpdateBody"))
     }
+
+    @Test("Separates image assetURLResolver from linkURLResolver and safely renders standalone raw HTML img tags")
+    func separatesImageAndLinkResolversAndRendersRawImg() {
+        let md = """
+        ![Photo](Attachments/pic.png)
+        ![PDF](Attachments/doc.pdf)
+        [Audio](Attachments/clip.m4a)
+
+        <img src="Attachments/imported.png"
+        style="width:5in;height:3in" />
+        """
+        let html = engine.renderHTMLFragment(
+            md,
+            options: HTMLRenderOptions(
+                mode: .printPDF,
+                assetURLResolver: { "antimark-asset://local?path=\($0)" },
+                linkURLResolver: { "file:///tmp/export/\($0)" }
+            )
+        )
+        #expect(html.contains("<img src=\"antimark-asset://local?path=Attachments/pic.png\""))
+        #expect(html.contains("<img src=\"antimark-asset://local?path=Attachments/imported.png\""))
+        #expect(!html.contains("raw-html"))
+        #expect(html.contains("href=\"file:///tmp/export/Attachments/doc.pdf\""))
+        #expect(html.contains("href=\"file:///tmp/export/Attachments/clip.m4a\""))
+        #expect(!html.contains("href=\"antimark-asset://"))
+    }
 }

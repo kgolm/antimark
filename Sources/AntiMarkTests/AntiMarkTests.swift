@@ -1,6 +1,7 @@
 import CoreMarkdown
 import DocumentIO
 import Foundation
+import PDFKit
 import SwiftUI
 import XCTest
 @testable import AntiMark
@@ -464,5 +465,215 @@ final class AntiMarkTests: XCTestCase {
         XCTAssertTrue(imported.markdown.contains("Native PDF Export Test"))
         XCTAssertTrue(imported.markdown.contains("WKWebView"))
         XCTAssertTrue(imported.markdown.contains("#Wublitz"))
+    }
+
+    /// Full End-to-End System Test Matrix across all 4 export formats (PDF, HTML, DOCX, RTF)
+    /// and all 4 import formats (DOCX, HTML, RTF, PDF) using the anonymized Golden-Master bundle
+    /// with real PNG/JPEG images and PDF/M4A/PAGES/DOCX attachments.
+    @MainActor
+    func testEndToEndExportAndImportSystemMatrixWithAttachments() async throws {
+        let root = try goldenMasterRoot()
+        let sourceBundleDir = root.appendingPathComponent("Attachments Note")
+        let sourceNoteURL = sourceBundleDir.appendingPathComponent("Attachments Note.md")
+        let sourceMarkdown = try DocumentStore().readText(at: sourceNoteURL)
+
+        let workspace = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AntiMarkE2EMatrix-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: workspace) }
+
+        let expectedAttachments = [
+            "33333333-4444-5555-6666-777777777777.pdf",
+            "44444444-5555-6666-7777-888888888888.m4a",
+            "55555555-6666-7777-8888-999999999999.pages",
+            "66666666-7777-8888-9999-AAAAAAAAAAAA.docx"
+        ]
+
+        // 1. EXPORT PDF into a separate directory with copyAttachments = true
+        let pdfDir = workspace.appendingPathComponent("export-pdf", isDirectory: true)
+        let pdfOutURL = pdfDir.appendingPathComponent("Attachments Note.pdf")
+        try await NativePDFExporter().exportPDF(
+            markdown: sourceMarkdown,
+            sourceDocumentURL: sourceNoteURL,
+            to: pdfOutURL,
+            copyAttachments: true
+        )
+
+        let pdfDoc = try XCTUnwrap(PDFDocument(url: pdfOutURL), "Exported PDF must be readable by PDFKit")
+        var pdfLinkURLs: [URL] = []
+        for pageIndex in 0..<pdfDoc.pageCount {
+            if let page = pdfDoc.page(at: pageIndex) {
+                for annotation in page.annotations {
+                    if let url = annotation.url {
+                        pdfLinkURLs.append(url)
+                    }
+                }
+            }
+        }
+        XCTAssertFalse(
+            pdfLinkURLs.contains { $0.scheme == LocalAssetSchemeHandler.scheme },
+            "Exported PDF must NEVER leak internal antimark-asset:// URLs: \(pdfLinkURLs)"
+        )
+        for filename in expectedAttachments {
+            let matching = pdfLinkURLs.first { $0.isFileURL && $0.lastPathComponent == filename }
+            let targetURL = try XCTUnwrap(matching, "Missing file:// link annotation in PDF for \(filename); found: \(pdfLinkURLs)")
+            XCTAssertTrue(FileManager.default.fileExists(atPath: targetURL.path), "PDF link target missing on disk: \(targetURL.path)")
+        }
+
+        // Import exported PDF back via PDFKit
+        let pdfImported = try PDFKitImportAdapter().importDocument(DocumentImportRequest(sourceURL: pdfOutURL))
+        XCTAssertTrue(pdfImported.markdown.contains("Attachments Note"))
+        XCTAssertTrue(pdfImported.markdown.contains("Table top left"))
+
+        // Remaining matrix tests exercise real Pandoc when installed locally
+        let pandocExporter = PandocExportAdapter()
+        let pandocImporter = PandocImportAdapter()
+        guard pandocExporter.isAvailable(), pandocImporter.isAvailable() else {
+            return
+        }
+
+        // 2. EXPORT SELF-CONTAINED HTML into a separate directory with copyAttachments = true
+        let htmlDir = workspace.appendingPathComponent("export-html", isDirectory: true)
+        let htmlOutURL = htmlDir.appendingPathComponent("Attachments Note.html")
+        try await pandocExporter.exportAsync(DocumentExportRequest(
+            markdown: sourceMarkdown,
+            sourceDocumentURL: sourceNoteURL,
+            destinationURL: htmlOutURL,
+            format: .html,
+            embedResources: true,
+            copyAttachments: true
+        ))
+        let htmlText = try String(contentsOf: htmlOutURL, encoding: .utf8)
+        XCTAssertTrue(htmlText.contains("data:image/png;base64,") || htmlText.contains("data:image/jpeg;base64,"), "HTML export must embed images")
+        XCTAssertFalse(htmlText.contains("data:application/pdf"), "HTML export must NOT base64-embed PDFs as broken images")
+        for filename in expectedAttachments {
+            XCTAssertTrue(htmlText.contains("href=\"Attachments/\(filename)\""), "Missing clickable attachment link in HTML: \(filename)")
+            let copiedFile = htmlDir.appendingPathComponent("Attachments/\(filename)")
+            XCTAssertTrue(FileManager.default.fileExists(atPath: copiedFile.path), "HTML export must copy attachment: \(filename)")
+        }
+
+        // 3. EXPORT DOCX into a separate directory with copyAttachments = true
+        let docxDir = workspace.appendingPathComponent("export-docx", isDirectory: true)
+        let docxOutURL = docxDir.appendingPathComponent("Attachments Note.docx")
+        try await pandocExporter.exportAsync(DocumentExportRequest(
+            markdown: sourceMarkdown,
+            sourceDocumentURL: sourceNoteURL,
+            destinationURL: docxOutURL,
+            format: .docx,
+            copyAttachments: true
+        ))
+        let docxRels = try readZipEntry(at: docxOutURL, entryPath: "word/_rels/document.xml.rels")
+        let docxListing = try listZipEntries(at: docxOutURL)
+        XCTAssertTrue(docxListing.contains { $0.hasPrefix("word/media/") }, "DOCX must contain embedded media images")
+        for filename in expectedAttachments {
+            XCTAssertTrue(docxRels.contains("file://") && docxRels.contains(filename), "DOCX rels must contain file:// link for \(filename)")
+            let copiedFile = docxDir.appendingPathComponent("Attachments/\(filename)")
+            XCTAssertTrue(FileManager.default.fileExists(atPath: copiedFile.path), "DOCX export must copy attachment: \(filename)")
+        }
+
+        // 4. EXPORT RTF into a separate directory with copyAttachments = true
+        let rtfDir = workspace.appendingPathComponent("export-rtf", isDirectory: true)
+        let rtfOutURL = rtfDir.appendingPathComponent("Attachments Note.rtf")
+        try await pandocExporter.exportAsync(DocumentExportRequest(
+            markdown: sourceMarkdown,
+            sourceDocumentURL: sourceNoteURL,
+            destinationURL: rtfOutURL,
+            format: .rtf,
+            copyAttachments: true
+        ))
+        let rtfText = try String(contentsOf: rtfOutURL, encoding: .isoLatin1)
+        XCTAssertTrue(rtfText.hasPrefix("{\\rtf"), "Exported RTF must have valid RTF header")
+        for filename in expectedAttachments {
+            XCTAssertTrue(rtfText.contains("HYPERLINK \"file://") && rtfText.contains(filename), "RTF must contain file:// HYPERLINK for \(filename)")
+            let copiedFile = rtfDir.appendingPathComponent("Attachments/\(filename)")
+            XCTAssertTrue(FileManager.default.fileExists(atPath: copiedFile.path), "RTF export must copy attachment: \(filename)")
+        }
+
+        // 5. IMPORT DOCX (with real embedded PNG + JPEG) into a fresh folder
+        let importDocxDir = workspace.appendingPathComponent("import-docx", isDirectory: true)
+        try FileManager.default.createDirectory(at: importDocxDir, withIntermediateDirectories: true)
+        let importedDocxMD = importDocxDir.appendingPathComponent("FromDocx.md")
+        let docxImportResult = try await pandocImporter.importDocumentAsync(DocumentImportRequest(
+            sourceURL: docxOutURL,
+            destinationMarkdownURL: importedDocxMD,
+            extractMediaToAttachments: true
+        ))
+        XCTAssertFalse(docxImportResult.markdown.contains("<img"), "DOCX import must convert raw HTML <img> tags to native Markdown:\n\(docxImportResult.markdown)")
+        XCTAssertFalse(docxImportResult.markdown.contains("antimark-pandoc-import-"), "DOCX import must not leak Pandoc staging temp paths")
+        XCTAssertFalse(docxImportResult.markdown.contains("Attachments/Attachments/"), "DOCX import must never double-prefix Attachments/")
+        XCTAssertGreaterThanOrEqual(docxImportResult.extractedAttachments.count, 2, "DOCX import must extract PNG & JPEG to Attachments/")
+
+        let engine = MarkdownEngine()
+        let docxResolver = AssetResolver(documentURL: importedDocxMD)
+        let docxImageRefs = engine.extractAttachmentReferences(from: docxImportResult.markdown).filter { $0.kind == .image }
+        XCTAssertGreaterThanOrEqual(docxImageRefs.count, 2, "DOCX imported Markdown must contain native Markdown image references")
+        for ref in docxImageRefs {
+            XCTAssertTrue(ref.rawDestination.hasPrefix("Attachments/"), "Image link must point to Attachments/: \(ref.rawDestination)")
+            XCTAssertFalse(ref.rawDestination.hasPrefix("Attachments/Attachments/"), "Double-prefixed image path: \(ref.rawDestination)")
+            let resolved = try XCTUnwrap(docxResolver.resolveLocalFileURL(for: ref.rawDestination))
+            XCTAssertTrue(FileManager.default.fileExists(atPath: resolved.path), "Extracted DOCX image missing on disk: \(resolved.path)")
+        }
+        let docxRenderedPreview = engine.renderHTMLFragment(docxImportResult.markdown)
+        XCTAssertFalse(docxRenderedPreview.contains("raw-html"), "DOCX imported images must render as <img>, not raw-html code boxes")
+
+        // 6. IMPORT SELF-CONTAINED HTML (with real base64 PNG + JPEG) into a fresh folder
+        let importHtmlDir = workspace.appendingPathComponent("import-html", isDirectory: true)
+        try FileManager.default.createDirectory(at: importHtmlDir, withIntermediateDirectories: true)
+        let importedHtmlMD = importHtmlDir.appendingPathComponent("FromHtml.md")
+        let htmlImportResult = try await pandocImporter.importDocumentAsync(DocumentImportRequest(
+            sourceURL: htmlOutURL,
+            destinationMarkdownURL: importedHtmlMD,
+            extractMediaToAttachments: true
+        ))
+        XCTAssertFalse(htmlImportResult.markdown.contains("<img"), "HTML import must produce native Markdown image syntax")
+        XCTAssertFalse(htmlImportResult.markdown.contains("data:image/"), "HTML import must extract base64 images to Attachments/")
+        XCTAssertFalse(htmlImportResult.markdown.contains("/var/folders/"), "HTML import must not leak /var/folders temp paths:\n\(htmlImportResult.markdown)")
+        XCTAssertFalse(htmlImportResult.markdown.contains("/private/var/"), "HTML import must not leak /private/var temp paths")
+        XCTAssertGreaterThanOrEqual(htmlImportResult.extractedAttachments.count, 2, "HTML import must extract both images to Attachments/")
+
+        let htmlResolver = AssetResolver(documentURL: importedHtmlMD)
+        let htmlImageRefs = engine.extractAttachmentReferences(from: htmlImportResult.markdown).filter { $0.kind == .image }
+        XCTAssertGreaterThanOrEqual(htmlImageRefs.count, 2, "HTML imported Markdown must contain both image references")
+        for ref in htmlImageRefs {
+            XCTAssertTrue(ref.rawDestination.hasPrefix("Attachments/"), "HTML image link must point to Attachments/: \(ref.rawDestination)")
+            let resolved = try XCTUnwrap(htmlResolver.resolveLocalFileURL(for: ref.rawDestination))
+            XCTAssertTrue(FileManager.default.fileExists(atPath: resolved.path), "Extracted HTML image missing on disk: \(resolved.path)")
+        }
+
+        // 7. IMPORT RTF into a fresh folder
+        let importRtfDir = workspace.appendingPathComponent("import-rtf", isDirectory: true)
+        try FileManager.default.createDirectory(at: importRtfDir, withIntermediateDirectories: true)
+        let rtfImportResult = try await pandocImporter.importDocumentAsync(DocumentImportRequest(
+            sourceURL: rtfOutURL,
+            destinationMarkdownURL: importRtfDir.appendingPathComponent("FromRtf.md"),
+            extractMediaToAttachments: true
+        ))
+        XCTAssertTrue(rtfImportResult.markdown.contains("Attachments Note"))
+    }
+
+    private func readZipEntry(at zipURL: URL, entryPath: String) throws -> String {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
+        process.arguments = ["-p", zipURL.path, entryPath]
+        let outPipe = Pipe()
+        process.standardOutput = outPipe
+        try process.run()
+        let data = outPipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return String(data: data, encoding: .utf8) ?? ""
+    }
+
+    private func listZipEntries(at zipURL: URL) throws -> [String] {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
+        process.arguments = ["-Z1", zipURL.path]
+        let outPipe = Pipe()
+        process.standardOutput = outPipe
+        try process.run()
+        let data = outPipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return (String(data: data, encoding: .utf8) ?? "")
+            .components(separatedBy: .newlines)
+            .filter { !$0.isEmpty }
     }
 }
