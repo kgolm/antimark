@@ -8,65 +8,85 @@ extension UTType {
         ?? UTType(importedAs: "org.openxmlformats.wordprocessingml.document")
 }
 
-/// Optional `--reference-doc` template picker embedded as an accessory view inside the DOCX `NSSavePanel`.
+/// Configurable accessory view embedded inside Export `NSSavePanel` dialogs,
+/// offering optional `--reference-doc` selection (for DOCX) and `Copy Attachments folder`
+/// when exporting a document with sibling attachments into another directory.
 @MainActor
-final class ReferenceDocAccessoryController: NSObject {
+final class ExportAccessoryController: NSObject {
     var selectedReferenceURL: URL?
+    var shouldCopyAttachments: Bool {
+        copyAttachmentsCheckbox?.state == .on
+    }
 
     let containerView: NSView
-    private let valueLabel: NSTextField
-    private let clearButton: NSButton
+    private var valueLabel: NSTextField?
+    private var clearButton: NSButton?
+    private var copyAttachmentsCheckbox: NSButton?
 
-    override init() {
-        containerView = NSView(frame: NSRect(x: 0, y: 0, width: 460, height: 42))
-
-        let titleLabel = NSTextField(labelWithString: "Reference DOCX:")
-        titleLabel.font = .systemFont(ofSize: 12, weight: .medium)
-        titleLabel.translatesAutoresizingMaskIntoConstraints = false
-
-        valueLabel = NSTextField(labelWithString: "None (Pandoc default)")
-        valueLabel.font = .systemFont(ofSize: 12)
-        valueLabel.textColor = .secondaryLabelColor
-        valueLabel.lineBreakMode = .byTruncatingMiddle
-        valueLabel.translatesAutoresizingMaskIntoConstraints = false
-
-        let chooseButton = NSButton(title: "Choose…", target: nil, action: nil)
-        chooseButton.controlSize = .small
-        chooseButton.bezelStyle = .rounded
-        chooseButton.translatesAutoresizingMaskIntoConstraints = false
-
-        clearButton = NSButton(title: "Clear", target: nil, action: nil)
-        clearButton.controlSize = .small
-        clearButton.bezelStyle = .rounded
-        clearButton.isEnabled = false
-        clearButton.translatesAutoresizingMaskIntoConstraints = false
+    init(showReferenceDoc: Bool, attachmentCount: Int) {
+        let showAttachments = attachmentCount > 0
+        let height: CGFloat = (showReferenceDoc && showAttachments) ? 74 : 40
+        containerView = NSView(frame: NSRect(x: 0, y: 0, width: 480, height: height))
 
         super.init()
 
-        chooseButton.target = self
-        chooseButton.action = #selector(chooseReferenceDoc)
-        clearButton.target = self
-        clearButton.action = #selector(clearReferenceDoc)
-
-        containerView.addSubview(titleLabel)
-        containerView.addSubview(valueLabel)
-        containerView.addSubview(chooseButton)
-        containerView.addSubview(clearButton)
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 6
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        containerView.addSubview(stack)
 
         NSLayoutConstraint.activate([
-            titleLabel.leadingAnchor.constraint(equalTo: containerView.leadingAnchor, constant: 12),
-            titleLabel.centerYAnchor.constraint(equalTo: containerView.centerYAnchor),
-
-            valueLabel.leadingAnchor.constraint(equalTo: titleLabel.trailingAnchor, constant: 8),
-            valueLabel.centerYAnchor.constraint(equalTo: containerView.centerYAnchor),
-            valueLabel.trailingAnchor.constraint(lessThanOrEqualTo: chooseButton.leadingAnchor, constant: -10),
-
-            clearButton.trailingAnchor.constraint(equalTo: containerView.trailingAnchor, constant: -12),
-            clearButton.centerYAnchor.constraint(equalTo: containerView.centerYAnchor),
-
-            chooseButton.trailingAnchor.constraint(equalTo: clearButton.leadingAnchor, constant: -6),
-            chooseButton.centerYAnchor.constraint(equalTo: containerView.centerYAnchor)
+            stack.leadingAnchor.constraint(equalTo: containerView.leadingAnchor, constant: 12),
+            stack.trailingAnchor.constraint(equalTo: containerView.trailingAnchor, constant: -12),
+            stack.centerYAnchor.constraint(equalTo: containerView.centerYAnchor)
         ])
+
+        if showAttachments {
+            let label = attachmentCount == 1
+                ? "Copy Attachments folder (1 item) when saving to another folder"
+                : "Copy Attachments folder (\(attachmentCount) items) when saving to another folder"
+            let checkbox = NSButton(checkboxWithTitle: label, target: nil, action: nil)
+            checkbox.state = .on
+            checkbox.controlSize = .small
+            stack.addArrangedSubview(checkbox)
+            copyAttachmentsCheckbox = checkbox
+        }
+
+        if showReferenceDoc {
+            let row = NSStackView()
+            row.orientation = .horizontal
+            row.alignment = .centerY
+            row.spacing = 8
+
+            let titleLabel = NSTextField(labelWithString: "Reference DOCX:")
+            titleLabel.font = .systemFont(ofSize: 12, weight: .medium)
+
+            let valLabel = NSTextField(labelWithString: "None (Pandoc default)")
+            valLabel.font = .systemFont(ofSize: 12)
+            valLabel.textColor = .secondaryLabelColor
+            valLabel.lineBreakMode = .byTruncatingMiddle
+            valLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+            let chooseButton = NSButton(title: "Choose…", target: self, action: #selector(chooseReferenceDoc))
+            chooseButton.controlSize = .small
+            chooseButton.bezelStyle = .rounded
+
+            let clrButton = NSButton(title: "Clear", target: self, action: #selector(clearReferenceDoc))
+            clrButton.controlSize = .small
+            clrButton.bezelStyle = .rounded
+            clrButton.isEnabled = false
+
+            row.addArrangedSubview(titleLabel)
+            row.addArrangedSubview(valLabel)
+            row.addArrangedSubview(chooseButton)
+            row.addArrangedSubview(clrButton)
+            stack.addArrangedSubview(row)
+
+            valueLabel = valLabel
+            clearButton = clrButton
+        }
     }
 
     @objc private func chooseReferenceDoc() {
@@ -77,17 +97,17 @@ final class ReferenceDocAccessoryController: NSObject {
         openPanel.canChooseDirectories = false
         if openPanel.runModal() == .OK, let url = openPanel.url {
             selectedReferenceURL = url
-            valueLabel.stringValue = url.lastPathComponent
-            valueLabel.textColor = .labelColor
-            clearButton.isEnabled = true
+            valueLabel?.stringValue = url.lastPathComponent
+            valueLabel?.textColor = .labelColor
+            clearButton?.isEnabled = true
         }
     }
 
     @objc private func clearReferenceDoc() {
         selectedReferenceURL = nil
-        valueLabel.stringValue = "None (Pandoc default)"
-        valueLabel.textColor = .secondaryLabelColor
-        clearButton.isEnabled = false
+        valueLabel?.stringValue = "None (Pandoc default)"
+        valueLabel?.textColor = .secondaryLabelColor
+        clearButton?.isEnabled = false
     }
 }
 
@@ -190,15 +210,29 @@ final class ImportExportCoordinator {
             panel.directoryURL = sourceDir
         }
 
-        var referenceController: ReferenceDocAccessoryController?
+        let attachmentCount: Int
+        if let sourceDocumentURL {
+            attachmentCount = store.inspectBundle(markdownFileURL: sourceDocumentURL).attachmentFiles.count
+        } else {
+            attachmentCount = 0
+        }
+
+        let showReferenceDoc = (format == .docx)
+        var accessoryController: ExportAccessoryController?
+        if showReferenceDoc || attachmentCount > 0 {
+            let controller = ExportAccessoryController(
+                showReferenceDoc: showReferenceDoc,
+                attachmentCount: attachmentCount
+            )
+            panel.accessoryView = controller.containerView
+            accessoryController = controller
+        }
+
         switch format {
         case .pdf:
             panel.allowedContentTypes = [.pdf]
         case .docx:
             panel.allowedContentTypes = [.docxDocument]
-            let controller = ReferenceDocAccessoryController()
-            panel.accessoryView = controller.containerView
-            referenceController = controller
         case .html:
             panel.allowedContentTypes = [.html]
         case .rtf:
@@ -208,7 +242,8 @@ final class ImportExportCoordinator {
         }
 
         guard panel.runModal() == .OK, let destinationURL = panel.url else { return }
-        let referenceDocURL = referenceController?.selectedReferenceURL
+        let referenceDocURL = accessoryController?.selectedReferenceURL
+        let copyAttachments = accessoryController?.shouldCopyAttachments ?? false
 
         onProgress("Exporting \(format.displayName)…")
         Task { @MainActor in
@@ -219,7 +254,8 @@ final class ImportExportCoordinator {
                     try await pdfExporter.exportPDF(
                         markdown: markdown,
                         sourceDocumentURL: sourceDocumentURL,
-                        to: destinationURL
+                        to: destinationURL,
+                        copyAttachments: copyAttachments
                     )
                 } else {
                     let request = DocumentExportRequest(
@@ -228,7 +264,8 @@ final class ImportExportCoordinator {
                         destinationURL: destinationURL,
                         format: format,
                         referenceDocumentURL: referenceDocURL,
-                        embedResources: (format == .html)
+                        embedResources: (format == .html),
+                        copyAttachments: copyAttachments
                     )
                     try await self.pandocExporter.exportAsync(request)
                 }

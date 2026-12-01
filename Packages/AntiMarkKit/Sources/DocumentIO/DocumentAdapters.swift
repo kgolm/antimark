@@ -53,6 +53,8 @@ public struct DocumentExportRequest: Sendable, Equatable {
     public let referenceDocumentURL: URL?
     /// Embeds local images/resources into self-contained HTML (`--embed-resources`).
     public let embedResources: Bool
+    /// Copies sibling `Attachments/` folder alongside the exported file when exporting into another directory.
+    public let copyAttachments: Bool
 
     public init(
         markdown: String,
@@ -60,7 +62,8 @@ public struct DocumentExportRequest: Sendable, Equatable {
         destinationURL: URL,
         format: DocumentFormat,
         referenceDocumentURL: URL? = nil,
-        embedResources: Bool = true
+        embedResources: Bool = true,
+        copyAttachments: Bool = true
     ) {
         self.markdown = markdown
         self.sourceDocumentURL = sourceDocumentURL
@@ -68,6 +71,7 @@ public struct DocumentExportRequest: Sendable, Equatable {
         self.format = format
         self.referenceDocumentURL = referenceDocumentURL
         self.embedResources = embedResources
+        self.copyAttachments = copyAttachments
     }
 }
 

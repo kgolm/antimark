@@ -13,16 +13,22 @@ public struct HTMLRenderOptions: Sendable {
     }
 
     public var mode: Mode
-    /// Optional closure that maps a raw Markdown destination (e.g. `Attachments/UUID.png`)
-    /// into a displayable URL string (e.g. resolved `file://` URL or encoded relative path).
+    /// Optional closure mapping raw Markdown image/media destinations (e.g. `Attachments/UUID.png`)
+    /// into a displayable URL string (e.g. `antimark-asset://...`).
     public var assetURLResolver: (@Sendable (String) -> String)?
+    /// Optional closure mapping clickable link & attachment-card destinations (`<a href="...">`).
+    /// Falls back to `assetURLResolver` when `nil`. Separating this from `assetURLResolver` ensures
+    /// native PDF export embeds images via `antimark-asset://` while emitting real `file://` hyperlinks.
+    public var linkURLResolver: (@Sendable (String) -> String)?
 
     public init(
         mode: Mode = .preview,
-        assetURLResolver: (@Sendable (String) -> String)? = nil
+        assetURLResolver: (@Sendable (String) -> String)? = nil,
+        linkURLResolver: (@Sendable (String) -> String)? = nil
     ) {
         self.mode = mode
         self.assetURLResolver = assetURLResolver
+        self.linkURLResolver = linkURLResolver
     }
 }
 
@@ -112,8 +118,14 @@ public struct MarkdownHTMLRenderer {
         case is SoftBreak:
             return "\n"
         case let inlineHTML as InlineHTML:
+            if let sanitizedImg = renderSafeHTMLImageTag(inlineHTML.rawHTML, markup: inlineHTML) {
+                return sanitizedImg
+            }
             return Self.escapeHTML(inlineHTML.rawHTML)
         case let htmlBlock as HTMLBlock:
+            if let sanitizedImg = renderSafeHTMLImageTag(htmlBlock.rawHTML, markup: htmlBlock) {
+                return "<p\(lineAttr(htmlBlock))>\(sanitizedImg)</p>\n"
+            }
             return "<pre class=\"raw-html\"><code>\(Self.escapeHTML(htmlBlock.rawHTML))</code></pre>\n"
         default:
             return renderChildren(markup)
@@ -222,21 +234,22 @@ public struct MarkdownHTMLRenderer {
     private func renderImage(_ image: Image) -> String {
         let rawSource = image.source ?? ""
         let safeRaw = sanitizeURL(rawSource)
-        let resolvedSource = sanitizeURL(resolveURL(safeRaw))
         let alt = image.plainText
         let kind = AttachmentReference.classify(destination: safeRaw, usesImageSyntax: true)
 
         // Apple Notes exports PDF attachments using Markdown image syntax: ![PDF](Attachments/<UUID>.pdf)
         if kind == .pdf {
+            let resolvedLink = sanitizeURL(resolveLinkURL(safeRaw))
             let displayName = alt.isEmpty ? (safeRaw as NSString).lastPathComponent : alt
             if options.mode == .clipboard {
-                return "<a href=\"\(Self.escapeAttribute(resolvedSource))\">\(Self.escapeHTML(displayName))</a>"
+                return "<a href=\"\(Self.escapeAttribute(resolvedLink))\">\(Self.escapeHTML(displayName))</a>"
             }
             return """
-            <a class="attachment-card attachment-pdf"\(lineAttr(image)) href="\(Self.escapeAttribute(resolvedSource))" data-attachment-path="\(Self.escapeAttribute(safeRaw))"><span class="attachment-badge">PDF</span><span class="attachment-name">\(Self.escapeHTML(displayName))</span></a>
+            <a class="attachment-card attachment-pdf"\(lineAttr(image)) href="\(Self.escapeAttribute(resolvedLink))" data-attachment-path="\(Self.escapeAttribute(safeRaw))"><span class="attachment-badge">PDF</span><span class="attachment-name">\(Self.escapeHTML(displayName))</span></a>
             """
         }
 
+        let resolvedSource = sanitizeURL(resolveAssetURL(safeRaw))
         let titleAttr = image.title.map { " title=\"\(Self.escapeAttribute($0))\"" } ?? ""
         return "<img src=\"\(Self.escapeAttribute(resolvedSource))\" alt=\"\(Self.escapeAttribute(alt))\"\(lineAttr(image))\(titleAttr) loading=\"lazy\">"
     }
@@ -244,7 +257,8 @@ public struct MarkdownHTMLRenderer {
     private mutating func renderLink(_ link: Link) -> String {
         let rawDestination = link.destination ?? ""
         let safeRaw = sanitizeURL(rawDestination)
-        let resolved = sanitizeURL(resolveURL(safeRaw))
+        let resolvedLink = sanitizeURL(resolveLinkURL(safeRaw))
+        let resolvedMedia = sanitizeURL(resolveAssetURL(safeRaw))
         let kind = AttachmentReference.classify(destination: safeRaw, usesImageSyntax: false)
         let innerHTML = renderChildren(link)
         let titleAttr = link.title.map { " title=\"\(Self.escapeAttribute($0))\"" } ?? ""
@@ -254,17 +268,17 @@ public struct MarkdownHTMLRenderer {
             let badge = ext.isEmpty ? "FILE" : ext
             let cardClass = kind == .audio ? "attachment-card attachment-audio" : "attachment-card"
             let card = """
-            <a class="\(cardClass)"\(lineAttr(link)) href="\(Self.escapeAttribute(resolved))"\(titleAttr) data-attachment-path="\(Self.escapeAttribute(safeRaw))"><span class="attachment-badge">\(Self.escapeHTML(badge))</span><span class="attachment-name">\(innerHTML)</span></a>
+            <a class="\(cardClass)"\(lineAttr(link)) href="\(Self.escapeAttribute(resolvedLink))"\(titleAttr) data-attachment-path="\(Self.escapeAttribute(safeRaw))"><span class="attachment-badge">\(Self.escapeHTML(badge))</span><span class="attachment-name">\(innerHTML)</span></a>
             """
             if kind == .audio && options.mode == .preview {
                 return """
-                <span class="audio-attachment"\(lineAttr(link))>\(card)<audio controls preload="metadata" src="\(Self.escapeAttribute(resolved))"></audio></span>
+                <span class="audio-attachment"\(lineAttr(link))>\(card)<audio controls preload="metadata" src="\(Self.escapeAttribute(resolvedMedia))"></audio></span>
                 """
             }
             return card
         }
 
-        return "<a href=\"\(Self.escapeAttribute(resolved))\"\(titleAttr)>\(innerHTML)</a>"
+        return "<a href=\"\(Self.escapeAttribute(resolvedLink))\"\(titleAttr)>\(innerHTML)</a>"
     }
 
     private func renderText(_ text: String) -> String {
@@ -275,11 +289,56 @@ public struct MarkdownHTMLRenderer {
         return Self.highlightAppleNotesTags(inEscapedHTML: escaped)
     }
 
-    private func resolveURL(_ raw: String) -> String {
+    private func resolveAssetURL(_ raw: String) -> String {
         if let resolver = options.assetURLResolver {
             return resolver(raw)
         }
         return raw
+    }
+
+    private func resolveLinkURL(_ raw: String) -> String {
+        if let resolver = options.linkURLResolver {
+            return resolver(raw)
+        }
+        return resolveAssetURL(raw)
+    }
+
+    private static let standaloneImgTagRegex = try? NSRegularExpression(
+        pattern: #"^\s*<img\b([^>]+)/?>\s*$"#,
+        options: [.caseInsensitive, .dotMatchesLineSeparators]
+    )
+    private static let htmlAttrRegex = try? NSRegularExpression(
+        pattern: #"([A-Za-z0-9_-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')"#,
+        options: []
+    )
+
+    private func renderSafeHTMLImageTag(_ rawHTML: String, markup: any Markup) -> String? {
+        guard let tagRegex = Self.standaloneImgTagRegex,
+              let attrRegex = Self.htmlAttrRegex else { return nil }
+        let nsRaw = rawHTML as NSString
+        guard let match = tagRegex.firstMatch(in: rawHTML, range: NSRange(location: 0, length: nsRaw.length)) else {
+            return nil
+        }
+        let attrSlice = nsRaw.substring(with: match.range(at: 1))
+        let nsAttr = attrSlice as NSString
+        var attrs: [String: String] = [:]
+        for attrMatch in attrRegex.matches(in: attrSlice, range: NSRange(location: 0, length: nsAttr.length)) {
+            let key = nsAttr.substring(with: attrMatch.range(at: 1)).lowercased()
+            let val: String
+            if attrMatch.range(at: 2).location != NSNotFound {
+                val = nsAttr.substring(with: attrMatch.range(at: 2))
+            } else if attrMatch.range(at: 3).location != NSNotFound {
+                val = nsAttr.substring(with: attrMatch.range(at: 3))
+            } else {
+                val = ""
+            }
+            attrs[key] = val
+        }
+        guard let rawSrc = attrs["src"], !rawSrc.isEmpty else { return nil }
+        let safeRaw = sanitizeURL(rawSrc)
+        let resolvedSrc = sanitizeURL(resolveAssetURL(safeRaw))
+        let alt = attrs["alt"] ?? ""
+        return "<img src=\"\(Self.escapeAttribute(resolvedSrc))\" alt=\"\(Self.escapeAttribute(alt))\"\(lineAttr(markup)) loading=\"lazy\">"
     }
 
     private func sanitizeURL(_ url: String) -> String {
