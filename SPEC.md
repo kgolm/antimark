@@ -16,5 +16,19 @@ Entwicklung einer nativen, produktionstauglichen macOS-Anwendung namens **AntiMa
 - **Funktionsumfang Markdown (V1):**
   - Alle von Apple Notizen unterstützten Markdown-Elemente: Überschriften (H1–H3, sowie H4–H6 und YAML-Frontmatter für KI-Dateien), Fett, Kursiv, Durchgestrichen, Monospace/Code-Blöcke, Aufzählungslisten (`*`), Spiegelstrichlisten (`-`), nummerierte Listen, Checklisten (`- [ ]` / `- [x]`), Blockquotes, Links, Tabellen, `#Tags` und lokale Bilder/Anhänge.
 
-## 3. Architektur-Anforderungen
-- **Erweiterbarkeit:** Saubere Trennung von Core-Logik und UI, sodass in späteren Ausbaustufen weitere Im-/Export-Formate (z. B. via `pandoc` für DOCX, PDF, HTML) als austauschbare Adapter ergänzt werden können, ohne den Editor-Kern zu verändern.
+## 3. Erweiterungen Version 1.1 (Import & Export via Pandoc / PDFKit / WKWebView)
+- **Export-Formate (*File → Export*):**
+  - **PDF (`.pdf`):** Nativer Export über `WKWebView.createPDF` direkt aus AntiMarks Vorschau-Renderer mit hellem Druck-CSS (1:1-Vorschau-Optik inkl. lokaler Bilder, Tabellen, Checklisten und `#Tags`, ohne externe PDF-Engine).
+  - **Word (`.docx`):** Export via `PandocExportAdapter` (`-f gfm`, `--resource-path`), inklusive automatischem Stream-Pre-Processing für Apple-Notes-PDF-Links (`![label](*.pdf)` → `[label](*.pdf)` ohne Veränderung der Quelldatei) sowie optionaler Auswahl einer `--reference-doc`-Vorlage direkt im `NSSavePanel`.
+  - **HTML self-contained (`.html`):** Portabler Einzeldatei-Export via `PandocExportAdapter` (`--standalone --embed-resources`).
+  - **Rich Text (`.rtf`):** Export via `PandocExportAdapter` (`--standalone`).
+- **Import-Formate (*File → Import…*):**
+  - **DOCX, HTML, RTF → Markdown:** Über `PandocImportAdapter` (`-t gfm --wrap=none --extract-media`). Der Benutzer wählt Quelldatei und Ziel-`.md`; extrahierte Medien werden sauber in den lokalen `Attachments/`-Ordner normalisiert und relativ verlinkt (`Attachments/<datei>`), danach öffnet sich das neue Dokument direkt in AntiMark.
+  - **PDF → Markdown (Rohtext):** Über nativen `PDFKitImportAdapter` (`PDFKit`) als seitenweise extrahierter Rohtext mit klaren Absatz- und Seitentrennungen (`---`), ohne Anspruch auf semantische Struktur-Rekonstruktion.
+- **Robustheit & UX bei fehlendem `pandoc`:**
+  - Alle Import-/Export-Menüpunkte bleiben sichtbar und klickbar. Ist `pandoc` lokal nicht installiert, zeigt AntiMark einen klaren Hinweisdialog inklusive Installationsbefehl (`brew install pandoc`) und Kopier-Button.
+  - Externe Konverter-Aufrufe laufen asynchron außerhalb des Main-Threads mit dezenter Fortschrittsanzeige in der Statusleiste.
+  - Automatisierte Tests decken alle Pandoc-Pfade über ein deterministisches Mock-Skript ab (CI-/Pre-Commit-fähig unabhängig von lokaler `pandoc`-Installation).
+
+## 4. Architektur-Anforderungen
+- **Erweiterbarkeit:** Saubere Trennung von Core-Logik (`CoreMarkdown`), Dateisystem/Adaptern (`DocumentIO`) und UI (`AntiMarkApp`), sodass Im-/Export-Formate als austauschbare Adapter gepflegt und erweitert werden können, ohne den Editor-Kern zu verändern.

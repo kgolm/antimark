@@ -1,4 +1,5 @@
 import CoreMarkdown
+import DocumentIO
 import SwiftUI
 
 @main
@@ -12,7 +13,7 @@ struct AntiMarkApp: App {
         }
         .defaultSize(width: 1120, height: 760)
         .commands {
-            // File save-as, export & Apple Notes bundle helper commands
+            // File save-as, import, export & Apple Notes bundle helper commands
             CommandGroup(after: .saveItem) {
                 Button(FileMenuOrganizer.customSaveAsTitle) {
                     editorActions?.saveAs()
@@ -21,11 +22,40 @@ struct AntiMarkApp: App {
                 .disabled(editorActions == nil)
 
                 Divider()
-                Button("Export as Standalone HTML…") {
-                    editorActions?.exportStandaloneHTML()
+
+                Button("Import…") {
+                    if let editorActions {
+                        editorActions.importDocument()
+                    } else {
+                        ImportExportCoordinator.shared.runImportFlow()
+                    }
                 }
-                .keyboardShortcut("e", modifiers: [.shift, .command])
-                .disabled(editorActions == nil)
+                .keyboardShortcut("i", modifiers: [.shift, .command])
+
+                Menu("Export") {
+                    Button("PDF…") {
+                        editorActions?.exportDocument(.pdf)
+                    }
+                    .keyboardShortcut("e", modifiers: [.shift, .command])
+                    .disabled(editorActions == nil)
+
+                    Divider()
+
+                    Button("Word Document (DOCX)…") {
+                        editorActions?.exportDocument(.docx)
+                    }
+                    .disabled(editorActions == nil)
+
+                    Button("HTML (Self-Contained)…") {
+                        editorActions?.exportDocument(.html)
+                    }
+                    .disabled(editorActions == nil)
+
+                    Button("Rich Text (RTF)…") {
+                        editorActions?.exportDocument(.rtf)
+                    }
+                    .disabled(editorActions == nil)
+                }
 
                 Button("Reveal Attachments in Finder") {
                     editorActions?.revealAttachmentsFolder()

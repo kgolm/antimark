@@ -34,7 +34,9 @@ antimark/
 - **Stückweise linear interpoliertes Zeilen-Scroll-Sync & In-place DOM-Updates:** Jeder Block sowie lokale Bilder, PDF- und Anhangs-Cards tragen `data-line`-Anker aus dem Markdown-AST. Beim Scrollen im Editor interpoliert die Vorschau präzise zwischen den umgebenden Zeilenankern (stabil auch bei sehr großen Bildern). Live-Änderungen und Checkbox-Klicks patchen `.markdown-body` in-place via `callAsyncJavaScript` unter Erhalt der exakten Scroll-Position.
 - **Kein ungefragtes Umformatieren (Round-Trip-Invarianz):** Der Editor arbeitet auf reinem UTF-8-Quelltext (`isRichText = false`, Smart Quotes/Dashes deaktiviert). Trailing Double Spaces (`  `), `#Tags`, `*`- vs. `-`-Listen, YAML-Frontmatter und H4–H6 bleiben byte-identisch erhalten.
 - **Apple-Notizen-Anhangslogik:** PDFs mit Bild-Syntax (`![PDF](Attachments/<UUID>.pdf)`) werden als klickbare PDF-Cards statt defekter `<img>`-Tags gerendert; Audio (`.m4a`) und Dokumente (`.pages`, `.docx`) als Anhangs-Cards mit Öffnen über `NSWorkspace`. Eingefügte Bilder landen unter `Attachments/<UPPERCASE-UUID>.png`. *Save As…* (`⇧⌘S`) bietet bei Wechsel des Zielordners eine Checkbox zum Mitkopieren von `Attachments/`.
-- **Erweiterbare Adapter-Schnittstelle:** `DocumentExportAdapter` / `DocumentImportAdapter` und `ExportAdapterRegistry` (inkl. vorbereiteter `PandocExportAdapter`-Anbindung) sind komplett vom Editor-Kern entkoppelt.
+- **Erweiterbare Adapter-Schnittstelle & V1.1 Import/Export:** `DocumentExportAdapter` / `DocumentImportAdapter` sowie `PandocExportAdapter`, `PandocImportAdapter` und `PDFKitImportAdapter` sind vollständig vom Editor-Kern entkoppelt:
+  - **Export (*File → Export*):** Natives PDF (`WKWebView.createPDF` mit hellem Druck-CSS, 1:1 zur Vorschau), Word DOCX (`--reference-doc` optional direkt im Save-Dialog, automatisches Stream-Pre-Processing von `![PDF](...)` → `[PDF](...)`), Self-Contained HTML (`--standalone --embed-resources`) und RTF (`--standalone`).
+  - **Import (*File → Import…* `⇧⌘I`):** DOCX, HTML und RTF via `pandoc` (`-t gfm --wrap=none --extract-media`, normalisiert extrahierte Bilder direkt in `Attachments/`) sowie PDF-Rohtext seitenweise über natives `PDFKit`. Fehlt `pandoc` lokal, erscheint ein Hinweisdialog mit kopierbarem `brew install pandoc`-Befehl.
 
 ---
 
@@ -62,7 +64,8 @@ antimark/
 | **Vorschau ein-/ausblenden** | `⌃⌘P` |
 | **Speichern unter… (inkl. optionalem `Attachments/`-Copy)** | `⇧⌘S` |
 | **Duplizieren** | `⌥⇧⌘S` |
-| **Als eigenständiges HTML exportieren** | `⇧⌘E` |
+| **Dokument importieren (DOCX, HTML, RTF, PDF)** | `⇧⌘I` |
+| **Als PDF exportieren (nativ)** | `⇧⌘E` |
 
 ---
 

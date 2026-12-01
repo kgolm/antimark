@@ -40,4 +40,13 @@ Kompakte Dokumentation der zentralen technischen Entscheidungen ab Version 1.0.
 ## ADR-007: Automatisiertes Verification-Harness (`scripts/verify.sh` & `.githooks/pre-commit`)
 - **Kontext:** Die Clean-Master-Policy und das Commit-Gate aus `GEMINI.md` sollen lokal deterministisch und mit minimalem Token-Aufwand durchgesetzt werden.
 - **Entscheidung:** Zentrales Skript `scripts/verify.sh` (`set -euo pipefail`, `swift test` + `xcodebuild test | xcbeautify --quiet --is-ci`), eingebunden über versionierten Hook `.githooks/pre-commit` und aktiviert via `git config core.hooksPath .githooks`.
-- **Konsequenz:** Jeder Commit durchläuft automatisch alle 36 Unit-, Integrations- und UI-Tests mit kompakter Ausgabe und hartem Abbruch bei Fehlern.
+- **Konsequenz:** Jeder Commit durchläuft automatisch alle Unit-, Integrations- und UI-Tests mit kompakter Ausgabe und hartem Abbruch bei Fehlern.
+
+## ADR-008: V1.1 Hybride Im-/Export-Strategie (Native `WKWebView`/PDFKit + Pandoc-Adapter)
+- **Kontext:** Für V1.1 werden DOCX-, PDF-, Self-Contained-HTML- und RTF-Export sowie DOCX-, HTML-, RTF- und PDF-Import benötigt, ohne schwere LaTeX-/Typst-Abhängigkeiten zu erzwingen oder den Editor-Kern zu koppeln.
+- **Entscheidung:**
+  1. **PDF-Export nativ via `WKWebView.createPDF`** (`NativePDFExporter` mit forciert hellem Print-CSS `.printPDF` und `antimark-asset://`-Bildauflösung) für 1:1-Vorschau-Treue ohne externe PDF-Engine.
+  2. **PDF-Import nativ via `PDFKit`** (`PDFKitImportAdapter`) als ehrlicher, seitenweise getrennter Markdown-Rohtext (`---`).
+  3. **DOCX/HTML/RTF via `PandocExportAdapter` & `PandocImportAdapter`** in `DocumentIO` (asynchrone Ausführung über temporäre Ein-/Ausgabedateien statt 64KB-Pipe-Deadlock-Risiko, Stream-Umschreibung von Apple-Notes-`![PDF]` für DOCX/RTF, `--extract-media`-Normalisierung in `Attachments/`, optionales `--reference-doc` direkt im `NSSavePanel`, freundlicher Hinweisdialog mit `brew install pandoc` bei fehlendem Binary).
+  4. **Deterministisches Mock-Skript-Harness** in `DocumentIOTests`, sodass `./scripts/verify.sh` auch ohne lokal installiertes `pandoc` alle CLI-Flags, Fehlerpfade und Media-Normalisierung prüft (ergänzt um einen Live-Smoke-Test, wenn `pandoc` lokal vorhanden ist).
+- **Konsequenz:** Schlankes macOS-Deployment ohne Gigabyte-Abhängigkeiten, saubere Entkopplung und 100 % CI-/Pre-Commit-taugliche Testabdeckung.

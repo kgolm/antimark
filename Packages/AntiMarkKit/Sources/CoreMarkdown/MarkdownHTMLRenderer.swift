@@ -6,6 +6,8 @@ public struct HTMLRenderOptions: Sendable {
     public enum Mode: Sendable, Equatable {
         /// Interactive preview rendered inside AntiMark's offline WKWebView.
         case preview
+        /// Clean light-mode print document tailored for native `WKWebView.createPDF` export.
+        case printPDF
         /// Clean HTML tailored for pasting rich text into Apple Notes and other macOS apps.
         case clipboard
     }
@@ -40,6 +42,12 @@ public struct MarkdownHTMLRenderer {
 
     public mutating func renderFullDocument(_ document: Document) -> String {
         let body = renderFragment(document)
+        let stylesheet = options.mode == .printPDF
+            ? Self.previewStylesheet + "\n" + Self.printOverridesStylesheet
+            : Self.previewStylesheet
+        let scriptSection = options.mode == .printPDF
+            ? ""
+            : "<script>\n\(Self.previewScript)\n</script>"
         return """
         <!DOCTYPE html>
         <html lang="en">
@@ -47,16 +55,14 @@ public struct MarkdownHTMLRenderer {
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
         <style>
-        \(Self.previewStylesheet)
+        \(stylesheet)
         </style>
         </head>
         <body>
         <article class="markdown-body">
         \(body)
         </article>
-        <script>
-        \(Self.previewScript)
-        </script>
+        \(scriptSection)
         </body>
         </html>
         """
@@ -149,6 +155,11 @@ public struct MarkdownHTMLRenderer {
                 let symbol = isChecked ? "☑" : "☐"
                 return "<li>\(symbol) \(inner)</li>\n"
             }
+            if options.mode == .printPDF {
+                let checkedAttr = isChecked ? " checked" : ""
+                let itemClass = isChecked ? "task-list-item checked" : "task-list-item"
+                return "<li class=\"\(itemClass)\"><span class=\"task-label\"><input type=\"checkbox\" class=\"task-checkbox\" disabled\(checkedAttr)><span class=\"task-text\">\(inner)</span></span></li>\n"
+            }
             let checkedAttr = isChecked ? " checked" : ""
             let itemClass = isChecked ? "task-list-item checked" : "task-list-item"
             return "<li class=\"\(itemClass)\"\(lineAttr(item))><label class=\"task-label\"><input type=\"checkbox\" class=\"task-checkbox\" data-checkbox-index=\"\(index)\"\(checkedAttr)><span class=\"task-text\">\(inner)</span></label></li>\n"
@@ -238,14 +249,14 @@ public struct MarkdownHTMLRenderer {
         let innerHTML = renderChildren(link)
         let titleAttr = link.title.map { " title=\"\(Self.escapeAttribute($0))\"" } ?? ""
 
-        if options.mode == .preview && safeRaw != "#" && (kind == .audio || kind == .document || kind == .pdf) {
+        if (options.mode == .preview || options.mode == .printPDF) && safeRaw != "#" && (kind == .audio || kind == .document || kind == .pdf) {
             let ext = ((safeRaw as NSString).pathExtension).uppercased()
             let badge = ext.isEmpty ? "FILE" : ext
             let cardClass = kind == .audio ? "attachment-card attachment-audio" : "attachment-card"
             let card = """
             <a class="\(cardClass)"\(lineAttr(link)) href="\(Self.escapeAttribute(resolved))"\(titleAttr) data-attachment-path="\(Self.escapeAttribute(safeRaw))"><span class="attachment-badge">\(Self.escapeHTML(badge))</span><span class="attachment-name">\(innerHTML)</span></a>
             """
-            if kind == .audio {
+            if kind == .audio && options.mode == .preview {
                 return """
                 <span class="audio-attachment"\(lineAttr(link))>\(card)<audio controls preload="metadata" src="\(Self.escapeAttribute(resolved))"></audio></span>
                 """
@@ -258,7 +269,7 @@ public struct MarkdownHTMLRenderer {
 
     private func renderText(_ text: String) -> String {
         let escaped = Self.escapeHTML(text)
-        guard options.mode == .preview else {
+        guard options.mode == .preview || options.mode == .printPDF else {
             return escaped
         }
         return Self.highlightAppleNotesTags(inEscapedHTML: escaped)
@@ -528,6 +539,51 @@ public struct MarkdownHTMLRenderer {
     .audio-attachment audio {
         max-width: 320px;
         height: 32px;
+    }
+    """
+
+    private static let printOverridesStylesheet = """
+    :root {
+        color-scheme: light !important;
+        --bg: #ffffff;
+        --fg: #1d1d1f;
+        --fg-secondary: #55555a;
+        --border: #d2d2d7;
+        --surface: #f5f5f7;
+        --accent: #c98600;
+        --link: #0055b3;
+        --tag-bg: rgba(229, 160, 13, 0.14);
+        --tag-fg: #8c5c00;
+        --code-bg: #f5f5f7;
+        --quote-border: #c7c7cc;
+    }
+    @media (prefers-color-scheme: dark) {
+        :root {
+            --bg: #ffffff;
+            --fg: #1d1d1f;
+            --fg-secondary: #55555a;
+            --border: #d2d2d7;
+            --surface: #f5f5f7;
+            --accent: #c98600;
+            --link: #0055b3;
+            --tag-bg: rgba(229, 160, 13, 0.14);
+            --tag-fg: #8c5c00;
+            --code-bg: #f5f5f7;
+            --quote-border: #c7c7cc;
+        }
+    }
+    html, body {
+        background: #ffffff !important;
+        color: #1d1d1f !important;
+        font-size: 13.5px;
+    }
+    .markdown-body {
+        max-width: 100%;
+        padding: 28px 36px;
+    }
+    pre, blockquote, table, img, .attachment-card {
+        break-inside: avoid;
+        page-break-inside: avoid;
     }
     """
 
