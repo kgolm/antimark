@@ -68,17 +68,23 @@ antimark/
 
 ## Build, Tests & Verification-Gate
 
+Das zentrale Verification-Harness (`scripts/verify.sh`) führt alle SwiftPM-Unit-Tests (`AntiMarkKit`) sowie die vollständige Xcode-Test-Suite (`AntiMarkTests` + `AntiMarkUITests`) kompakt aus und bricht bei Fehlern mit Exit-Code `!= 0` ab:
+
 ```bash
-# Xcode-Projekt aus project.yml regenerieren
+# Vollständiges Verification-Gate (SwiftPM + Xcode Build/Unit/UI-Tests)
+./scripts/verify.sh
+
+# Pre-Commit-Hook lokal aktivieren (führt scripts/verify.sh vor jedem Commit aus)
+git config core.hooksPath .githooks
+
+# Xcode-Projekt bei Bedarf aus project.yml regenerieren
 xcodegen generate
-
-# Headless-Unit-Tests für CoreMarkdown & DocumentIO (sehr schnell)
-swift test --package-path Packages/AntiMarkKit
-
-# Vollständiger macOS-Build & Test-Suite (Unit + Integration + UI)
-xcodebuild build -project AntiMark.xcodeproj -scheme AntiMark -destination platform=macOS,arch=arm64 | xcbeautify
-xcodebuild test -project AntiMark.xcodeproj -scheme AntiMark -destination platform=macOS,arch=arm64 | xcbeautify
 ```
+
+Weitere Projekt-Dokumentation:
+- [DECISIONS.md](DECISIONS.md) – Zentrale Architektur-Entscheidungen (ADRs)
+- [DESIGN.md](DESIGN.md) – Design-System der „Wublitz-Suite“ & wiederverwendbare Wublitz-Signatur
+- [STATUS.md](STATUS.md) – Aktueller Projekt- & Handover-Stand
 
 ## Manuelle Abnahme-Checkliste (Apple Notizen Kompatibilität)
 1. Einen Export-Ordner aus Apple Notizen (`.md` + `Attachments/`) in AntiMark öffnen (`⌘O`).

@@ -19,9 +19,9 @@
 - **Clean Master Policy:** Der Branch `main` ist jederzeit baubar und fehlerfrei.
 - **Feature-Branches:** Entwickle neue Features oder Meilensteine auf eigenen Branches (z. B. `feat/project-setup`, `feat/markdown-core`, `feat/two-pane-ui`). Führe nach Abschluss und grünen Tests einen sauberen Merge (Fast-Forward oder `--no-ff` mit klarer Merge-Message) nach `main` durch.
 - **Definition of Done (Commit-Gate):** Ein Commit ist **nur zulässig**, wenn:
-  1. `xcodebuild build` ohne Warnings/Errors durchläuft.
-  2. Alle Unit-, Integrations- und Regressionstests (`xcodebuild test`) grün sind.
-  3. Relevante Dokumentation (`README.md`, Architektur-Notizen) aktuell ist.
+  1. `scripts/verify.sh` grün durchläuft (`swift test --package-path Packages/AntiMarkKit` sowie `xcodebuild test` ohne eigene Warnings/Errors).
+  2. Der versionierte Pre-Commit-Hook `.githooks/pre-commit` aktiv ist (`git config core.hooksPath .githooks`) und `scripts/verify.sh` vor jedem Commit automatisch ausführt.
+  3. Relevante Dokumentation (`README.md`, `DECISIONS.md`, `STATUS.md`) aktuell ist.
 - **Test-First / Regression:** Für jedes Bugfix und jede Format-Eigenheit (insbesondere Apple-Notizen-Import/Export) ist vor bzw. mit der Implementierung ein automatisierter Regressionstest anzulegen.
 
 ## 4. Token-Effizienz & Session-Kontinuität (Handover-Protokoll)
