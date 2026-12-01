@@ -57,8 +57,11 @@ struct ContentView: View {
                 saveAs: {
                     controller.saveAs(documentText: document.text, fileURL: fileURL)
                 },
-                exportStandaloneHTML: {
-                    controller.exportStandaloneHTML(documentText: document.text, fileURL: fileURL)
+                exportDocument: { format in
+                    controller.exportDocument(format: format, documentText: document.text, fileURL: fileURL)
+                },
+                importDocument: {
+                    controller.importDocument()
                 },
                 revealAttachmentsFolder: {
                     controller.revealAttachmentsFolder(fileURL: fileURL)
@@ -177,6 +180,17 @@ struct ContentView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier("statusBarAttachments")
+            }
+
+            if let operation = controller.activeOperationLabel {
+                HStack(spacing: 6) {
+                    ProgressView()
+                        .controlSize(.mini)
+                    Text(operation)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .accessibilityIdentifier("statusBarProgress")
             }
 
             Spacer()

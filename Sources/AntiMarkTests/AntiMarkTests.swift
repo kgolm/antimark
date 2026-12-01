@@ -425,4 +425,44 @@ final class AntiMarkTests: XCTestCase {
             }
         }
     }
+
+    @MainActor
+    func testNativePDFExportAndPDFKitImportRoundTrip() async throws {
+        let root = try goldenMasterRoot()
+        let attachmentsNoteURL = root.appendingPathComponent("Attachments Note/Attachments Note.md")
+
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AntiMarkPDFExport-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let pdfOutURL = tempDir.appendingPathComponent("Exported Preview.pdf")
+        let sampleMarkdown = """
+        # Native PDF Export Test
+
+        #Wublitz
+
+        This verifies **WKWebView** native PDF generation with local attachments.
+
+        - [x] Export via WKWebView.createPDF
+        - [ ] Import text back via PDFKit
+
+        ![Sample Drawing](Attachments/11111111-2222-3333-4444-555555555555.png)
+        """
+
+        let exporter = NativePDFExporter()
+        try await exporter.exportPDF(
+            markdown: sampleMarkdown,
+            sourceDocumentURL: attachmentsNoteURL,
+            to: pdfOutURL
+        )
+
+        let pdfBytes = try Data(contentsOf: pdfOutURL)
+        XCTAssertTrue(pdfBytes.starts(with: Data("%PDF-".utf8)), "Exported file must be a valid PDF")
+
+        let imported = try PDFKitImportAdapter().importDocument(DocumentImportRequest(sourceURL: pdfOutURL))
+        XCTAssertTrue(imported.markdown.contains("Native PDF Export Test"))
+        XCTAssertTrue(imported.markdown.contains("WKWebView"))
+        XCTAssertTrue(imported.markdown.contains("#Wublitz"))
+    }
 }

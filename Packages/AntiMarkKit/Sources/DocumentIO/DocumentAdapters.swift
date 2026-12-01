@@ -23,11 +23,22 @@ public enum DocumentFormat: Sendable, Equatable, Hashable {
     public var displayName: String {
         switch self {
         case .markdown: return "Markdown"
-        case .html: return "HTML"
+        case .html: return "HTML (Self-Contained)"
         case .pdf: return "PDF"
         case .docx: return "Word Document (DOCX)"
         case .rtf: return "Rich Text (RTF)"
         case .custom(let name, _): return name
+        }
+    }
+
+    public static func fromFileExtension(_ ext: String) -> DocumentFormat? {
+        switch ext.trimmingCharacters(in: CharacterSet(charactersIn: ". ")).lowercased() {
+        case "md", "markdown", "mdown": return .markdown
+        case "html", "htm": return .html
+        case "pdf": return .pdf
+        case "docx": return .docx
+        case "rtf": return .rtf
+        default: return nil
         }
     }
 }
@@ -38,17 +49,55 @@ public struct DocumentExportRequest: Sendable, Equatable {
     public let sourceDocumentURL: URL?
     public let destinationURL: URL
     public let format: DocumentFormat
+    /// Optional reference `.docx` template passed to Pandoc (`--reference-doc`).
+    public let referenceDocumentURL: URL?
+    /// Embeds local images/resources into self-contained HTML (`--embed-resources`).
+    public let embedResources: Bool
 
     public init(
         markdown: String,
         sourceDocumentURL: URL? = nil,
         destinationURL: URL,
-        format: DocumentFormat
+        format: DocumentFormat,
+        referenceDocumentURL: URL? = nil,
+        embedResources: Bool = true
     ) {
         self.markdown = markdown
         self.sourceDocumentURL = sourceDocumentURL
         self.destinationURL = destinationURL
         self.format = format
+        self.referenceDocumentURL = referenceDocumentURL
+        self.embedResources = embedResources
+    }
+}
+
+/// Request payload passed to any `DocumentImportAdapter`.
+public struct DocumentImportRequest: Sendable, Equatable {
+    public let sourceURL: URL
+    /// Target `.md` URL; when provided alongside `extractMediaToAttachments`, extracted media
+    /// are normalized into its sibling `Attachments/` directory and linked relatively.
+    public let destinationMarkdownURL: URL?
+    public let extractMediaToAttachments: Bool
+
+    public init(
+        sourceURL: URL,
+        destinationMarkdownURL: URL? = nil,
+        extractMediaToAttachments: Bool = true
+    ) {
+        self.sourceURL = sourceURL
+        self.destinationMarkdownURL = destinationMarkdownURL
+        self.extractMediaToAttachments = extractMediaToAttachments
+    }
+}
+
+/// Result returned by a `DocumentImportAdapter`.
+public struct DocumentImportResult: Sendable, Equatable {
+    public let markdown: String
+    public let extractedAttachments: [URL]
+
+    public init(markdown: String, extractedAttachments: [URL] = []) {
+        self.markdown = markdown
+        self.extractedAttachments = extractedAttachments
     }
 }
 
@@ -56,21 +105,25 @@ public struct DocumentExportRequest: Sendable, Equatable {
 public enum AdapterError: Error, Sendable, Equatable, LocalizedError {
     case unsupportedFormat(DocumentFormat)
     case toolUnavailable(String)
+    case unreadableFile(URL)
     case processFailed(tool: String, exitCode: Int32, stderr: String)
 
     public var errorDescription: String? {
         switch self {
         case .unsupportedFormat(let format):
-            return "Unsupported export format: \(format.displayName)"
+            return "Unsupported document format: \(format.displayName)"
         case .toolUnavailable(let tool):
-            return "Required external converter '\(tool)' is not installed."
+            return "Required external converter '\(tool)' is not installed. Install it via Homebrew: brew install \(tool)"
+        case .unreadableFile(let url):
+            return "Could not read file '\(url.lastPathComponent)'."
         case .processFailed(let tool, let code, let stderr):
-            return "Converter '\(tool)' exited with status \(code): \(stderr)"
+            let detail = stderr.isEmpty ? "No error output." : stderr
+            return "Converter '\(tool)' exited with status \(code): \(detail)"
         }
     }
 }
 
-/// Pluggable export adapter interface (allows adding Pandoc/PDF/DOCX exporters without touching CoreMarkdown or UI).
+/// Pluggable export adapter interface (decoupled from CoreMarkdown and UI).
 public protocol DocumentExportAdapter: Sendable {
     var identifier: String { get }
     var supportedFormats: [DocumentFormat] { get }
@@ -78,12 +131,18 @@ public protocol DocumentExportAdapter: Sendable {
     func export(_ request: DocumentExportRequest) throws
 }
 
-/// Pluggable import adapter interface (allows adding external importers such as DOCX -> Markdown via Pandoc).
+/// Pluggable import adapter interface (decoupled from CoreMarkdown and UI).
 public protocol DocumentImportAdapter: Sendable {
     var identifier: String { get }
     var supportedFormats: [DocumentFormat] { get }
     func isAvailable() -> Bool
-    func importMarkdown(from sourceURL: URL) throws -> String
+    func importDocument(_ request: DocumentImportRequest) throws -> DocumentImportResult
+}
+
+public extension DocumentImportAdapter {
+    func importMarkdown(from sourceURL: URL) throws -> String {
+        try importDocument(DocumentImportRequest(sourceURL: sourceURL, extractMediaToAttachments: false)).markdown
+    }
 }
 
 /// Built-in lossless UTF-8 Markdown exporter.
@@ -107,70 +166,7 @@ public struct MarkdownExportAdapter: DocumentExportAdapter {
     }
 }
 
-/// Pandoc-backed adapter ready for future DOCX / PDF / HTML / RTF conversion without coupling to the editor core.
-public struct PandocExportAdapter: DocumentExportAdapter {
-    public let identifier = "de.antimark.adapter.pandoc"
-    public let supportedFormats: [DocumentFormat] = [.docx, .pdf, .html, .rtf]
-    public let executableSearchPaths: [String]
-
-    public init(executableSearchPaths: [String] = [
-        "/opt/homebrew/bin/pandoc",
-        "/usr/local/bin/pandoc",
-        "/usr/bin/pandoc"
-    ]) {
-        self.executableSearchPaths = executableSearchPaths
-    }
-
-    public func resolvedExecutableURL() -> URL? {
-        for path in executableSearchPaths where FileManager.default.isExecutableFile(atPath: path) {
-            return URL(fileURLWithPath: path)
-        }
-        return nil
-    }
-
-    public func isAvailable() -> Bool {
-        resolvedExecutableURL() != nil
-    }
-
-    public func export(_ request: DocumentExportRequest) throws {
-        guard supportedFormats.contains(request.format) else {
-            throw AdapterError.unsupportedFormat(request.format)
-        }
-        guard let pandocURL = resolvedExecutableURL() else {
-            throw AdapterError.toolUnavailable("pandoc")
-        }
-
-        let process = Process()
-        process.executableURL = pandocURL
-        var arguments = ["-f", "gfm", "-o", request.destinationURL.path]
-        if let sourceDir = request.sourceDocumentURL?.deletingLastPathComponent().path {
-            arguments.append(contentsOf: ["--resource-path", sourceDir])
-        }
-        process.arguments = arguments
-
-        let inputPipe = Pipe()
-        let errorPipe = Pipe()
-        process.standardInput = inputPipe
-        process.standardError = errorPipe
-
-        try process.run()
-        inputPipe.fileHandleForWriting.write(Data(request.markdown.utf8))
-        try inputPipe.fileHandleForWriting.close()
-        process.waitUntilExit()
-
-        guard process.terminationStatus == 0 else {
-            let errData = errorPipe.fileHandleForReading.readDataToEndOfFile()
-            let stderr = String(data: errData, encoding: .utf8) ?? ""
-            throw AdapterError.processFailed(
-                tool: "pandoc",
-                exitCode: process.terminationStatus,
-                stderr: stderr.trimmingCharacters(in: .whitespacesAndNewlines)
-            )
-        }
-    }
-}
-
-/// Immutable registry mapping formats to available export adapters.
+/// Immutable registry mapping formats to export adapters.
 public struct ExportAdapterRegistry: Sendable {
     public let adapters: [any DocumentExportAdapter]
 
@@ -194,5 +190,28 @@ public struct ExportAdapterRegistry: Sendable {
             }
         }
         return result
+    }
+}
+
+/// Immutable registry mapping formats to import adapters.
+public struct ImportAdapterRegistry: Sendable {
+    public let adapters: [any DocumentImportAdapter]
+
+    public init(adapters: [any DocumentImportAdapter] = [
+        PDFKitImportAdapter(),
+        PandocImportAdapter()
+    ]) {
+        self.adapters = adapters
+    }
+
+    public func adapter(for format: DocumentFormat) -> (any DocumentImportAdapter)? {
+        adapters.first { $0.supportedFormats.contains(format) }
+    }
+
+    public func adapter(forFileURL url: URL) -> (any DocumentImportAdapter)? {
+        guard let format = DocumentFormat.fromFileExtension(url.pathExtension) else {
+            return nil
+        }
+        return adapter(for: format)
     }
 }

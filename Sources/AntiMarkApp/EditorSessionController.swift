@@ -49,6 +49,7 @@ final class EditorSessionController {
     var editorScrollPosition: ScrollSyncPosition = .top
     var statusSummary: String = ""
     var attachmentCount: Int = 0
+    var activeOperationLabel: String?
     var alertMessage: String?
 
     weak var textView: NSTextView?
@@ -212,26 +213,29 @@ final class EditorSessionController {
         }
     }
 
-    func exportStandaloneHTML(documentText: String, fileURL: URL?) {
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [.html]
-        let defaultName = fileURL?.deletingPathExtension().lastPathComponent ?? "Untitled"
-        panel.nameFieldStringValue = "\(defaultName).html"
-        guard panel.runModal() == .OK, let destination = panel.url else { return }
-
-        let resolver: (@Sendable (String) -> String)? = fileURL.map { docURL in
-            let assetResolver = AssetResolver(documentURL: docURL)
-            return { raw in assetResolver.resolveForWebPreview(raw) }
-        }
-        let html = engine.renderPreviewDocument(
-            documentText,
-            options: HTMLRenderOptions(mode: .preview, assetURLResolver: resolver)
+    func exportDocument(format: DocumentFormat, documentText: String, fileURL: URL?) {
+        ImportExportCoordinator.shared.runExportFlow(
+            format: format,
+            markdown: documentText,
+            sourceDocumentURL: fileURL,
+            onProgress: { [weak self] label in
+                self?.activeOperationLabel = label
+            },
+            onError: { [weak self] message in
+                self?.alertMessage = message
+            }
         )
-        do {
-            try store.writeText(html, to: destination)
-        } catch {
-            alertMessage = "Could not export HTML: \(error.localizedDescription)"
-        }
+    }
+
+    func importDocument() {
+        ImportExportCoordinator.shared.runImportFlow(
+            onProgress: { [weak self] label in
+                self?.activeOperationLabel = label
+            },
+            onError: { [weak self] message in
+                self?.alertMessage = message
+            }
+        )
     }
 
     func revealAttachmentsFolder(fileURL: URL?) {
@@ -314,7 +318,8 @@ struct ActiveEditorActions {
     let copyFormattedForAppleNotes: @MainActor () -> Void
     let pasteAsMarkdown: @MainActor () -> Void
     let saveAs: @MainActor () -> Void
-    let exportStandaloneHTML: @MainActor () -> Void
+    let exportDocument: @MainActor (DocumentFormat) -> Void
+    let importDocument: @MainActor () -> Void
     let revealAttachmentsFolder: @MainActor () -> Void
 }
 

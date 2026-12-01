@@ -1,3 +1,5 @@
+import CoreGraphics
+import CoreText
 import Foundation
 import Testing
 @testable import DocumentIO
@@ -106,7 +108,7 @@ struct DocumentIOTests {
         let registry = ExportAdapterRegistry(adapters: [mdAdapter, unavailablePandoc])
 
         #expect(registry.availableFormats == [.markdown])
-        #expect(registry.adapter(for: .docx)?.identifier == "de.antimark.adapter.pandoc")
+        #expect(registry.adapter(for: .docx)?.identifier == "de.antimark.adapter.pandoc.export")
 
         let outURL = tempDir.appendingPathComponent("exported.md")
         try mdAdapter.export(DocumentExportRequest(markdown: "# Hi  \n", destinationURL: outURL, format: .markdown))
@@ -171,5 +173,250 @@ struct DocumentIOTests {
         )
         #expect(resSameDir.copiedAttachmentsCount == 0)
         #expect(try store.readText(at: renamedURL) == noteBody)
+    }
+
+    // MARK: - V1.1 Pandoc Mock-Harness & PDFKit Tests
+
+    private func makeMockPandocScript(in dir: URL, body: String) throws -> URL {
+        let scriptURL = dir.appendingPathComponent("mock-pandoc.sh")
+        let fullScript = "#!/bin/sh\nset -e\n\(body)\n"
+        try fullScript.write(to: scriptURL, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptURL.path)
+        return scriptURL
+    }
+
+    @Test("Rewrites Apple Notes PDF image links for Pandoc DOCX/RTF export without touching code blocks or PNGs")
+    func rewritesPDFImageLinksOnlyOutsideCodeFences() {
+        let input = """
+        # Note
+        ![Photo](Attachments/photo.png)
+        ![PDF](Attachments/33333333-4444-5555-6666-777777777777.pdf)
+        ```markdown
+        ![PDF Inside Code](Attachments/example.pdf)
+        ```
+        """
+        let output = PandocMarkdownPreprocessor.rewritePDFImageLinksForExport(input)
+        #expect(output.contains("![Photo](Attachments/photo.png)"))
+        #expect(output.contains("[PDF](Attachments/33333333-4444-5555-6666-777777777777.pdf)"))
+        #expect(!output.contains("![PDF](Attachments/33333333-4444-5555-6666-777777777777.pdf)"))
+        #expect(output.contains("![PDF Inside Code](Attachments/example.pdf)"))
+    }
+
+    @Test("Mock PandocExportAdapter passes exact flags for DOCX (+reference-doc), self-contained HTML, and RTF")
+    func mockPandocExportPassesExpectedFlags() throws {
+        let tempDir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let argsLog = tempDir.appendingPathComponent("args.log")
+        let inputCopy = tempDir.appendingPathComponent("stdin.md")
+        let mockPandoc = try makeMockPandocScript(
+            in: tempDir,
+            body: """
+            printf '%s\\n' "$@" > "\(argsLog.path)"
+            OUT=""
+            IN=""
+            PREV=""
+            for arg in "$@"; do
+              if [ "$PREV" = "-o" ]; then OUT="$arg"; fi
+              case "$arg" in
+                *.md) IN="$arg" ;;
+              esac
+              PREV="$arg"
+            done
+            if [ -n "$IN" ]; then cp "$IN" "\(inputCopy.path)"; fi
+            printf 'MOCK_OUTPUT' > "$OUT"
+            """
+        )
+
+        let adapter = PandocExportAdapter(executableSearchPaths: [mockPandoc.path])
+        #expect(adapter.isAvailable())
+
+        let sourceNote = tempDir.appendingPathComponent("Note.md")
+        let refDoc = tempDir.appendingPathComponent("Corporate.docx")
+        let markdown = "# Hello\n![PDF](Attachments/spec.pdf)\n![Pic](Attachments/pic.png)\n"
+
+        // 1. DOCX with --reference-doc + PDF link pre-processing
+        let docxOut = tempDir.appendingPathComponent("out.docx")
+        try adapter.export(DocumentExportRequest(
+            markdown: markdown,
+            sourceDocumentURL: sourceNote,
+            destinationURL: docxOut,
+            format: .docx,
+            referenceDocumentURL: refDoc
+        ))
+        let docxArgs = try String(contentsOf: argsLog, encoding: .utf8)
+        let sentInput = try String(contentsOf: inputCopy, encoding: .utf8)
+        #expect(docxArgs.contains("-f\ngfm"))
+        #expect(docxArgs.contains("--reference-doc\n\(refDoc.path)"))
+        #expect(docxArgs.contains("--resource-path\n\(tempDir.path)"))
+        #expect(sentInput.contains("[PDF](Attachments/spec.pdf)"))
+        #expect(sentInput.contains("![Pic](Attachments/pic.png)"))
+        #expect(try String(contentsOf: docxOut, encoding: .utf8) == "MOCK_OUTPUT")
+
+        // 2. HTML self-contained
+        let htmlOut = tempDir.appendingPathComponent("out.html")
+        try adapter.export(DocumentExportRequest(
+            markdown: markdown,
+            sourceDocumentURL: sourceNote,
+            destinationURL: htmlOut,
+            format: .html,
+            embedResources: true
+        ))
+        let htmlArgs = try String(contentsOf: argsLog, encoding: .utf8)
+        #expect(htmlArgs.contains("--standalone"))
+        #expect(htmlArgs.contains("--embed-resources"))
+
+        // 3. RTF standalone
+        let rtfOut = tempDir.appendingPathComponent("out.rtf")
+        try adapter.export(DocumentExportRequest(
+            markdown: markdown,
+            sourceDocumentURL: sourceNote,
+            destinationURL: rtfOut,
+            format: .rtf
+        ))
+        let rtfArgs = try String(contentsOf: argsLog, encoding: .utf8)
+        #expect(rtfArgs.contains("--standalone"))
+        #expect(!rtfArgs.contains("--embed-resources"))
+    }
+
+    @Test("Mock PandocImportAdapter extracts embedded media into Attachments/ and rewrites relative links")
+    func mockPandocImportExtractsAndNormalizesAttachments() throws {
+        let tempDir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let sourceDocx = tempDir.appendingPathComponent("Quarterly.docx")
+        try Data("fake-docx".utf8).write(to: sourceDocx)
+
+        let argsLog = tempDir.appendingPathComponent("import-args.log")
+        let mockPandoc = try makeMockPandocScript(
+            in: tempDir,
+            body: """
+            printf '%s\\n' "$@" > "\(argsLog.path)"
+            OUT=""
+            MEDIA=""
+            PREV=""
+            for arg in "$@"; do
+              if [ "$PREV" = "-o" ]; then OUT="$arg"; fi
+              if [ "$PREV" = "--extract-media" ]; then MEDIA="$arg"; fi
+              PREV="$arg"
+            done
+            mkdir -p "$MEDIA/media"
+            printf 'PNGDATA' > "$MEDIA/media/chart1.png"
+            printf '# Quarterly\\n\\n![Chart](%s/media/chart1.png)\\n' "$MEDIA" > "$OUT"
+            """
+        )
+
+        let destDir = tempDir.appendingPathComponent("Imported", isDirectory: true)
+        try FileManager.default.createDirectory(at: destDir, withIntermediateDirectories: true)
+        let destMD = destDir.appendingPathComponent("Quarterly.md")
+
+        let importer = PandocImportAdapter(executableSearchPaths: [mockPandoc.path])
+        let result = try importer.importDocument(DocumentImportRequest(
+            sourceURL: sourceDocx,
+            destinationMarkdownURL: destMD,
+            extractMediaToAttachments: true
+        ))
+
+        let importArgs = try String(contentsOf: argsLog, encoding: .utf8)
+        #expect(importArgs.contains("-t\ngfm"))
+        #expect(importArgs.contains("--wrap=none"))
+        #expect(importArgs.contains("--extract-media"))
+        #expect(result.markdown.contains("![Chart](Attachments/chart1.png)"))
+        #expect(result.extractedAttachments.count == 1)
+        let expectedAsset = destDir.appendingPathComponent("Attachments/chart1.png")
+        #expect(try String(contentsOf: expectedAsset, encoding: .utf8) == "PNGDATA")
+    }
+
+    @Test("Mock Pandoc adapters propagate non-zero exit codes and stderr cleanly")
+    func mockPandocPropagatesProcessErrors() throws {
+        let tempDir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let failingPandoc = try makeMockPandocScript(
+            in: tempDir,
+            body: """
+            echo "Simulated pandoc syntax error" >&2
+            exit 42
+            """
+        )
+
+        let exporter = PandocExportAdapter(executableSearchPaths: [failingPandoc.path])
+        let outURL = tempDir.appendingPathComponent("broken.docx")
+        #expect(throws: AdapterError.processFailed(tool: "pandoc", exitCode: 42, stderr: "Simulated pandoc syntax error")) {
+            try exporter.export(DocumentExportRequest(markdown: "# Test", destinationURL: outURL, format: .docx))
+        }
+    }
+
+    @Test("PDFKitImportAdapter extracts multi-page PDF raw text with clear page separators")
+    func pdfKitImportsMultiPagePDF() throws {
+        let tempDir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let pdfURL = tempDir.appendingPathComponent("Sample Specification.pdf")
+        try createTestPDF(at: pdfURL, pages: [
+            "First page introduction paragraph.",
+            "Second page architecture notes."
+        ])
+
+        let adapter = PDFKitImportAdapter()
+        #expect(adapter.isAvailable())
+        let result = try adapter.importDocument(DocumentImportRequest(sourceURL: pdfURL))
+
+        #expect(result.extractedAttachments.isEmpty)
+        #expect(result.markdown.hasPrefix("# Sample Specification\n\n"))
+        #expect(result.markdown.contains("First page introduction paragraph."))
+        #expect(result.markdown.contains("---"))
+        #expect(result.markdown.contains("<!-- Page 2 -->"))
+        #expect(result.markdown.contains("Second page architecture notes."))
+    }
+
+    @Test("Live Pandoc DOCX round-trip smoke test when pandoc is installed locally")
+    func livePandocDocxRoundTripIfAvailable() throws {
+        let exporter = PandocExportAdapter()
+        let importer = PandocImportAdapter()
+        guard exporter.isAvailable(), importer.isAvailable() else {
+            return
+        }
+
+        let tempDir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let docxURL = tempDir.appendingPathComponent("roundtrip.docx")
+        let md = "# AntiMark Pandoc Test\n\nThis paragraph has **bold** and *italic* text.\n\n- Alpha\n- Beta\n"
+        try exporter.export(DocumentExportRequest(markdown: md, destinationURL: docxURL, format: .docx))
+
+        let docxBytes = try Data(contentsOf: docxURL)
+        #expect(docxBytes.starts(with: [0x50, 0x4B, 0x03, 0x04])) // DOCX is a valid ZIP archive
+
+        let imported = try importer.importDocument(DocumentImportRequest(
+            sourceURL: docxURL,
+            destinationMarkdownURL: tempDir.appendingPathComponent("roundtrip.md"),
+            extractMediaToAttachments: true
+        ))
+        #expect(imported.markdown.contains("AntiMark Pandoc Test"))
+        #expect(imported.markdown.contains("**bold**"))
+        #expect(imported.markdown.contains("Alpha"))
+    }
+
+    private func createTestPDF(at url: URL, pages: [String]) throws {
+        var mediaBox = CGRect(x: 0, y: 0, width: 612, height: 792)
+        guard let consumer = CGDataConsumer(url: url as CFURL),
+              let ctx = CGContext(consumer: consumer, mediaBox: &mediaBox, nil) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        let font = CTFontCreateWithName("Helvetica" as CFString, 14, nil)
+        for text in pages {
+            ctx.beginPDFPage(nil)
+            let attrString = CFAttributedStringCreate(
+                kCFAllocatorDefault,
+                text as CFString,
+                [kCTFontAttributeName: font] as CFDictionary
+            )!
+            let line = CTLineCreateWithAttributedString(attrString)
+            ctx.textPosition = CGPoint(x: 72, y: 700)
+            CTLineDraw(line, ctx)
+            ctx.endPDFPage()
+        }
+        ctx.closePDF()
     }
 }

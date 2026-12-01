@@ -307,4 +307,15 @@ struct CoreMarkdownConversionAndHighlightTests {
         let fullDoc = engine.renderPreviewDocument(md)
         #expect(fullDoc.contains("antimarkScrollToLine"))
     }
+
+    @Test("Renders forced-light printPDF document without dark-mode inversion or interactive scripts")
+    func rendersPrintPDFDocument() {
+        let md = "# Report\n\n#Tag\n\n- [x] Done\n- [ ] Open\n"
+        let printHTML = engine.renderPreviewDocument(md, options: HTMLRenderOptions(mode: .printPDF))
+        #expect(printHTML.contains("color-scheme: light !important"))
+        #expect(printHTML.contains("break-inside: avoid"))
+        #expect(printHTML.contains("<span class=\"apple-tag\">#Tag</span>"))
+        #expect(printHTML.contains("disabled checked"))
+        #expect(!printHTML.contains("antimarkUpdateBody"))
+    }
 }
