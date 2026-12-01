@@ -15,6 +15,7 @@
   - Two-Pane-UI (`NSTextView` + Syntax-Highlighting, Offline-`WKWebView` + `WKURLSchemeHandler`, zeilenbasiertes anker-interpoliertes Scroll-Sync, In-place DOM-Updates ohne Scroll-Sprung beim Checkbox-Klick).
   - Apple-Notizen-Hotkeys, *Save As…* (`⇧⌘S`) direkt unter *Save* inkl. optionaler `Attachments/`-Mitkopie, *Duplicate* (`⌥⇧⌘S`), `PasteboardBridge` (*Copy as Markdown*, *Paste as Markdown*, *Copy as Rich Text (HTML/RTF)*, Bild-Paste → `Attachments/<UUID>.png`).
   - Erweiterbare `DocumentExportAdapter`/`DocumentImportAdapter`-Protokolle + `PandocExportAdapter`-Grundgerüst in `DocumentIO` bereits vorbereitet.
+- [x] **V1.0 App-Icon („Wublitz-Suite“, `feat/app-icon`):** Programmatischer Swift/CoreGraphics-Master-Generator (`Scripts/generate_app_icon.swift`, 1024×1024 px), alle macOS-Auflösungen via `sips` & `iconutil`-Validierung in `Sources/AntiMarkApp/Assets.xcassets/AppIcon.appiconset`, Integration in `project.yml` (`ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon`) und wiederverwendbares Design-System in `DESIGN.md`.
 
 ## Nächste Arbeitsschritte (V1.1 – Pandoc Import/Export)
 1. **Anforderungen für Pandoc Import/Export klären:** Gewünschte Ziel-/Quellformate (z. B. DOCX, PDF, RTF, HTML), PDF-Engine-Entscheidung (natives `WKWebView.createPDF` vs. Pandoc/LaTeX/Typst), `--extract-media` nach `Attachments/` beim Import, optionales `--reference-doc` für DOCX-Styling und Apple-Notes-Pre-Processing (`![PDF](...)`).

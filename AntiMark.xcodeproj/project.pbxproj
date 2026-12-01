@@ -10,6 +10,7 @@
 		0EBA6C6C92E6E4220796E02F /* FileMenuOrganizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFD15A3358DB8D027BFF0563 /* FileMenuOrganizer.swift */; };
 		147B6A6632B083179B77BDD2 /* MarkdownEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6A5324D8478157BE0292FD6 /* MarkdownEditorView.swift */; };
 		1A8B2068B2A1B0A857F077A8 /* EditorSessionController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1ABBC5841518DC3CF4BA31D /* EditorSessionController.swift */; };
+		1CEF93713432A1EA0CAA1CA3 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 697755711774344C9D43A7A9 /* Assets.xcassets */; };
 		30AFA5CE611DEEBD2DA8CA12 /* CoreMarkdown in Frameworks */ = {isa = PBXBuildFile; productRef = 1AB8DCD7AEA29B2E8E6DC440 /* CoreMarkdown */; };
 		373E55B51DBD83259D3FD5B1 /* DocumentIO in Frameworks */ = {isa = PBXBuildFile; productRef = F7822CBFC1B4485326AA34CF /* DocumentIO */; };
 		500796A18305730B46784148 /* MarkdownPreviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECF666BB2D59713F25D08E74 /* MarkdownPreviewView.swift */; };
@@ -48,6 +49,7 @@
 		3814AB167FFC000B675E270E /* AntiMarkApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AntiMarkApp.swift; sourceTree = "<group>"; };
 		43968D75E0EEDF8E240DAC2B /* AntiMarkUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AntiMarkUITests.swift; sourceTree = "<group>"; };
 		506D14726605C2DF8CA2F4AF /* AntiMarkUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AntiMarkUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		697755711774344C9D43A7A9 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A1D16C5924DA1264640A8EE3 /* AntiMark.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AntiMark.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		AFD15A3358DB8D027BFF0563 /* FileMenuOrganizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileMenuOrganizer.swift; sourceTree = "<group>"; };
 		B1ABBC5841518DC3CF4BA31D /* EditorSessionController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorSessionController.swift; sourceTree = "<group>"; };
@@ -105,6 +107,7 @@
 			children = (
 				15CD14D168F8FA61E2B7ACF3 /* AntiMark.entitlements */,
 				3814AB167FFC000B675E270E /* AntiMarkApp.swift */,
+				697755711774344C9D43A7A9 /* Assets.xcassets */,
 				F8711F57F78596CF14B6FFFB /* ContentView.swift */,
 				B1ABBC5841518DC3CF4BA31D /* EditorSessionController.swift */,
 				AFD15A3358DB8D027BFF0563 /* FileMenuOrganizer.swift */,
@@ -175,6 +178,7 @@
 			buildConfigurationList = 1C35C8F8B83F055591F53BE3 /* Build configuration list for PBXNativeTarget "AntiMark" */;
 			buildPhases = (
 				FFCCC9E2DE67A848D620A3CE /* Sources */,
+				69BD9F989A013F2A920EDA3A /* Resources */,
 				3D6D7533E1464005E84B07F9 /* Frameworks */,
 			);
 			buildRules = (
@@ -261,6 +265,14 @@
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		69BD9F989A013F2A920EDA3A /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				1CEF93713432A1EA0CAA1CA3 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		963E9BA024D2F30E573350E3 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
