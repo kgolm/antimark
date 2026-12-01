@@ -74,11 +74,11 @@ Für eine beliebige Vordergrund-Karte mit Rechteck `(x0, y0, width, height)` gil
 
 ## 5. Automatisierte Generierung & Build-Integration
 
-Der Master-Generator liegt unter [Scripts/generate_app_icon.swift](Scripts/generate_app_icon.swift) (reines Swift + CoreGraphics/SwiftUI, keine externen Grafik-Abhängigkeiten):
+Der Master-Generator liegt unter [scripts/generate_app_icon.swift](scripts/generate_app_icon.swift) (reines Swift + CoreGraphics/SwiftUI, keine externen Grafik-Abhängigkeiten):
 
 ```bash
 # 1. 1024x1024 Master-PNG rendern
-swift Scripts/generate_app_icon.swift Sources/AntiMarkApp/Assets.xcassets/AppIcon.appiconset/icon_512x512@2x.png
+swift scripts/generate_app_icon.swift Sources/AntiMarkApp/Assets.xcassets/AppIcon.appiconset/icon_512x512@2x.png
 
 # 2. Alle macOS-Auflösungen per sips ableiten und per iconutil validieren
 #    (16x16 bis 512x512 jeweils @1x und @2x in AppIcon.appiconset)
