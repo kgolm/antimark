@@ -651,6 +651,139 @@ final class AntiMarkTests: XCTestCase {
         XCTAssertTrue(rtfImportResult.markdown.contains("Attachments Note"))
     }
 
+    /// V1.2 Real-Artifact End-to-End System Tests (T4–T7) for the Apple Pages Bridge (`MD ↔ DOCX ↔ .pages`).
+    /// Exercises real Pandoc + locally installed Apple Pages (`com.apple.Pages` / `com.apple.iWork.Pages`)
+    /// with images, attachments, tables, German umlauts/special characters, and corrupt input rejection.
+    @MainActor
+    func testEndToEndApplePagesBridgeMatrixT4ToT7() async throws {
+        let root = try goldenMasterRoot()
+        let sourceBundleDir = root.appendingPathComponent("Attachments Note")
+        let sourceNoteURL = sourceBundleDir.appendingPathComponent("Attachments Note.md")
+        let sourceMarkdown = try DocumentStore().readText(at: sourceNoteURL)
+
+        let pagesExporter = PagesExportAdapter()
+        let pagesImporter = PagesImportAdapter()
+
+        // T7 (Negative Test — runs always, even without launching Pages):
+        // Corrupt / 23-byte dummy `.pages` fixture must fail fast without creating output `.md`
+        let corruptDummyPages = sourceBundleDir
+            .appendingPathComponent("Attachments/55555555-6666-7777-8888-999999999999.pages")
+        let workspace = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AntiMarkPagesE2E-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: workspace) }
+
+        let corruptOutMD = workspace.appendingPathComponent("should-not-exist.md")
+        let t7Start = Date()
+        do {
+            _ = try await pagesImporter.importDocumentAsync(DocumentImportRequest(
+                sourceURL: corruptDummyPages,
+                destinationMarkdownURL: corruptOutMD,
+                extractMediaToAttachments: true
+            ))
+            XCTFail("T7: Corrupt dummy .pages file must throw AdapterError.unreadableFile")
+        } catch AdapterError.unreadableFile {
+            // Expected fast failure
+        }
+        XCTAssertLessThan(Date().timeIntervalSince(t7Start), 2.0, "T7: Corrupt .pages rejection must fail fast")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: corruptOutMD.path), "T7: Must not create corrupt .md file")
+
+        // T4–T6 exercise real local Apple Pages + Pandoc when both are installed
+        guard pagesExporter.isAvailable(), pagesImporter.isAvailable() else {
+            return
+        }
+
+        let expectedAttachments = [
+            "33333333-4444-5555-6666-777777777777.pdf",
+            "44444444-5555-6666-7777-888888888888.m4a",
+            "55555555-6666-7777-8888-999999999999.pages",
+            "66666666-7777-8888-9999-AAAAAAAAAAAA.docx"
+        ]
+
+        // T4: Real Export MD → .pages into separate folder with copyAttachments = true
+        let exportPagesDir = workspace.appendingPathComponent("export-pages", isDirectory: true)
+        let pagesOutURL = exportPagesDir.appendingPathComponent("Attachments Note.pages")
+        try await pagesExporter.exportAsync(DocumentExportRequest(
+            markdown: sourceMarkdown,
+            sourceDocumentURL: sourceNoteURL,
+            destinationURL: pagesOutURL,
+            format: .pages,
+            copyAttachments: true
+        ))
+
+        XCTAssertTrue(FileManager.default.fileExists(atPath: pagesOutURL.path), "T4: Exported .pages must exist")
+        try PagesFileValidator.validateReadablePagesDocument(at: pagesOutURL)
+
+        let pagesEntries = try listZipEntries(at: pagesOutURL)
+        XCTAssertTrue(
+            pagesEntries.contains { $0.hasPrefix("Index/") || $0 == "Index.zip" },
+            "T4: Real .pages archive must contain iWork Index entries: \(pagesEntries.prefix(10))"
+        )
+        XCTAssertTrue(
+            pagesEntries.contains { $0.hasPrefix("Data/") },
+            "T4: Real .pages archive must embed PNG/JPEG media under Data/: \(pagesEntries)"
+        )
+        for filename in expectedAttachments {
+            let copiedFile = exportPagesDir.appendingPathComponent("Attachments/\(filename)")
+            XCTAssertTrue(FileManager.default.fileExists(atPath: copiedFile.path), "T4: Export must copy attachment \(filename)")
+        }
+
+        // T5: Real Round-Trip Import .pages → MD into fresh directory
+        let importPagesDir = workspace.appendingPathComponent("import-pages", isDirectory: true)
+        try FileManager.default.createDirectory(at: importPagesDir, withIntermediateDirectories: true)
+        let importedPagesMD = importPagesDir.appendingPathComponent("FromPages.md")
+
+        let importResult = try await pagesImporter.importDocumentAsync(DocumentImportRequest(
+            sourceURL: pagesOutURL,
+            destinationMarkdownURL: importedPagesMD,
+            extractMediaToAttachments: true
+        ))
+
+        XCTAssertTrue(importResult.markdown.contains("Attachments Note"), "T5: Imported Markdown must preserve heading")
+        XCTAssertTrue(importResult.markdown.contains("Table top left"), "T5: Imported Markdown must preserve table content")
+        XCTAssertFalse(importResult.markdown.contains("<img"), "T5: Must convert raw HTML <img> tags to native Markdown:\n\(importResult.markdown)")
+        XCTAssertFalse(importResult.markdown.contains("antimark-pages-import-"), "T5: Must not leak Pages staging temp paths")
+        XCTAssertFalse(importResult.markdown.contains("antimark-pandoc-import-"), "T5: Must not leak Pandoc staging temp paths")
+        XCTAssertFalse(importResult.markdown.contains("Attachments/Attachments/"), "T5: Must never double-prefix Attachments/")
+        XCTAssertFalse(importResult.markdown.contains(LocalAssetSchemeHandler.scheme), "T5: Must never leak antimark-asset://")
+        XCTAssertGreaterThanOrEqual(importResult.extractedAttachments.count, 2, "T5: Must extract embedded PNG & JPEG to Attachments/")
+
+        let engine = MarkdownEngine()
+        let resolver = AssetResolver(documentURL: importedPagesMD)
+        let imageRefs = engine.extractAttachmentReferences(from: importResult.markdown).filter { $0.kind == .image }
+        XCTAssertGreaterThanOrEqual(imageRefs.count, 2, "T5: Imported Markdown must reference both extracted images")
+        for ref in imageRefs {
+            XCTAssertTrue(ref.rawDestination.hasPrefix("Attachments/"), "T5: Image link must point to Attachments/: \(ref.rawDestination)")
+            let resolved = try XCTUnwrap(resolver.resolveLocalFileURL(for: ref.rawDestination))
+            XCTAssertTrue(FileManager.default.fileExists(atPath: resolved.path), "T5: Extracted Pages image missing on disk: \(resolved.path)")
+        }
+        let previewHTML = engine.renderHTMLFragment(importResult.markdown)
+        XCTAssertFalse(previewHTML.contains("raw-html"), "T5: Imported Pages images must render as <img>, not raw-html blocks")
+
+        // T6: Special characters & German umlauts in filename (Export + Re-Import)
+        let specialDir = workspace.appendingPathComponent("Umlaute ÄÖÜ & Test (V1.2)", isDirectory: true)
+        let specialPagesURL = specialDir.appendingPathComponent("Übersicht – ÄÖÜ & Test (V1.2).pages")
+        let specialMarkdown = "# Übersicht ÄÖÜ\n\nAbsatz mit Sonderzeichen: & (Klammern) und **Fettdruck**.\n"
+        try await pagesExporter.exportAsync(DocumentExportRequest(
+            markdown: specialMarkdown,
+            sourceDocumentURL: nil,
+            destinationURL: specialPagesURL,
+            format: .pages,
+            copyAttachments: false
+        ))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: specialPagesURL.path), "T6: Special-char .pages file must exist")
+
+        let specialImportDir = workspace.appendingPathComponent("Reimport ÄÖÜ (V1.2)", isDirectory: true)
+        try FileManager.default.createDirectory(at: specialImportDir, withIntermediateDirectories: true)
+        let specialImportResult = try await pagesImporter.importDocumentAsync(DocumentImportRequest(
+            sourceURL: specialPagesURL,
+            destinationMarkdownURL: specialImportDir.appendingPathComponent("Übersicht.md"),
+            extractMediaToAttachments: true
+        ))
+        XCTAssertTrue(specialImportResult.markdown.contains("Übersicht ÄÖÜ"), "T6: Must preserve umlauts on round-trip")
+        XCTAssertTrue(specialImportResult.markdown.contains("Klammern"), "T6: Must preserve special characters on round-trip")
+    }
+
     private func readZipEntry(at zipURL: URL, entryPath: String) throws -> String {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")

@@ -6,6 +6,8 @@ import UniformTypeIdentifiers
 extension UTType {
     nonisolated static let docxDocument = UTType(filenameExtension: "docx")
         ?? UTType(importedAs: "org.openxmlformats.wordprocessingml.document")
+    nonisolated static let pagesDocument = UTType(filenameExtension: "pages")
+        ?? UTType(importedAs: "com.apple.iwork.pages.sffpages")
 }
 
 /// Configurable accessory view embedded inside Export `NSSavePanel` dialogs,
@@ -118,10 +120,12 @@ final class ImportExportCoordinator {
 
     private let pandocExporter = PandocExportAdapter()
     private let pandocImporter = PandocImportAdapter()
+    private let pagesExporter = PagesExportAdapter()
+    private let pagesImporter = PagesImportAdapter()
     private let pdfImporter = PDFKitImportAdapter()
     private let store = DocumentStore()
 
-    // MARK: - Import (DOCX / HTML / RTF via Pandoc, PDF via PDFKit)
+    // MARK: - Import (DOCX / Pages / HTML / RTF via Pandoc + Apple Pages, PDF via PDFKit)
 
     func runImportFlow(
         onProgress: @escaping @MainActor (String?) -> Void = { _ in },
@@ -129,8 +133,8 @@ final class ImportExportCoordinator {
     ) {
         let openPanel = NSOpenPanel()
         openPanel.title = "Import Document to Markdown"
-        openPanel.message = "Choose a DOCX, HTML, RTF, or PDF file to import into AntiMark."
-        openPanel.allowedContentTypes = [.docxDocument, .html, .rtf, .pdf]
+        openPanel.message = "Choose a DOCX, Apple Pages, HTML, RTF, or PDF file to import into AntiMark."
+        openPanel.allowedContentTypes = [.docxDocument, .pagesDocument, .html, .rtf, .pdf]
         openPanel.allowsMultipleSelection = false
         openPanel.canChooseDirectories = false
 
@@ -140,9 +144,13 @@ final class ImportExportCoordinator {
             return
         }
 
-        let requiresPandoc = (format == .docx || format == .html || format == .rtf)
+        let requiresPandoc = (format == .docx || format == .html || format == .rtf || format == .pages)
         if requiresPandoc && !pandocImporter.isAvailable() {
             Self.presentMissingPandocAlert()
+            return
+        }
+        if format == .pages && pagesImporter.resolvedPagesInstallation() == nil {
+            Self.presentMissingPagesAlert()
             return
         }
 
@@ -169,9 +177,12 @@ final class ImportExportCoordinator {
             defer { onProgress(nil) }
             do {
                 let result: DocumentImportResult
-                if format == .pdf {
+                switch format {
+                case .pdf:
                     result = try await self.pdfImporter.importDocumentAsync(request)
-                } else {
+                case .pages:
+                    result = try await self.pagesImporter.importDocumentAsync(request)
+                default:
                     result = try await self.pandocImporter.importDocumentAsync(request)
                 }
                 try self.store.writeText(result.markdown, to: destinationMDURL)
@@ -179,15 +190,17 @@ final class ImportExportCoordinator {
                     withContentsOf: destinationMDURL,
                     display: true
                 ) { _, _, _ in }
-            } catch AdapterError.toolUnavailable {
-                Self.presentMissingPandocAlert()
+            } catch AdapterError.toolUnavailable(let tool) {
+                Self.presentMissingToolAlert(tool: tool)
+            } catch AdapterError.automationPermissionDenied(let appName) {
+                Self.presentAutomationPermissionAlert(appName: appName)
             } catch {
                 onError(error.localizedDescription)
             }
         }
     }
 
-    // MARK: - Export (Native PDF via WKWebView, DOCX / Self-Contained HTML / RTF via Pandoc)
+    // MARK: - Export (Native PDF via WKWebView, DOCX / Pages / Self-Contained HTML / RTF)
 
     func runExportFlow(
         format: DocumentFormat,
@@ -198,6 +211,10 @@ final class ImportExportCoordinator {
     ) {
         if format != .pdf && !pandocExporter.isAvailable() {
             Self.presentMissingPandocAlert()
+            return
+        }
+        if format == .pages && pagesExporter.resolvedPagesInstallation() == nil {
+            Self.presentMissingPagesAlert()
             return
         }
 
@@ -217,7 +234,7 @@ final class ImportExportCoordinator {
             attachmentCount = 0
         }
 
-        let showReferenceDoc = (format == .docx)
+        let showReferenceDoc = (format == .docx || format == .pages)
         var accessoryController: ExportAccessoryController?
         if showReferenceDoc || attachmentCount > 0 {
             let controller = ExportAccessoryController(
@@ -233,6 +250,8 @@ final class ImportExportCoordinator {
             panel.allowedContentTypes = [.pdf]
         case .docx:
             panel.allowedContentTypes = [.docxDocument]
+        case .pages:
+            panel.allowedContentTypes = [.pagesDocument]
         case .html:
             panel.allowedContentTypes = [.html]
         case .rtf:
@@ -257,6 +276,17 @@ final class ImportExportCoordinator {
                         to: destinationURL,
                         copyAttachments: copyAttachments
                     )
+                } else if format == .pages {
+                    let request = DocumentExportRequest(
+                        markdown: markdown,
+                        sourceDocumentURL: sourceDocumentURL,
+                        destinationURL: destinationURL,
+                        format: .pages,
+                        referenceDocumentURL: referenceDocURL,
+                        embedResources: true,
+                        copyAttachments: copyAttachments
+                    )
+                    try await self.pagesExporter.exportAsync(request)
                 } else {
                     let request = DocumentExportRequest(
                         markdown: markdown,
@@ -269,8 +299,10 @@ final class ImportExportCoordinator {
                     )
                     try await self.pandocExporter.exportAsync(request)
                 }
-            } catch AdapterError.toolUnavailable {
-                Self.presentMissingPandocAlert()
+            } catch AdapterError.toolUnavailable(let tool) {
+                Self.presentMissingToolAlert(tool: tool)
+            } catch AdapterError.automationPermissionDenied(let appName) {
+                Self.presentAutomationPermissionAlert(appName: appName)
             } catch {
                 onError("Export failed: \(error.localizedDescription)")
             }
@@ -279,12 +311,20 @@ final class ImportExportCoordinator {
 
     // MARK: - User Alerts
 
+    static func presentMissingToolAlert(tool: String) {
+        if tool.lowercased().contains("pages") {
+            presentMissingPagesAlert()
+        } else {
+            presentMissingPandocAlert()
+        }
+    }
+
     static func presentMissingPandocAlert() {
         let alert = NSAlert()
         alert.alertStyle = .informational
         alert.messageText = "Pandoc is not installed"
         alert.informativeText = """
-        AntiMark uses Pandoc to convert DOCX, HTML, and RTF documents.
+        AntiMark uses Pandoc to convert DOCX, Apple Pages, HTML, and RTF documents.
 
         Install Pandoc via Homebrew in Terminal:
         \(PandocLocator.installCommand)
@@ -295,6 +335,37 @@ final class ImportExportCoordinator {
         if alert.runModal() == .alertFirstButtonReturn {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(PandocLocator.installCommand, forType: .string)
+        }
+    }
+
+    static func presentMissingPagesAlert() {
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = "Apple Pages is not installed"
+        alert.informativeText = """
+        AntiMark uses Apple Pages to convert .pages documents during import and export.
+
+        Please install Apple Pages from the Mac App Store and try again.
+        """
+        alert.addButton(withTitle: "OK")
+        alert.runModal()
+    }
+
+    static func presentAutomationPermissionAlert(appName: String) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Automation Permission Required"
+        alert.informativeText = """
+        macOS blocked AntiMark from controlling \(appName) (TCC error -1743).
+
+        Open System Settings → Privacy & Security → Automation and allow AntiMark to control \(appName).
+        """
+        alert.addButton(withTitle: "Open Automation Settings")
+        alert.addButton(withTitle: "OK")
+
+        if alert.runModal() == .alertFirstButtonReturn,
+           let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation") {
+            NSWorkspace.shared.open(url)
         }
     }
 
