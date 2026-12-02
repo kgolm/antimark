@@ -35,8 +35,17 @@ antimark/
 - **Kein ungefragtes Umformatieren (Round-Trip-Invarianz):** Der Editor arbeitet auf reinem UTF-8-Quelltext (`isRichText = false`, Smart Quotes/Dashes deaktiviert). Trailing Double Spaces (`  `), `#Tags`, `*`- vs. `-`-Listen, YAML-Frontmatter und H4–H6 bleiben byte-identisch erhalten.
 - **Apple-Notizen-Anhangslogik:** PDFs mit Bild-Syntax (`![PDF](Attachments/<UUID>.pdf)`) werden als klickbare PDF-Cards statt defekter `<img>`-Tags gerendert; Audio (`.m4a`) und Dokumente (`.pages`, `.docx`) als Anhangs-Cards mit Öffnen über `NSWorkspace`. Eingefügte Bilder landen unter `Attachments/<UPPERCASE-UUID>.png`. *Save As…* (`⇧⌘S`) bietet bei Wechsel des Zielordners eine Checkbox zum Mitkopieren von `Attachments/`.
 - **Erweiterbare Adapter-Schnittstelle & V1.1 Import/Export:** `DocumentExportAdapter` / `DocumentImportAdapter` sowie `PandocExportAdapter`, `PandocImportAdapter` und `PDFKitImportAdapter` sind vollständig vom Editor-Kern entkoppelt:
-  - **Export (*File → Export*):** Natives PDF (`WKWebView.createPDF` mit hellem Druck-CSS, 1:1 zur Vorschau), Word DOCX (`--reference-doc` optional direkt im Save-Dialog, automatisches Stream-Pre-Processing von `![PDF](...)` → `[PDF](...)`), Self-Contained HTML (`--standalone --embed-resources`) und RTF (`--standalone`).
-  - **Import (*File → Import…* `⇧⌘I`):** DOCX, HTML und RTF via `pandoc` (`-t gfm --wrap=none --extract-media`, normalisiert extrahierte Bilder direkt in `Attachments/`) sowie PDF-Rohtext seitenweise über natives `PDFKit`. Fehlt `pandoc` lokal, erscheint ein Hinweisdialog mit kopierbarem `brew install pandoc`-Befehl.
+  - **Export (*File → Export*):** Natives PDF (`WKWebView.createPDF` mit hellem Druck-CSS, 1:1 zur Vorschau), Word DOCX (`--reference-doc` optional direkt im Save-Dialog), Self-Contained HTML (`--standalone --embed-resources`) und RTF (`--standalone`). Alle vier Export-Dialoge bieten bei vorhandenem `Attachments/`-Ordner standardmäßig die Option **„Copy Attachments folder“**; Apple-Notes-`![PDF](...)`-Links werden im Export-Stream automatisch zu regulären Dateilinks umgeschrieben.
+  - **Import (*File → Import…* `⇧⌘I`):** DOCX, HTML und RTF via `pandoc` (`-t gfm --wrap=none --extract-media`, konvertiert Raw-HTML-`<img>`-Tags in natives Markdown und normalisiert extrahierte Bilder direkt in `Attachments/`) sowie PDF-Rohtext seitenweise über natives `PDFKit`. Fehlt `pandoc` lokal, erscheint ein Hinweisdialog mit kopierbarem `brew install pandoc`-Befehl.
+
+### Export-Formate, Anhänge & macOS-Verhalten
+
+| Format | Eingebettete Bilder | Lokale Datei-Anhänge (`Attachments/`) | Portabel beim Verschieben/Umbenennen? | macOS-Hinweis |
+| :--- | :--- | :--- | :--- | :--- |
+| **HTML (self-contained)** | Ja (`data:image/...`) | Relative Links (`Attachments/...`) | **Ja** (100 % portabel) | Bestes Format für Dokumente mit Dateianhängen im Browser. |
+| **DOCX** | Ja (`word/media/`) | Absolute `file://`-Links am Export-Ort | **Nein** (ortsgebunden) | macOS öffnet Anhänge sandbox-bedingt teils im Finder oder fragt einmalig nach Dateizugriff. |
+| **RTF** | Nein | Absolute `file://`-Links am Export-Ort | **Nein** (ortsgebunden) | Gleiches macOS-Sandbox-Verhalten wie DOCX. |
+| **PDF (nativ)** | Ja (1:1-Vorschau) | Standardkonforme `file://`-Links am Export-Ort | **Nein** (ortsgebunden) | **Apple *Vorschau.app*** blockiert lokale `file://`-Links durch seine App-Sandbox (*„keine Zugriffsrechte“*). Web-Links (`https://`) funktionieren normal; lokale Dateilinks öffnen sich in alternativen PDF-Readern wie **Skim** oder **Adobe Acrobat Reader**. |
 
 ---
 

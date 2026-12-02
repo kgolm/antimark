@@ -18,17 +18,18 @@ Entwicklung einer nativen, produktionstauglichen macOS-Anwendung namens **AntiMa
 
 ## 3. Erweiterungen Version 1.1 (Import & Export via Pandoc / PDFKit / WKWebView)
 - **Export-Formate (*File → Export*):**
-  - **PDF (`.pdf`):** Nativer Export über `WKWebView.createPDF` direkt aus AntiMarks Vorschau-Renderer mit hellem Druck-CSS (1:1-Vorschau-Optik inkl. lokaler Bilder, Tabellen, Checklisten und `#Tags`, ohne externe PDF-Engine).
-  - **Word (`.docx`):** Export via `PandocExportAdapter` (`-f gfm`, `--resource-path`), inklusive automatischem Stream-Pre-Processing für Apple-Notes-PDF-Links (`![label](*.pdf)` → `[label](*.pdf)` ohne Veränderung der Quelldatei) sowie optionaler Auswahl einer `--reference-doc`-Vorlage direkt im `NSSavePanel`.
-  - **HTML self-contained (`.html`):** Portabler Einzeldatei-Export via `PandocExportAdapter` (`--standalone --embed-resources`).
-  - **Rich Text (`.rtf`):** Export via `PandocExportAdapter` (`--standalone`).
+  - **PDF (`.pdf`):** Nativer Export über `WKWebView.createPDF` direkt aus AntiMarks Vorschau-Renderer mit hellem Druck-CSS (1:1-Vorschau-Optik inkl. lokaler Bilder, Tabellen, Checklisten und `#Tags`, ohne externe PDF-Engine) und standardkonformen `file://`-Links für Anhänge. *(Hinweis zur Systemgrenze: Apple Vorschau.app blockiert lokale `file://`-Links durch seine App-Sandbox; alternative Reader wie Skim oder Adobe Acrobat öffnen sie normal. Für eine künftige Hilfe/Doku sowie einen optionalen Export-Hinweis bei vorhandenen Attachments vormerken.)*
+  - **Word (`.docx`):** Export via `PandocExportAdapter` (`-f gfm`, `--resource-path`), inklusive automatischem Stream-Pre-Processing für Apple-Notes-PDF-Links (`![label](*.pdf)` → `[label](*.pdf)` ohne Veränderung der Quelldatei), `file://`-Linkauflösung für lokale Anhänge sowie optionaler Auswahl einer `--reference-doc`-Vorlage direkt im `NSSavePanel`.
+  - **HTML self-contained (`.html`):** Portabler Einzeldatei-Export via `PandocExportAdapter` (`--standalone --embed-resources`) mit eingebetteten Bildern und relativen `Attachments/`-Links (überlebt Verschieben/Umbenennen).
+  - **Rich Text (`.rtf`):** Export via `PandocExportAdapter` (`--standalone`) mit `file://`-Linkauflösung für lokale Anhänge.
+  - **Anhangs-Mitnahme:** Alle vier Export-Dialoge bieten standardmäßig die Option *„Copy Attachments folder“*, um den zugehörigen `Attachments/`-Ordner beim Export in ein anderes Verzeichnis mitzukopieren.
 - **Import-Formate (*File → Import…*):**
-  - **DOCX, HTML, RTF → Markdown:** Über `PandocImportAdapter` (`-t gfm --wrap=none --extract-media`). Der Benutzer wählt Quelldatei und Ziel-`.md`; extrahierte Medien werden sauber in den lokalen `Attachments/`-Ordner normalisiert und relativ verlinkt (`Attachments/<datei>`), danach öffnet sich das neue Dokument direkt in AntiMark.
-  - **PDF → Markdown (Rohtext):** Über nativen `PDFKitImportAdapter` (`PDFKit`) als seitenweise extrahierter Rohtext mit klaren Absatz- und Seitentrennungen (`---`), ohne Anspruch auf semantische Struktur-Rekonstruktion.
-- **Robustheit & UX bei fehlendem `pandoc`:**
+  - **DOCX, HTML, RTF → Markdown:** Über `PandocImportAdapter` (`-t gfm --wrap=none --extract-media`). Der Benutzer wählt Quelldatei und Ziel-`.md`; Raw-HTML-`<img>`-Tags werden in natives Markdown überführt, extrahierte Medien sauber in den lokalen `Attachments/`-Ordner normalisiert (`Attachments/<datei>`), und das neue Dokument öffnet sich direkt in AntiMark.
+  - **PDF → Markdown (Rohtext):** Über nativen `PDFKitImportAdapter` (`PDFKit`) als seitenweise extrahierter Rohtext mit klaren Absatz- und Seitentrennungen (`---`), bewusst ohne semantische Struktur-Rekonstruktion oder Bildextraktion.
+- **Robustheit, UX & Qualitätssicherung:**
   - Alle Import-/Export-Menüpunkte bleiben sichtbar und klickbar. Ist `pandoc` lokal nicht installiert, zeigt AntiMark einen klaren Hinweisdialog inklusive Installationsbefehl (`brew install pandoc`) und Kopier-Button.
   - Externe Konverter-Aufrufe laufen asynchron außerhalb des Main-Threads mit dezenter Fortschrittsanzeige in der Statusleiste.
-  - Automatisierte Tests decken alle Pandoc-Pfade über ein deterministisches Mock-Skript ab (CI-/Pre-Commit-fähig unabhängig von lokaler `pandoc`-Installation).
+  - Automatisierte Tests umfassen sowohl ein deterministisches Mock-Skript-Harness (unabhängig von lokaler `pandoc`-Installation) als auch eine permanente 8-Punkt-Real-Artefakt-E2E-Systemtest-Matrix gegen `Fixtures/GoldenMaster/Attachments Note` in `./scripts/verify.sh`.
 
 ## 4. Architektur-Anforderungen
 - **Erweiterbarkeit:** Saubere Trennung von Core-Logik (`CoreMarkdown`), Dateisystem/Adaptern (`DocumentIO`) und UI (`AntiMarkApp`), sodass Im-/Export-Formate als austauschbare Adapter gepflegt und erweitert werden können, ohne den Editor-Kern zu verändern.

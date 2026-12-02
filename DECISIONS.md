@@ -45,8 +45,13 @@ Kompakte Dokumentation der zentralen technischen Entscheidungen ab Version 1.0.
 ## ADR-008: V1.1 Hybride Im-/Export-Strategie (Native `WKWebView`/PDFKit + Pandoc-Adapter)
 - **Kontext:** Für V1.1 werden DOCX-, PDF-, Self-Contained-HTML- und RTF-Export sowie DOCX-, HTML-, RTF- und PDF-Import benötigt, ohne schwere LaTeX-/Typst-Abhängigkeiten zu erzwingen oder den Editor-Kern zu koppeln.
 - **Entscheidung:**
-  1. **PDF-Export nativ via `WKWebView.createPDF`** (`NativePDFExporter` mit forciert hellem Print-CSS `.printPDF` und `antimark-asset://`-Bildauflösung) für 1:1-Vorschau-Treue ohne externe PDF-Engine.
-  2. **PDF-Import nativ via `PDFKit`** (`PDFKitImportAdapter`) als ehrlicher, seitenweise getrennter Markdown-Rohtext (`---`).
-  3. **DOCX/HTML/RTF via `PandocExportAdapter` & `PandocImportAdapter`** in `DocumentIO` (asynchrone Ausführung über temporäre Ein-/Ausgabedateien statt 64KB-Pipe-Deadlock-Risiko, Stream-Umschreibung von Apple-Notes-`![PDF]` für DOCX/RTF, `--extract-media`-Normalisierung in `Attachments/`, optionales `--reference-doc` direkt im `NSSavePanel`, freundlicher Hinweisdialog mit `brew install pandoc` bei fehlendem Binary).
-  4. **Deterministisches Mock-Skript-Harness** in `DocumentIOTests`, sodass `./scripts/verify.sh` auch ohne lokal installiertes `pandoc` alle CLI-Flags, Fehlerpfade und Media-Normalisierung prüft (ergänzt um einen Live-Smoke-Test, wenn `pandoc` lokal vorhanden ist).
-- **Konsequenz:** Schlankes macOS-Deployment ohne Gigabyte-Abhängigkeiten, saubere Entkopplung und 100 % CI-/Pre-Commit-taugliche Testabdeckung.
+  1. **PDF-Export nativ via `WKWebView.createPDF`** (`NativePDFExporter` mit forciert hellem Print-CSS `.printPDF`): Strikte Trennung zwischen `assetURLResolver` (`antimark-asset://` für eingebettete Bilder) und `linkURLResolver` (standardkonforme `file://`-URLs für lokale Anhänge). Das Standard-`file://`-Linkverhalten wird bewusst beibehalten; Apples *Vorschau.app*-App-Sandbox blockiert lokale `file://`-Links systembedingt, während alternative PDF-Reader (z. B. Skim, Adobe Acrobat Reader) sie öffnen.
+  2. **PDF-Import nativ via `PDFKit`** (`PDFKitImportAdapter`) als ehrlicher, seitenweise getrennter Markdown-Rohtext (`---`, ohne Bildextraktion).
+  3. **DOCX/HTML/RTF via `PandocExportAdapter` & `PandocImportAdapter`** in `DocumentIO`:
+     - Asynchrone Ausführung über temporäre Ein-/Ausgabedateien (kein 64KB-Pipe-Deadlock).
+     - Einheitliche `Copy Attachments folder`-Option in allen vier Export-Dialogen (`DocumentStore.copySiblingAttachments`).
+     - Stream-Pre-Processing von Apple-Notes-`![PDF]` für DOCX, HTML und RTF; HTML nutzt portable relative Links (`Attachments/...`), DOCX/RTF nutzen RFC-3986-kodierte `file://`-URLs (verhindert macOS `OSStatus -50`).
+     - Beim Import Konvertierung von Pandocs mehrzeiligen Raw-HTML-`<img ... />`-Tags in natives Markdown sowie `/var`↔`/private/var`-feste, platzhalterbasierte `--extract-media`-Normalisierung in `Attachments/`.
+     - Optionales `--reference-doc` direkt im `NSSavePanel`; freundlicher Hinweisdialog mit `brew install pandoc` bei fehlendem Binary.
+  4. **Zweistufige Teststrategie:** Deterministisches Mock-Skript-Harness in `DocumentIOTests` (lauffähig auch ohne `pandoc`) **plus** permanente 8-Punkt-Real-Artefakt-E2E-Systemtest-Matrix in `AntiMarkTests` gegen `Fixtures/GoldenMaster/Attachments Note` (validiert PDF-Annotationen, HTML-DOM/Base64, DOCX-ZIP-`rels`, RTF-`HYPERLINK` und reale Re-Imports).
+- **Konsequenz:** Schlankes macOS-Deployment ohne Gigabyte-Abhängigkeiten, saubere Entkopplung, dokumentierte macOS-Sandbox-Grenzen und hohe Regressionssicherheit gegen echte Tool-Ausgaben.

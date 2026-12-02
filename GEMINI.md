@@ -23,6 +23,7 @@
   2. Der versionierte Pre-Commit-Hook `.githooks/pre-commit` aktiv ist (`git config core.hooksPath .githooks`) und `scripts/verify.sh` vor jedem Commit automatisch ausführt.
   3. Relevante Dokumentation (`README.md`, `DECISIONS.md`, `STATUS.md`) aktuell ist.
 - **Test-First / Regression:** Für jedes Bugfix und jede Format-Eigenheit (insbesondere Apple-Notizen-Import/Export) ist vor bzw. mit der Implementierung ein automatisierter Regressionstest anzulegen.
+- **Echte End-to-End-Systemtests statt reiner Mocks (Pflicht vor Abnahme):** Sobald ein Feature externe Tools (`pandoc`, `WKWebView`, `PDFKit`), Dateiformate, Medien/Anhänge oder macOS-Plattform-Schnittstellen berührt, reichen Unit-Tests und CLI-Mocks allein **nicht** aus. Vor einer Abnahme müssen automatisierte E2E-Systemtests echte Ausgabedateien gegen realistische Golden-Master-Fixtures (inkl. realer Bilder, Anhänge, Leerzeichen/Umlaute) erzeugen, die resultierenden Artefakte inhaltlich inspizieren (z. B. `PDFAnnotation.url`, HTML-DOM/Base64, DOCX-ZIP-`rels`, RTF-`HYPERLINK`, extrahierte Dateien auf Disk + gerenderte Vorschau) und Teil von `scripts/verify.sh` sein.
 
 ## 4. Token-Effizienz & Session-Kontinuität (Handover-Protokoll)
 - **Token-Disziplin:** Lies keine unnötigen Build-Artefakte oder riesige Logs komplett ein; filtere Compiler- und Testausgaben gezielt auf Fehler (`xcbeautify` oder `grep`). Halte Antworten strukturiert und frei von Fülltext.
