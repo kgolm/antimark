@@ -32,3 +32,10 @@
   - Abgeschlossenen Aufgaben & Teststatus
   - Den exakt nächsten 1–3 Arbeitsschritten inklusive offener Fragen
   Damit kann jede Folgesession (auch nach Erreichen von Token-Limits oder mit einem anderen CLI-Agenten) ohne Kontextverlust fortgesetzt werden.
+
+## 5. Verbindliche Teststrategie & Vorab-Testmatrix
+- **Drei verpflichtende Testebenen bei neuen Features / Format-Bridges:**
+  1. **Unit- & Fehlerpfad-Tests:** Schnelle, deterministische Tests für Logik, Parameter, fehlende Tools/Programme, Timeouts und Berechtigungsfehler (Mocks erlaubt).
+  2. **Echte Artefakt-E2E-Tests:** Tests mit realen Eingabedaten/Fixtures, die echte Ausgabedateien erzeugen, deren Struktur/Inhalt prüfen und (wo sinnvoll) Round-Trips oder Rückkonvertierungen testen.
+  3. **Negative Assertions („Was darf nicht auftreten?“):** Explizite Zusicherungen gegen typische Fehlerklassen (z. B. keine internen URL-Schemas in Export-Links, keine doppelten Ordnerpfade, keine stillschweigend verschluckten Anhänge oder unvalidierten Roh-Tags).
+- **Pflicht vor Code-Beginn (Testmatrix):** Bevor du bei einem Feature mit der Implementierung startest, lege mir eine kompakte Tabelle mit mindestens 4–6 Testfällen vor (`Szenario | Input/Fixture | Erwartetes Artefakt/Ergebnis | Geprüfte Invariante / Negative Assertion`) und warte auf meine Freigabe.
