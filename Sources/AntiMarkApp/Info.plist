@@ -17,11 +17,13 @@
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0.0</string>
+    <string>1.2.0</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>3</string>
     <key>LSMinimumSystemVersion</key>
     <string>$(MACOSX_DEPLOYMENT_TARGET)</string>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>AntiMark uses AppleScript automation with Apple Pages to import and export .pages documents.</string>
     <key>NSHumanReadableCopyright</key>
     <string>Copyright © 2026 AntiMark. All rights reserved.</string>
     <key>NSPrincipalClass</key>

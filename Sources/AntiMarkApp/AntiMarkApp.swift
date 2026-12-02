@@ -46,6 +46,11 @@ struct AntiMarkApp: App {
                     }
                     .disabled(editorActions == nil)
 
+                    Button("Apple Pages (.pages)…") {
+                        editorActions?.exportDocument(.pages)
+                    }
+                    .disabled(editorActions == nil)
+
                     Button("HTML (Self-Contained)…") {
                         editorActions?.exportDocument(.html)
                     }

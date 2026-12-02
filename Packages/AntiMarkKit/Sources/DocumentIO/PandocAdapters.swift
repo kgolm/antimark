@@ -210,7 +210,9 @@ public struct PandocExportAdapter: DocumentExportAdapter {
         // Effective base directory for exported local attachment links
         let destAttachmentsPath = destDir.appendingPathComponent(DocumentStore.appleNotesAttachmentsFolderName).path
         let effectiveLinkBaseDir: URL?
-        if copiedAttachmentsCount > 0 || FileManager.default.fileExists(atPath: destAttachmentsPath) {
+        if let overrideBase = request.linkBaseDirectoryURL {
+            effectiveLinkBaseDir = overrideBase.standardizedFileURL
+        } else if copiedAttachmentsCount > 0 || FileManager.default.fileExists(atPath: destAttachmentsPath) {
             effectiveLinkBaseDir = destDir
         } else {
             effectiveLinkBaseDir = request.sourceDocumentURL?.deletingLastPathComponent().standardizedFileURL

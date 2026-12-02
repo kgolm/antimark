@@ -7,6 +7,7 @@ public enum DocumentFormat: Sendable, Equatable, Hashable {
     case pdf
     case docx
     case rtf
+    case pages
     case custom(name: String, fileExtension: String)
 
     public var fileExtension: String {
@@ -16,6 +17,7 @@ public enum DocumentFormat: Sendable, Equatable, Hashable {
         case .pdf: return "pdf"
         case .docx: return "docx"
         case .rtf: return "rtf"
+        case .pages: return "pages"
         case .custom(_, let ext): return ext
         }
     }
@@ -27,6 +29,7 @@ public enum DocumentFormat: Sendable, Equatable, Hashable {
         case .pdf: return "PDF"
         case .docx: return "Word Document (DOCX)"
         case .rtf: return "Rich Text (RTF)"
+        case .pages: return "Apple Pages (.pages)"
         case .custom(let name, _): return name
         }
     }
@@ -38,6 +41,7 @@ public enum DocumentFormat: Sendable, Equatable, Hashable {
         case "pdf": return .pdf
         case "docx": return .docx
         case "rtf": return .rtf
+        case "pages": return .pages
         default: return nil
         }
     }
@@ -55,6 +59,8 @@ public struct DocumentExportRequest: Sendable, Equatable {
     public let embedResources: Bool
     /// Copies sibling `Attachments/` folder alongside the exported file when exporting into another directory.
     public let copyAttachments: Bool
+    /// Optional override for resolving exported local `file://` attachment links (used by multi-stage bridges like Pages).
+    public let linkBaseDirectoryURL: URL?
 
     public init(
         markdown: String,
@@ -63,7 +69,8 @@ public struct DocumentExportRequest: Sendable, Equatable {
         format: DocumentFormat,
         referenceDocumentURL: URL? = nil,
         embedResources: Bool = true,
-        copyAttachments: Bool = true
+        copyAttachments: Bool = true,
+        linkBaseDirectoryURL: URL? = nil
     ) {
         self.markdown = markdown
         self.sourceDocumentURL = sourceDocumentURL
@@ -72,6 +79,7 @@ public struct DocumentExportRequest: Sendable, Equatable {
         self.referenceDocumentURL = referenceDocumentURL
         self.embedResources = embedResources
         self.copyAttachments = copyAttachments
+        self.linkBaseDirectoryURL = linkBaseDirectoryURL
     }
 }
 
@@ -110,6 +118,9 @@ public enum AdapterError: Error, Sendable, Equatable, LocalizedError {
     case unsupportedFormat(DocumentFormat)
     case toolUnavailable(String)
     case unreadableFile(URL)
+    case passwordProtected(URL)
+    case automationPermissionDenied(app: String)
+    case timedOut(tool: String, seconds: Int)
     case processFailed(tool: String, exitCode: Int32, stderr: String)
 
     public var errorDescription: String? {
@@ -117,9 +128,18 @@ public enum AdapterError: Error, Sendable, Equatable, LocalizedError {
         case .unsupportedFormat(let format):
             return "Unsupported document format: \(format.displayName)"
         case .toolUnavailable(let tool):
+            if tool.lowercased().contains("pages") {
+                return "Apple Pages is not installed. Please install Pages from the Mac App Store to import or export .pages documents."
+            }
             return "Required external converter '\(tool)' is not installed. Install it via Homebrew: brew install \(tool)"
         case .unreadableFile(let url):
-            return "Could not read file '\(url.lastPathComponent)'."
+            return "Could not read or validate file '\(url.lastPathComponent)'."
+        case .passwordProtected(let url):
+            return "The file '\(url.lastPathComponent)' is password-protected and cannot be imported automatically. Please remove the password in Apple Pages first."
+        case .automationPermissionDenied(let app):
+            return "macOS denied Automation permission for \(app). Enable AntiMark under System Settings → Privacy & Security → Automation."
+        case .timedOut(let tool, let seconds):
+            return "Converter '\(tool)' timed out after \(seconds) seconds. Check whether an interactive dialog (such as a password prompt) is blocking the application."
         case .processFailed(let tool, let code, let stderr):
             let detail = stderr.isEmpty ? "No error output." : stderr
             return "Converter '\(tool)' exited with status \(code): \(detail)"
@@ -176,7 +196,8 @@ public struct ExportAdapterRegistry: Sendable {
 
     public init(adapters: [any DocumentExportAdapter] = [
         MarkdownExportAdapter(),
-        PandocExportAdapter()
+        PandocExportAdapter(),
+        PagesExportAdapter()
     ]) {
         self.adapters = adapters
     }
@@ -203,7 +224,8 @@ public struct ImportAdapterRegistry: Sendable {
 
     public init(adapters: [any DocumentImportAdapter] = [
         PDFKitImportAdapter(),
-        PandocImportAdapter()
+        PandocImportAdapter(),
+        PagesImportAdapter()
     ]) {
         self.adapters = adapters
     }

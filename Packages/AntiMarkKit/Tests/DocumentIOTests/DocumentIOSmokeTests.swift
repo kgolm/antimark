@@ -177,8 +177,8 @@ struct DocumentIOTests {
 
     // MARK: - V1.1 Pandoc Mock-Harness & PDFKit Tests
 
-    private func makeMockPandocScript(in dir: URL, body: String) throws -> URL {
-        let scriptURL = dir.appendingPathComponent("mock-pandoc.sh")
+    private func makeMockPandocScript(in dir: URL, name: String = "mock-pandoc.sh", body: String) throws -> URL {
+        let scriptURL = dir.appendingPathComponent(name)
         let fullScript = "#!/bin/sh\nset -e\n\(body)\n"
         try fullScript.write(to: scriptURL, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptURL.path)
@@ -445,6 +445,328 @@ struct DocumentIOTests {
         #expect(imported.markdown.contains("AntiMark Pandoc Test"))
         #expect(imported.markdown.contains("**bold**"))
         #expect(imported.markdown.contains("Alpha"))
+    }
+
+    // MARK: - V1.2 Apple Pages Bridge Unit & Mock Tests (T1–T3)
+
+    @Test("T1: PagesLocator detects Pages 16 Creator Studio and classic Pages 14, and surfaces missing Pages/Pandoc cleanly")
+    func pagesLocatorAndMissingDependenciesT1() throws {
+        let tempDir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let pages16 = try makeMockPagesAppBundle(
+            in: tempDir,
+            appName: "Pages Creator Studio.app",
+            bundleID: "com.apple.Pages",
+            displayName: "Pages Creator Studio"
+        )
+        let pages14 = try makeMockPagesAppBundle(
+            in: tempDir,
+            appName: "Pages.app",
+            bundleID: "com.apple.iWork.Pages",
+            displayName: "Pages"
+        )
+
+        let resolved16 = PagesLocator.resolveInstallation(searchPaths: [pages16.path, pages14.path])
+        #expect(resolved16?.bundleIdentifier == "com.apple.Pages")
+        #expect(resolved16?.displayName == "Pages Creator Studio")
+
+        let resolved14 = PagesLocator.resolveInstallation(searchPaths: [pages14.path])
+        #expect(resolved14?.bundleIdentifier == "com.apple.iWork.Pages")
+        #expect(resolved14?.displayName == "Pages")
+
+        #expect(PagesLocator.resolveInstallation(searchPaths: [tempDir.appendingPathComponent("Missing.app").path]) == nil)
+
+        // Missing Pages → AdapterError.toolUnavailable("Apple Pages")
+        let mockPandoc = try makeMockPandocScript(in: tempDir, body: "exit 0")
+        let missingPagesExporter = PagesExportAdapter(
+            pandocExporter: PandocExportAdapter(executableSearchPaths: [mockPandoc.path]),
+            pagesSearchPaths: []
+        )
+        #expect(!missingPagesExporter.isAvailable())
+        #expect(throws: AdapterError.toolUnavailable(PagesLocator.toolName)) {
+            try missingPagesExporter.export(DocumentExportRequest(
+                markdown: "# Test",
+                destinationURL: tempDir.appendingPathComponent("out.pages"),
+                format: .pages
+            ))
+        }
+
+        // Missing Pandoc → AdapterError.toolUnavailable("pandoc")
+        let missingPandocExporter = PagesExportAdapter(
+            pandocExporter: PandocExportAdapter(executableSearchPaths: []),
+            pagesSearchPaths: [pages16.path]
+        )
+        #expect(!missingPandocExporter.isAvailable())
+        #expect(throws: AdapterError.toolUnavailable("pandoc")) {
+            try missingPandocExporter.export(DocumentExportRequest(
+                markdown: "# Test",
+                destinationURL: tempDir.appendingPathComponent("out.pages"),
+                format: .pages
+            ))
+        }
+
+        // Password-protected container detection (ZIP marker + bundle directory marker)
+        let encryptedZipPages = tempDir.appendingPathComponent("Secret.pages")
+        var encryptedData = Data([0x50, 0x4B, 0x03, 0x04])
+        encryptedData.append(Data("Index/Document.iwa SFUCrypto".utf8))
+        try encryptedData.write(to: encryptedZipPages)
+        #expect(throws: AdapterError.passwordProtected(encryptedZipPages)) {
+            try PagesFileValidator.validateReadablePagesDocument(at: encryptedZipPages)
+        }
+
+        let encryptedBundle = tempDir.appendingPathComponent("SecretBundle.pages", isDirectory: true)
+        try FileManager.default.createDirectory(at: encryptedBundle, withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: encryptedBundle.appendingPathComponent("encrypted"))
+        #expect(throws: AdapterError.passwordProtected(encryptedBundle)) {
+            try PagesFileValidator.validateReadablePagesDocument(at: encryptedBundle)
+        }
+    }
+
+    @Test("T2: OSAScriptRunner maps TCC -1743, password errors, and enforces deterministic timeout without zombies")
+    func pagesAutomationPermissionAndTimeoutT2() throws {
+        let tempDir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let pages16 = try makeMockPagesAppBundle(
+            in: tempDir,
+            appName: "Pages Creator Studio.app",
+            bundleID: "com.apple.Pages",
+            displayName: "Pages Creator Studio"
+        )
+        let mockPandoc = try makeMockPandocScript(
+            in: tempDir,
+            body: """
+            OUT=""
+            PREV=""
+            for arg in "$@"; do
+              if [ "$PREV" = "-o" ]; then OUT="$arg"; fi
+              PREV="$arg"
+            done
+            printf 'PK\\003\\004MOCKDOCX' > "$OUT"
+            """
+        )
+
+        // 1. TCC -1743 Automation denied
+        let tccDeniedOSA = try makeMockPandocScript(
+            in: tempDir,
+            name: "mock-osa-tcc.sh",
+            body: """
+            echo "execution error: Not authorized to send Apple events to Pages Creator Studio. (-1743)" >&2
+            exit 1
+            """
+        )
+        let tccExporter = PagesExportAdapter(
+            pandocExporter: PandocExportAdapter(executableSearchPaths: [mockPandoc.path]),
+            pagesSearchPaths: [pages16.path],
+            scriptRunner: OSAScriptRunner(executablePath: tccDeniedOSA.path, timeoutSeconds: 5)
+        )
+        #expect(throws: AdapterError.automationPermissionDenied(app: "Pages Creator Studio")) {
+            try tccExporter.export(DocumentExportRequest(
+                markdown: "# Test",
+                destinationURL: tempDir.appendingPathComponent("blocked.pages"),
+                format: .pages
+            ))
+        }
+
+        // 2. Password error reported by Pages during import
+        let fakeValidPages = tempDir.appendingPathComponent("Locked.pages")
+        var validHeader = Data([0x50, 0x4B, 0x03, 0x04])
+        validHeader.append(Data("Index/Document.iwa".utf8))
+        try validHeader.write(to: fakeValidPages)
+
+        let pwdOSA = try makeMockPandocScript(
+            in: tempDir,
+            name: "mock-osa-pwd.sh",
+            body: """
+            echo "execution error: Document requires a password to open. (-10004)" >&2
+            exit 1
+            """
+        )
+        let pwdImporter = PagesImportAdapter(
+            pandocImporter: PandocImportAdapter(executableSearchPaths: [mockPandoc.path]),
+            pagesSearchPaths: [pages16.path],
+            scriptRunner: OSAScriptRunner(executablePath: pwdOSA.path, timeoutSeconds: 5)
+        )
+        #expect(throws: AdapterError.passwordProtected(fakeValidPages)) {
+            _ = try pwdImporter.importDocument(DocumentImportRequest(
+                sourceURL: fakeValidPages,
+                destinationMarkdownURL: tempDir.appendingPathComponent("Locked.md")
+            ))
+        }
+
+        // 3. Hard timeout enforcement (hanging sleep script terminated cleanly)
+        let hangingOSA = try makeMockPandocScript(
+            in: tempDir,
+            name: "mock-osa-hang.sh",
+            body: """
+            sleep 10
+            exit 0
+            """
+        )
+        let start = Date()
+        let timeoutExporter = PagesExportAdapter(
+            pandocExporter: PandocExportAdapter(executableSearchPaths: [mockPandoc.path]),
+            pagesSearchPaths: [pages16.path],
+            scriptRunner: OSAScriptRunner(executablePath: hangingOSA.path, timeoutSeconds: 0.4)
+        )
+        #expect(throws: AdapterError.timedOut(tool: "osascript", seconds: 1)) {
+            try timeoutExporter.export(DocumentExportRequest(
+                markdown: "# Hang Test",
+                destinationURL: tempDir.appendingPathComponent("timeout.pages"),
+                format: .pages
+            ))
+        }
+        let elapsed = Date().timeIntervalSince(start)
+        #expect(elapsed < 3.0)
+    }
+
+    @Test("T3: Mock Pages export & import pipeline preserves special chars, umlauts, --reference-doc, and Attachments/")
+    func mockPagesPipelineSpecialCharsAndAttachmentsT3() throws {
+        let tempDir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let pages16 = try makeMockPagesAppBundle(
+            in: tempDir,
+            appName: "Pages Creator Studio.app",
+            bundleID: "com.apple.Pages",
+            displayName: "Pages Creator Studio"
+        )
+
+        // Prepare source Markdown bundle with an attachment
+        let sourceDir = tempDir.appendingPathComponent("Source Note", isDirectory: true)
+        let sourceAttachDir = sourceDir.appendingPathComponent("Attachments", isDirectory: true)
+        try FileManager.default.createDirectory(at: sourceAttachDir, withIntermediateDirectories: true)
+        let sourceMD = sourceDir.appendingPathComponent("Note.md")
+        try Data("PDFBYTES".utf8).write(to: sourceAttachDir.appendingPathComponent("spec.pdf"))
+        let refDoc = tempDir.appendingPathComponent("Corporate Template.docx")
+        try Data("REF".utf8).write(to: refDoc)
+
+        let pandocArgsLog = tempDir.appendingPathComponent("pandoc-args.log")
+        let pandocInputCopy = tempDir.appendingPathComponent("pandoc-input.md")
+        let osaArgsLog = tempDir.appendingPathComponent("osa-args.log")
+
+        let mockPandoc = try makeMockPandocScript(
+            in: tempDir,
+            name: "mock-pandoc-pages.sh",
+            body: """
+            printf '%s\\n' "$@" > "\(pandocArgsLog.path)"
+            OUT=""
+            IN=""
+            MEDIA=""
+            PREV=""
+            for arg in "$@"; do
+              if [ "$PREV" = "-o" ]; then
+                OUT="$arg"
+              elif [ "$PREV" = "--extract-media" ]; then
+                MEDIA="$arg"
+              else
+                case "$arg" in
+                  *.md) IN="$arg" ;;
+                esac
+              fi
+              PREV="$arg"
+            done
+            if [ -n "$IN" ]; then
+              cp "$IN" "\(pandocInputCopy.path)"
+              printf 'PK\\003\\004STAGED_DOCX' > "$OUT"
+            else
+              mkdir -p "$MEDIA/media"
+              printf 'IMGBYTES' > "$MEDIA/media/diagram.png"
+              printf '# Imported Pages\\n\\n<img src="%s/media/diagram.png" style="width:2in" />\\n' "$MEDIA" > "$OUT"
+            fi
+            """
+        )
+
+        let mockOSA = try makeMockPandocScript(
+            in: tempDir,
+            name: "mock-osa-pages.sh",
+            body: """
+            printf '%s\\n' "$@" > "\(osaArgsLog.path)"
+            # $1 = script, $2 = bundleID, $3 = inputPath, $4 = outputPath
+            if [ ! -f "$3" ]; then
+              echo "missing input $3" >&2
+              exit 2
+            fi
+            printf 'PK\\003\\004Index/Document.iwa' > "$4"
+            """
+        )
+
+        // Export into separate folder with spaces, umlauts, &, parentheses
+        let exportDir = tempDir.appendingPathComponent("Ziel – ÄÖÜ & Export (V1.2)", isDirectory: true)
+        let pagesOut = exportDir.appendingPathComponent("Notiz – Umlaute äöü & (V1.2).pages")
+        let exporter = PagesExportAdapter(
+            pandocExporter: PandocExportAdapter(executableSearchPaths: [mockPandoc.path]),
+            pagesSearchPaths: [pages16.path],
+            scriptRunner: OSAScriptRunner(executablePath: mockOSA.path, timeoutSeconds: 5)
+        )
+        try exporter.export(DocumentExportRequest(
+            markdown: "# Übersicht\n\n![Spec](Attachments/spec.pdf)\n",
+            sourceDocumentURL: sourceMD,
+            destinationURL: pagesOut,
+            format: .pages,
+            referenceDocumentURL: refDoc,
+            copyAttachments: true
+        ))
+
+        // Verify Pandoc received --reference-doc and file:// link pointing to exportDir/Attachments/spec.pdf
+        let pArgs = try String(contentsOf: pandocArgsLog, encoding: .utf8)
+        let pInput = try String(contentsOf: pandocInputCopy, encoding: .utf8)
+        #expect(pArgs.contains("--reference-doc\n\(refDoc.path)"))
+        #expect(pInput.contains("[Spec](file://"))
+        #expect(pInput.contains("/Attachments/spec.pdf)"))
+        #expect(!pInput.contains("antimark-pages-export-"))
+        #expect(FileManager.default.fileExists(atPath: exportDir.appendingPathComponent("Attachments/spec.pdf").path))
+
+        // Verify osascript received exact uncorrupted argv paths
+        let oArgs = try String(contentsOf: osaArgsLog, encoding: .utf8)
+            .components(separatedBy: .newlines)
+            .filter { !$0.isEmpty }
+        #expect(oArgs.count == 4)
+        #expect(oArgs[1] == "com.apple.Pages")
+        #expect(oArgs[3] == pagesOut.path)
+
+        // Import back into a fresh folder
+        let importDir = tempDir.appendingPathComponent("Import Ziel (äöü)", isDirectory: true)
+        try FileManager.default.createDirectory(at: importDir, withIntermediateDirectories: true)
+        let importedMD = importDir.appendingPathComponent("FromPages.md")
+
+        let importer = PagesImportAdapter(
+            pandocImporter: PandocImportAdapter(executableSearchPaths: [mockPandoc.path]),
+            pagesSearchPaths: [pages16.path],
+            scriptRunner: OSAScriptRunner(executablePath: mockOSA.path, timeoutSeconds: 5)
+        )
+        let result = try importer.importDocument(DocumentImportRequest(
+            sourceURL: pagesOut,
+            destinationMarkdownURL: importedMD,
+            extractMediaToAttachments: true
+        ))
+
+        #expect(result.markdown.contains("# Imported Pages"))
+        #expect(result.markdown.contains("![](Attachments/diagram.png)"))
+        #expect(!result.markdown.contains("<img"))
+        #expect(!result.markdown.contains("Attachments/Attachments/"))
+        #expect(result.extractedAttachments.count == 1)
+        #expect(FileManager.default.fileExists(atPath: importDir.appendingPathComponent("Attachments/diagram.png").path))
+    }
+
+    private func makeMockPagesAppBundle(
+        in dir: URL,
+        appName: String,
+        bundleID: String,
+        displayName: String
+    ) throws -> URL {
+        let appURL = dir.appendingPathComponent(appName, isDirectory: true)
+        let contentsURL = appURL.appendingPathComponent("Contents", isDirectory: true)
+        try FileManager.default.createDirectory(at: contentsURL, withIntermediateDirectories: true)
+        let plist: [String: Any] = [
+            "CFBundleIdentifier": bundleID,
+            "CFBundleDisplayName": displayName,
+            "CFBundleName": "Pages"
+        ]
+        let plistData = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+        try plistData.write(to: contentsURL.appendingPathComponent("Info.plist"))
+        return appURL
     }
 
     private func createTestPDF(at url: URL, pages: [String]) throws {

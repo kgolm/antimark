@@ -55,3 +55,14 @@ Kompakte Dokumentation der zentralen technischen Entscheidungen ab Version 1.0.
      - Optionales `--reference-doc` direkt im `NSSavePanel`; freundlicher Hinweisdialog mit `brew install pandoc` bei fehlendem Binary.
   4. **Zweistufige Teststrategie:** Deterministisches Mock-Skript-Harness in `DocumentIOTests` (lauffähig auch ohne `pandoc`) **plus** permanente 8-Punkt-Real-Artefakt-E2E-Systemtest-Matrix in `AntiMarkTests` gegen `Fixtures/GoldenMaster/Attachments Note` (validiert PDF-Annotationen, HTML-DOM/Base64, DOCX-ZIP-`rels`, RTF-`HYPERLINK` und reale Re-Imports).
 - **Konsequenz:** Schlankes macOS-Deployment ohne Gigabyte-Abhängigkeiten, saubere Entkopplung, dokumentierte macOS-Sandbox-Grenzen und hohe Regressionssicherheit gegen echte Tool-Ausgaben.
+
+## ADR-009: V1.2 Apple-Pages-Bridge (`MD ↔ DOCX ↔ .pages`) & Pages-16-Kompatibilität
+- **Kontext:** Apple `.pages`-Dateien nutzen ein proprietäres iWork-Archivformat (`.iwa`-Protobufs), das Pandoc nicht direkt liest/schreibt. Zudem hat Apple mit **Pages Creator Studio (Version 16.0)** Pfad und Bundle-ID von `/Applications/Pages.app` (`com.apple.iWork.Pages`) auf `/Applications/Pages Creator Studio.app` (`com.apple.Pages`) geändert.
+- **Entscheidung:**
+  1. **Zweistufige Bridge (`PagesExportAdapter` / `PagesImportAdapter`) in `DocumentIO`:** Wiederverwendung der bestehenden Pandoc-DOCX-Pipeline (`--reference-doc`, eingebettete Bilder, `![PDF]`-Pre-Processing, `Copy Attachments folder`, `linkBaseDirectoryURL`-Override für `file://`-Links auf das Export-Ziel) kombiniert mit einem injizierbaren `OSAScriptRunner` (30 s Timeout mit `SIGTERM`/`SIGKILL`, TCC-`-1743`- & Passwort-Erkennung, strikte `argv`-Pfadübergabe ohne Shell-Injection).
+  2. **Dynamische Bundle-ID-Erkennung (`PagesLocator`):** Unterstützt automatisch Pages 16 (`com.apple.Pages`) und klassisches Pages 14 (`com.apple.iWork.Pages`).
+  3. **Empirisch verifizierte Pages-16-AppleScript-Workarounds:**
+     - `(POSIX file inputPosix) as alias` wird **außerhalb** des `tell application`-Blocks ausgewertet, damit macOS ein App-Sandbox-Leserecht-Token an Pages übergibt.
+     - Der Rückgabewert von `open` ist in Pages 16 ein fehlerhafter Specifier (`«class     »`), der `save` (-1708) bzw. `export` (Foundation-Crash) zerstört; stattdessen identifiziert das Skript das neu geöffnete Dokument per Dokument-ID-Diff (`first document whose id is ...`) und schließt/beendet Pages nur dann (`quit`), wenn Pages vorher nicht lief und keine fremden Dokumente offen sind.
+  4. **Schnelle Container-Vorvalidierung (`PagesFileValidator`):** Erkennt defekte Nicht-ZIP-Dateien und verschlüsselte `.pages`-Archive vor dem Start von Pages.
+- **Konsequenz:** Vollständiger, regressionsgetesteter `.pages`-Im-/Export (T1–T7) inklusive Sonderzeichen/Umlauten und automatischem Schutz bestehender Pages-Benutzerdokumente.

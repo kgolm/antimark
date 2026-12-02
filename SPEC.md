@@ -31,5 +31,21 @@ Entwicklung einer nativen, produktionstauglichen macOS-Anwendung namens **AntiMa
   - Externe Konverter-Aufrufe laufen asynchron außerhalb des Main-Threads mit dezenter Fortschrittsanzeige in der Statusleiste.
   - Automatisierte Tests umfassen sowohl ein deterministisches Mock-Skript-Harness (unabhängig von lokaler `pandoc`-Installation) als auch eine permanente 8-Punkt-Real-Artefakt-E2E-Systemtest-Matrix gegen `Fixtures/GoldenMaster/Attachments Note` in `./scripts/verify.sh`.
 
-## 4. Architektur-Anforderungen
+## 4. Erweiterungen Version 1.2 (Apple-Pages-Bridge `.pages`)
+- **Architektur & Erkennung:**
+  - Erweiterung der `DocumentIO`-Adapter-Schicht um `DocumentFormat.pages`, `PagesLocator`, `PagesExportAdapter` und `PagesImportAdapter` – vollständig entkoppelt vom Editor-Kern (`CoreMarkdown`).
+  - Dynamische Erkennung der lokal installierten Apple-Pages-Version über Bundle-ID (`com.apple.Pages` für Pages 16 / Creator Studio sowie Fallback `com.apple.iWork.Pages` für Pages 14.x) und bekannte App-Pfade (`/Applications/Pages Creator Studio.app`, `/Applications/Pages.app`). Ansprache im `osascript`-Runner ausschließlich über die aufgelöste Bundle-ID und `argv`-Übergabe (immun gegen Leerzeichen, Umlaute, Sonderzeichen und Shell-Injection).
+- **Export (`Markdown → DOCX → .pages`):**
+  - *File → Export → Export as Apple Pages (.pages)…* erzeugt über `PandocExportAdapter` ein temporäres `.docx` (inkl. eingebetteter Bilder, `![PDF]`-Pre-Processing, `file://`-Anhangslinks und optionaler `--reference-doc`-Vorlage im `NSSavePanel`), öffnet es via `osascript` in Apple Pages, speichert nativ als `.pages`-Dokument und räumt alle temporären Staging-Dateien zuverlässig auf.
+  - Option *„Copy Attachments folder“* im Export-Dialog verhält sich identisch zum DOCX-Export.
+- **Import (`.pages → DOCX → Markdown`):**
+  - *File → Import…* (`⇧⌘I`) akzeptiert zusätzlich `.pages`-Dokumente, exportiert diese via `osascript` in Apple Pages in ein temporäres `.docx` und übergibt es an `PandocImportAdapter` (`-t gfm --wrap=none --extract-media`, Raw-HTML-`<img>`-Konvertierung und Normalisierung aller extrahierten Bilder nach `Attachments/`).
+- **App-Lifecycle, Timeouts & Fehlerbehandlung:**
+  - War Apple Pages vor der Konvertierung **nicht** gestartet und sind nach dem Schließen des temporären Dokuments keine weiteren Dokumente offen, beendet AntiMark Pages sauber (`quit`). Bereits geöffnete Benutzerdokumente in Pages bleiben stets unberührt.
+  - Harter Prozess-Timeout von **30 Sekunden** pro `osascript`-Lauf mit deterministischem Prozess-Abbruch (`SIGTERM`/`SIGKILL`) und Temp-Cleanup.
+  - Klare Fehlerbehandlung & Hinweisdialoge bei fehlendem `pandoc`, fehlendem Apple Pages, verweigerter macOS-Automation-Berechtigung (`NSAppleEventsUsageDescription` / TCC `-1743` inkl. Direkt-Button zu *Systemeinstellungen → Datenschutz & Sicherheit → Automation*), ungültigen/defekten sowie passwortgeschützten `.pages`-Dateien.
+- **Qualitätssicherung (Vorab-Testmatrix T1–T7):**
+  - Unit-/Mock-Tests (T1–T3) in `DocumentIOTests` + echte Live-Artefakt-E2E-Tests (T4–T7) in `AntiMarkTests`, standardmäßig aktiv in `./scripts/verify.sh`.
+
+## 5. Architektur-Anforderungen
 - **Erweiterbarkeit:** Saubere Trennung von Core-Logik (`CoreMarkdown`), Dateisystem/Adaptern (`DocumentIO`) und UI (`AntiMarkApp`), sodass Im-/Export-Formate als austauschbare Adapter gepflegt und erweitert werden können, ohne den Editor-Kern zu verändern.
