@@ -277,12 +277,147 @@ public struct PandocExportAdapter: DocumentExportAdapter {
                 stderr: stderr.trimmingCharacters(in: .whitespacesAndNewlines)
             )
         }
+
+        // Normalize Pandoc's built-in Windows-only fonts (Aptos, Aptos Display, Consolas, Calibri, Cambria)
+        // to native macOS system fonts when no user-specified --reference-doc template was provided.
+        if request.format == .docx, request.referenceDocumentURL == nil {
+            try DocxMacOSFontNormalizer.normalizeFontsIfNeeded(at: request.destinationURL)
+        }
     }
 
     public func exportAsync(_ request: DocumentExportRequest) async throws {
         try await Task.detached(priority: .userInitiated) {
             try self.export(request)
         }.value
+    }
+}
+
+/// Replaces Pandoc's default Windows-only Office fonts (`Aptos`, `Aptos Display`, `Consolas`,
+/// `Calibri`, `Cambria`) inside generated OOXML style/theme/fontTable parts with native macOS
+/// system fonts (`Helvetica Neue`, `Menlo`, `Georgia`) so Apple Pages and macOS Word open exported
+/// `.docx` and `.pages` files cleanly without missing-font warnings.
+public enum DocxMacOSFontNormalizer {
+    /// Ordered longest-first so `"Aptos Display"` and `"Cambria Math"` match before `"Aptos"` / `"Cambria"`.
+    public static let fontReplacements: [(from: String, to: String)] = [
+        ("Aptos Display", "Helvetica Neue"),
+        ("Aptos", "Helvetica Neue"),
+        ("Calibri", "Helvetica Neue"),
+        ("Consolas", "Menlo"),
+        ("Cambria Math", "Georgia"),
+        ("Cambria", "Georgia")
+    ]
+
+    private static let targetEntries = [
+        "word/theme/theme1.xml",
+        "word/styles.xml",
+        "word/fontTable.xml"
+    ]
+
+    private static let zipMagic = Data([0x50, 0x4B, 0x03, 0x04])
+    private static let fontBlockRegex = try! NSRegularExpression(
+        pattern: #"[ \t]*<w:font\b[^>]*\bw:name="([^"]+)"[^>]*>[\s\S]*?</w:font>[ \t]*\r?\n?"#
+    )
+
+    /// Pure XML font attribute normalizer for OOXML parts (`theme1.xml`, `styles.xml`, `fontTable.xml`).
+    public static func normalizeXML(_ xml: String, deduplicateFontTable: Bool = false) -> String {
+        var result = xml
+        for mapping in fontReplacements {
+            result = result.replacingOccurrences(of: "=\"\(mapping.from)\"", with: "=\"\(mapping.to)\"")
+            result = result.replacingOccurrences(of: "='\(mapping.from)'", with: "='\(mapping.to)'")
+        }
+        if deduplicateFontTable {
+            result = deduplicateFontTableEntries(in: result)
+        }
+        return result
+    }
+
+    /// Normalizes a generated `.docx` ZIP archive in-place. Safely returns without modifying
+    /// non-ZIP files (such as mock test outputs).
+    public static func normalizeFontsIfNeeded(at docxURL: URL) throws {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: docxURL.path) else { return }
+
+        let handle = try FileHandle(forReadingFrom: docxURL)
+        let header = try handle.read(upToCount: 4) ?? Data()
+        try? handle.close()
+        guard header == zipMagic else { return }
+
+        let workDir = fm.temporaryDirectory
+            .appendingPathComponent("antimark-docx-fonts-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: workDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: workDir) }
+
+        // Extract only the font-bearing OOXML parts (ignore exit status if an optional part is absent)
+        let unzip = Process()
+        unzip.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
+        unzip.arguments = ["-q", "-o", docxURL.path] + targetEntries + ["-d", workDir.path]
+        unzip.standardOutput = Pipe()
+        unzip.standardError = Pipe()
+        try unzip.run()
+        unzip.waitUntilExit()
+
+        var modifiedEntries: [String] = []
+        for entry in targetEntries {
+            let entryURL = workDir.appendingPathComponent(entry)
+            guard fm.fileExists(atPath: entryURL.path),
+                  let original = try? String(contentsOf: entryURL, encoding: .utf8) else {
+                continue
+            }
+            let normalized = normalizeXML(
+                original,
+                deduplicateFontTable: entry == "word/fontTable.xml"
+            )
+            if normalized != original {
+                try Data(normalized.utf8).write(to: entryURL, options: .atomic)
+                modifiedEntries.append(entry)
+            }
+        }
+
+        guard !modifiedEntries.isEmpty else { return }
+
+        let zip = Process()
+        zip.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+        zip.currentDirectoryURL = workDir
+        zip.arguments = ["-q", docxURL.path] + modifiedEntries
+        zip.standardOutput = Pipe()
+        let zipErrPipe = Pipe()
+        zip.standardError = zipErrPipe
+        try zip.run()
+        let zipErrData = zipErrPipe.fileHandleForReading.readDataToEndOfFile()
+        zip.waitUntilExit()
+
+        guard zip.terminationStatus == 0 else {
+            let stderr = String(data: zipErrData, encoding: .utf8) ?? ""
+            throw AdapterError.processFailed(
+                tool: "zip",
+                exitCode: zip.terminationStatus,
+                stderr: stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+            )
+        }
+    }
+
+    private static func deduplicateFontTableEntries(in xml: String) -> String {
+        let nsXML = xml as NSString
+        let matches = fontBlockRegex.matches(in: xml, range: NSRange(location: 0, length: nsXML.length))
+        guard !matches.isEmpty else { return xml }
+
+        var seenNames: Set<String> = []
+        var rangesToRemove: [NSRange] = []
+        for match in matches {
+            let name = nsXML.substring(with: match.range(at: 1))
+            if !seenNames.insert(name).inserted {
+                rangesToRemove.append(match.range)
+            }
+        }
+        guard !rangesToRemove.isEmpty else { return xml }
+
+        var output = xml
+        for range in rangesToRemove.reversed() {
+            if let swiftRange = Range(range, in: output) {
+                output.removeSubrange(swiftRange)
+            }
+        }
+        return output
     }
 }
 
