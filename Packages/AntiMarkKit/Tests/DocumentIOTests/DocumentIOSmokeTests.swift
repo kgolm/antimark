@@ -750,6 +750,140 @@ struct DocumentIOTests {
         #expect(FileManager.default.fileExists(atPath: importDir.appendingPathComponent("Attachments/diagram.png").path))
     }
 
+    // MARK: - V1.2.1 macOS Export Font Normalization Tests (F1–F3)
+
+    @Test("F1: DocxMacOSFontNormalizer maps Windows Office fonts to macOS system fonts and deduplicates fontTable.xml")
+    func docxFontNormalizerUnitF1() {
+        let themeXML = """
+        <a:majorFont><a:latin typeface="Aptos Display"/></a:majorFont>
+        <a:minorFont><a:latin typeface="Aptos"/></a:minorFont>
+        """
+        let normalizedTheme = DocxMacOSFontNormalizer.normalizeXML(themeXML)
+        #expect(normalizedTheme.contains("typeface=\"Helvetica Neue\""))
+        #expect(!normalizedTheme.contains("Aptos"))
+
+        let stylesXML = """
+        <w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/>
+        <w:t>Literal text mentioning Aptos and Consolas stays intact.</w:t>
+        """
+        let normalizedStyles = DocxMacOSFontNormalizer.normalizeXML(stylesXML)
+        #expect(normalizedStyles.contains("w:ascii=\"Menlo\""))
+        #expect(normalizedStyles.contains("w:hAnsi=\"Menlo\""))
+        #expect(normalizedStyles.contains("Literal text mentioning Aptos and Consolas stays intact."))
+
+        let fontTableXML = """
+        <w:fonts>
+          <w:font w:name="Aptos"><w:family w:val="swiss"/></w:font>
+          <w:font w:name="Aptos Display"><w:family w:val="swiss"/></w:font>
+          <w:font w:name="Calibri"><w:family w:val="swiss"/></w:font>
+          <w:font w:name="Cambria"><w:family w:val="roman"/></w:font>
+          <w:font w:name="Cambria Math"><w:family w:val="roman"/></w:font>
+          <w:font w:name="Times New Roman"><w:family w:val="roman"/></w:font>
+        </w:fonts>
+        """
+        let normalizedTable = DocxMacOSFontNormalizer.normalizeXML(fontTableXML, deduplicateFontTable: true)
+        #expect(!normalizedTable.contains("Aptos"))
+        #expect(!normalizedTable.contains("Calibri"))
+        #expect(!normalizedTable.contains("Cambria"))
+        #expect(normalizedTable.components(separatedBy: "w:name=\"Helvetica Neue\"").count - 1 == 1)
+        #expect(normalizedTable.components(separatedBy: "w:name=\"Georgia\"").count - 1 == 1)
+        #expect(normalizedTable.contains("w:name=\"Times New Roman\""))
+    }
+
+    @Test("F2 & F3: Custom --reference-doc preserves user fonts and non-ZIP mock outputs remain untouched")
+    func docxFontNormalizerRespectsReferenceDocAndNonZipF2F3() throws {
+        let tempDir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        // F3: Non-ZIP file must be a safe no-op
+        let mockOutput = tempDir.appendingPathComponent("mock.docx")
+        try Data("MOCK_OUTPUT".utf8).write(to: mockOutput)
+        try DocxMacOSFontNormalizer.normalizeFontsIfNeeded(at: mockOutput)
+        #expect(try String(contentsOf: mockOutput, encoding: .utf8) == "MOCK_OUTPUT")
+
+        // F2: Real minimal DOCX ZIP emitted by a mock Pandoc script
+        let zipSeedDir = tempDir.appendingPathComponent("zip-seed", isDirectory: true)
+        try FileManager.default.createDirectory(
+            at: zipSeedDir.appendingPathComponent("word/theme", isDirectory: true),
+            withIntermediateDirectories: true
+        )
+        try "<a:latin typeface=\"Aptos Display\"/><a:latin typeface=\"Aptos\"/>"
+            .write(to: zipSeedDir.appendingPathComponent("word/theme/theme1.xml"), atomically: true, encoding: .utf8)
+        try "<w:rFonts w:ascii=\"Consolas\" w:hAnsi=\"Consolas\"/>"
+            .write(to: zipSeedDir.appendingPathComponent("word/styles.xml"), atomically: true, encoding: .utf8)
+        try "<w:fonts><w:font w:name=\"Aptos\"></w:font><w:font w:name=\"Aptos Display\"></w:font></w:fonts>"
+            .write(to: zipSeedDir.appendingPathComponent("word/fontTable.xml"), atomically: true, encoding: .utf8)
+
+        let seedDocx = tempDir.appendingPathComponent("seed.docx")
+        let zipProc = Process()
+        zipProc.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+        zipProc.currentDirectoryURL = zipSeedDir
+        zipProc.arguments = ["-q", "-r", seedDocx.path, "word"]
+        try zipProc.run()
+        zipProc.waitUntilExit()
+        #expect(zipProc.terminationStatus == 0)
+
+        let mockPandoc = try makeMockPandocScript(
+            in: tempDir,
+            name: "mock-pandoc-zip.sh",
+            body: """
+            OUT=""
+            PREV=""
+            for arg in "$@"; do
+              if [ "$PREV" = "-o" ]; then OUT="$arg"; fi
+              PREV="$arg"
+            done
+            cp "\(seedDocx.path)" "$OUT"
+            """
+        )
+
+        let exporter = PandocExportAdapter(executableSearchPaths: [mockPandoc.path])
+
+        // 1. Default export (referenceDocumentURL == nil) → fonts normalized
+        let defaultOut = tempDir.appendingPathComponent("default.docx")
+        try exporter.export(DocumentExportRequest(
+            markdown: "# Heading\n\n`code`\n",
+            destinationURL: defaultOut,
+            format: .docx,
+            referenceDocumentURL: nil
+        ))
+        let defaultStyles = try readZipEntryText(at: defaultOut, entry: "word/styles.xml")
+        let defaultTheme = try readZipEntryText(at: defaultOut, entry: "word/theme/theme1.xml")
+        let defaultTable = try readZipEntryText(at: defaultOut, entry: "word/fontTable.xml")
+        #expect(defaultStyles.contains("Menlo"))
+        #expect(!defaultStyles.contains("Consolas"))
+        #expect(defaultTheme.contains("Helvetica Neue"))
+        #expect(!defaultTheme.contains("Aptos"))
+        #expect(!defaultTable.contains("Aptos"))
+
+        // 2. Custom --reference-doc → user template fonts preserved untouched
+        let customRef = tempDir.appendingPathComponent("Corporate.docx")
+        try Data("REF".utf8).write(to: customRef)
+        let customOut = tempDir.appendingPathComponent("custom.docx")
+        try exporter.export(DocumentExportRequest(
+            markdown: "# Heading\n\n`code`\n",
+            destinationURL: customOut,
+            format: .docx,
+            referenceDocumentURL: customRef
+        ))
+        let customStyles = try readZipEntryText(at: customOut, entry: "word/styles.xml")
+        let customTheme = try readZipEntryText(at: customOut, entry: "word/theme/theme1.xml")
+        #expect(customStyles.contains("Consolas"))
+        #expect(customTheme.contains("Aptos Display"))
+    }
+
+    private func readZipEntryText(at zipURL: URL, entry: String) throws -> String {
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
+        proc.arguments = ["-p", zipURL.path, entry]
+        let pipe = Pipe()
+        proc.standardOutput = pipe
+        try proc.run()
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        proc.waitUntilExit()
+        return String(data: data, encoding: .utf8) ?? ""
+    }
+
     private func makeMockPagesAppBundle(
         in dir: URL,
         appName: String,

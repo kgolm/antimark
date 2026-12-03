@@ -571,6 +571,18 @@ final class AntiMarkTests: XCTestCase {
             XCTAssertTrue(FileManager.default.fileExists(atPath: copiedFile.path), "DOCX export must copy attachment: \(filename)")
         }
 
+        // F4: Real DOCX export without --reference-doc must contain macOS system fonts and zero missing Windows fonts
+        let docxTheme = try readZipEntry(at: docxOutURL, entryPath: "word/theme/theme1.xml")
+        let docxStyles = try readZipEntry(at: docxOutURL, entryPath: "word/styles.xml")
+        let docxFontTable = try readZipEntry(at: docxOutURL, entryPath: "word/fontTable.xml")
+        XCTAssertTrue(docxTheme.contains("Helvetica Neue"), "F4: Default DOCX theme must use Helvetica Neue")
+        XCTAssertTrue(docxStyles.contains("Menlo"), "F4: Default DOCX monospace style must use Menlo")
+        for xml in [docxTheme, docxStyles, docxFontTable] {
+            XCTAssertFalse(xml.contains("Aptos"), "F4: Default DOCX must not reference missing Windows font Aptos")
+            XCTAssertFalse(xml.contains("Consolas"), "F4: Default DOCX must not reference missing Windows font Consolas")
+            XCTAssertFalse(xml.contains("Calibri"), "F4: Default DOCX must not reference missing Windows font Calibri")
+        }
+
         // 4. EXPORT RTF into a separate directory with copyAttachments = true
         let rtfDir = workspace.appendingPathComponent("export-rtf", isDirectory: true)
         let rtfOutURL = rtfDir.appendingPathComponent("Attachments Note.rtf")
@@ -727,6 +739,11 @@ final class AntiMarkTests: XCTestCase {
             let copiedFile = exportPagesDir.appendingPathComponent("Attachments/\(filename)")
             XCTAssertTrue(FileManager.default.fileExists(atPath: copiedFile.path), "T4: Export must copy attachment \(filename)")
         }
+
+        // F5: Exported .pages package must not reference missing Windows fonts (Aptos / Consolas)
+        let pagesArchiveBytes = try Data(contentsOf: pagesOutURL)
+        XCTAssertNil(pagesArchiveBytes.range(of: Data("Aptos".utf8)), "F5: Exported .pages must not contain Aptos font references")
+        XCTAssertNil(pagesArchiveBytes.range(of: Data("Consolas".utf8)), "F5: Exported .pages must not contain Consolas font references")
 
         // T5: Real Round-Trip Import .pages → MD into fresh directory
         let importPagesDir = workspace.appendingPathComponent("import-pages", isDirectory: true)
