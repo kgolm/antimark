@@ -291,7 +291,168 @@ public struct OSAScriptRunner: Sendable {
 /// 2. Pages 16's `open` command returns a malformed specifier (`«class     » id "..."`) that causes
 ///    `save` (-1708) or `export` (Foundation crash) to fail. We therefore ignore `open`'s return value
 ///    and locate the newly opened document by diffing document IDs (`first document whose id is ...`).
+/// 3. Pages 16 registers an opened document in `every document` before its window (`id = -1`,
+///    `visible = false`), pages, body text, and any non-blocking import warning panels (e.g. stripped
+///    `file://` links when importing `.docx`) have finished settling. Both scripts therefore:
+///    - never fall back to `document 1` (which could clobber unrelated open user documents),
+///    - wait until the target document is genuinely loaded (`pages`, `body text`, realized window ID),
+///    - close newly spawned non-document warning windows without touching pre-existing user windows,
+///    - verify output file creation and retry `close ... saving no` until all newly opened documents
+///      have actually disappeared from `every document`, and
+///    - wait for Pages to terminate after `quit` (when Pages was not previously running) so
+///      back-to-back export/import operations never race against a shutting-down process.
 enum PagesAppleScripts {
+    private static func sharedHelperHandlers(bundleIdentifier: String) -> String {
+        """
+        on waitForDocumentReady(targetDocID)
+            set docReadyStreak to 0
+            repeat 40 times
+                set docReady to false
+                set winReady to false
+                tell application id "\(bundleIdentifier)"
+                    try
+                        if (id of every document) contains targetDocID then
+                            set targetDoc to first document whose id is targetDocID
+                            set pageCount to count of pages of targetDoc
+                            if pageCount > 0 then
+                                set hasBody to false
+                                try
+                                    set hasBody to (document body of targetDoc)
+                                end try
+                                if hasBody then
+                                    set bodyLen to length of (body text of targetDoc as text)
+                                    if bodyLen >= 0 then set docReady to true
+                                else
+                                    set docReady to true
+                                end if
+                            end if
+                            if docReady then
+                                repeat with w in every window
+                                    try
+                                        if ((id of document of w) as text) is targetDocID then
+                                            if (id of w) > 0 then
+                                                set winReady to true
+                                                exit repeat
+                                            end if
+                                        end if
+                                    end try
+                                end repeat
+                            end if
+                        end if
+                    end try
+                end tell
+                if docReady and winReady then
+                    delay 0.2
+                    return true
+                end if
+                if docReady then
+                    set docReadyStreak to docReadyStreak + 1
+                    if docReadyStreak >= 10 then
+                        delay 0.2
+                        return true
+                    end if
+                end if
+                delay 0.15
+            end repeat
+            return (docReadyStreak > 0)
+        end waitForDocumentReady
+
+        on closeNewWarningWindows(beforeIDs, beforeWinIDs, keepDocID)
+            tell application id "\(bundleIdentifier)"
+                try
+                    set curWins to every window
+                    repeat with w in curWins
+                        try
+                            set wid to id of w
+                            if beforeWinIDs does not contain wid then
+                                set wDocID to ""
+                                try
+                                    set wDocID to (id of document of w) as text
+                                end try
+                                set isProtected to false
+                                if wDocID is not "" then
+                                    if beforeIDs contains wDocID then set isProtected to true
+                                    if keepDocID is not "" and wDocID is keepDocID then set isProtected to true
+                                end if
+                                if not isProtected then
+                                    try
+                                        close w
+                                    end try
+                                end if
+                            end if
+                        end try
+                    end repeat
+                end try
+            end tell
+        end closeNewWarningWindows
+
+        on cleanupOpenedArtifacts(beforeIDs, beforeWinIDs, targetDocID, openedByScript)
+            set keepDocID to ""
+            if not openedByScript then set keepDocID to targetDocID
+
+            repeat 25 times
+                my closeNewWarningWindows(beforeIDs, beforeWinIDs, keepDocID)
+                set stillHasNewDoc to false
+                tell application id "\(bundleIdentifier)"
+                    try
+                        set curDocs to every document
+                        repeat with cand in curDocs
+                            try
+                                set cid to (id of cand) as text
+                                if beforeIDs does not contain cid then
+                                    set stillHasNewDoc to true
+                                    try
+                                        close cand saving no
+                                    end try
+                                end if
+                            end try
+                        end repeat
+                    end try
+                end tell
+                if not stillHasNewDoc then exit repeat
+                delay 0.2
+            end repeat
+
+            my closeNewWarningWindows(beforeIDs, beforeWinIDs, keepDocID)
+        end cleanupOpenedArtifacts
+
+        on waitForFileExists(targetPosix)
+            repeat 25 times
+                try
+                    set checkAlias to (POSIX file targetPosix) as alias
+                    return true
+                end try
+                delay 0.2
+            end repeat
+            return false
+        end waitForFileExists
+
+        on quitIfClean(wasRunning)
+            if not wasRunning then
+                set didQuit to false
+                try
+                    tell application id "\(bundleIdentifier)"
+                        set remainingDocs to {}
+                        try
+                            set remainingDocs to every document
+                        end try
+                        if (count of remainingDocs) is 0 then
+                            quit
+                            set didQuit to true
+                        end if
+                    end tell
+                end try
+                if didQuit then
+                    repeat 25 times
+                        if not (application id "\(bundleIdentifier)" is running) then exit repeat
+                        delay 0.2
+                    end repeat
+                end if
+            end if
+        end quitIfClean
+        """
+    }
+
     static func exportDocxToPages(bundleIdentifier: String) -> String {
         """
         on run argv
@@ -301,6 +462,7 @@ enum PagesAppleScripts {
             set outFile to POSIX file outputPosix
             set wasRunning to (application id "\(bundleIdentifier)" is running)
             set beforeIDs to {}
+            set beforeWinIDs to {}
             set targetDocID to ""
             set errText to ""
             set errCode to 0
@@ -309,12 +471,17 @@ enum PagesAppleScripts {
                 tell application id "\(bundleIdentifier)"
                     if not wasRunning then
                         run
-                        delay 0.4
+                        delay 0.5
                     end if
                     try
                         set beforeIDs to (id of every document)
                     on error
                         set beforeIDs to {}
+                    end try
+                    try
+                        set beforeWinIDs to (id of every window)
+                    on error
+                        set beforeWinIDs to {}
                     end try
 
                     open inFile
@@ -323,7 +490,7 @@ enum PagesAppleScripts {
                         try
                             set curDocs to every document
                             repeat with cand in curDocs
-                                set cid to id of cand
+                                set cid to (id of cand) as text
                                 if beforeIDs does not contain cid then
                                     set targetDocID to cid
                                     exit repeat
@@ -333,47 +500,43 @@ enum PagesAppleScripts {
                         if targetDocID is not "" then exit repeat
                         delay 0.2
                     end repeat
-
-                    if targetDocID is "" then
-                        set targetDoc to document 1
-                    else
-                        set targetDoc to first document whose id is targetDocID
-                    end if
-
-                    save targetDoc in outFile
-                    close targetDoc saving no
-                    set targetDocID to ""
                 end tell
+
+                if targetDocID is "" then
+                    error "Apple Pages did not open the staged DOCX document in time." number -1712
+                end if
+
+                set isReady to my waitForDocumentReady(targetDocID)
+                if not isReady then
+                    error "Apple Pages opened the staged DOCX document, but it did not finish loading in time." number -1712
+                end if
+
+                my closeNewWarningWindows(beforeIDs, beforeWinIDs, targetDocID)
+
+                tell application id "\(bundleIdentifier)"
+                    set targetDoc to first document whose id is targetDocID
+                    save targetDoc in outFile
+                end tell
+
+                my waitForFileExists(outputPosix)
+                my cleanupOpenedArtifacts(beforeIDs, beforeWinIDs, targetDocID, true)
+                set targetDocID to ""
             on error eMsg number eNum
                 set errText to eMsg
                 set errCode to eNum
                 try
-                    tell application id "\(bundleIdentifier)"
-                        if targetDocID is not "" then
-                            close (first document whose id is targetDocID) saving no
-                        end if
-                    end tell
+                    my cleanupOpenedArtifacts(beforeIDs, beforeWinIDs, targetDocID, true)
                 end try
             end try
 
-            if (not wasRunning) then
-                try
-                    tell application id "\(bundleIdentifier)"
-                        set remainingDocs to {}
-                        try
-                            set remainingDocs to every document
-                        end try
-                        if (count of remainingDocs) is 0 then
-                            quit
-                        end if
-                    end tell
-                end try
-            end if
+            my quitIfClean(wasRunning)
 
             if errCode is not 0 then
                 error errText number errCode
             end if
         end run
+
+        \(sharedHelperHandlers(bundleIdentifier: bundleIdentifier))
         """
     }
 
@@ -383,10 +546,13 @@ enum PagesAppleScripts {
             set inputPosix to item 2 of argv
             set outputPosix to item 3 of argv
             set inFile to (POSIX file inputPosix) as alias
+            set inCanonicalPosix to POSIX path of inFile
             set outFile to POSIX file outputPosix
             set wasRunning to (application id "\(bundleIdentifier)" is running)
             set beforeIDs to {}
+            set beforeWinIDs to {}
             set targetDocID to ""
+            set openedByScript to false
             set errText to ""
             set errCode to 0
 
@@ -394,71 +560,94 @@ enum PagesAppleScripts {
                 tell application id "\(bundleIdentifier)"
                     if not wasRunning then
                         run
-                        delay 0.4
+                        delay 0.5
                     end if
                     try
                         set beforeIDs to (id of every document)
                     on error
                         set beforeIDs to {}
                     end try
+                    try
+                        set beforeWinIDs to (id of every window)
+                    on error
+                        set beforeWinIDs to {}
+                    end try
 
-                    open inFile
-
-                    repeat 60 times
-                        try
-                            set curDocs to every document
-                            repeat with cand in curDocs
-                                set cid to id of cand
-                                if beforeIDs does not contain cid then
-                                    set targetDocID to cid
-                                    exit repeat
+                    -- Reuse document if the exact target .pages file is already open (never close it afterwards)
+                    try
+                        repeat with cand in every document
+                            try
+                                set candFile to file of cand
+                                if candFile is not missing value then
+                                    if (POSIX path of candFile) is inCanonicalPosix then
+                                        set targetDocID to (id of cand) as text
+                                        exit repeat
+                                    end if
                                 end if
-                            end repeat
-                        end try
-                        if targetDocID is not "" then exit repeat
-                        delay 0.2
-                    end repeat
+                            end try
+                        end repeat
+                    end try
 
                     if targetDocID is "" then
-                        set targetDoc to document 1
-                    else
-                        set targetDoc to first document whose id is targetDocID
-                    end if
+                        set openedByScript to true
+                        open inFile
 
-                    export targetDoc to outFile as Microsoft Word
-                    close targetDoc saving no
-                    set targetDocID to ""
+                        repeat 60 times
+                            try
+                                set curDocs to every document
+                                repeat with cand in curDocs
+                                    set cid to (id of cand) as text
+                                    if beforeIDs does not contain cid then
+                                        set targetDocID to cid
+                                        exit repeat
+                                    end if
+                                end repeat
+                            end try
+                            if targetDocID is not "" then exit repeat
+                            delay 0.2
+                        end repeat
+                    end if
                 end tell
+
+                if targetDocID is "" then
+                    error "Apple Pages did not open the Pages document in time." number -1712
+                end if
+
+                set isReady to my waitForDocumentReady(targetDocID)
+                if not isReady then
+                    error "Apple Pages opened the Pages document, but it did not finish loading in time." number -1712
+                end if
+
+                my closeNewWarningWindows(beforeIDs, beforeWinIDs, targetDocID)
+
+                tell application id "\(bundleIdentifier)"
+                    set targetDoc to first document whose id is targetDocID
+                    export targetDoc to outFile as Microsoft Word
+                end tell
+
+                my waitForFileExists(outputPosix)
+                if openedByScript then
+                    my cleanupOpenedArtifacts(beforeIDs, beforeWinIDs, targetDocID, true)
+                else
+                    my closeNewWarningWindows(beforeIDs, beforeWinIDs, targetDocID)
+                end if
+                set targetDocID to ""
             on error eMsg number eNum
                 set errText to eMsg
                 set errCode to eNum
                 try
-                    tell application id "\(bundleIdentifier)"
-                        if targetDocID is not "" then
-                            close (first document whose id is targetDocID) saving no
-                        end if
-                    end tell
+                    my cleanupOpenedArtifacts(beforeIDs, beforeWinIDs, targetDocID, openedByScript)
                 end try
             end try
 
-            if (not wasRunning) then
-                try
-                    tell application id "\(bundleIdentifier)"
-                        set remainingDocs to {}
-                        try
-                            set remainingDocs to every document
-                        end try
-                        if (count of remainingDocs) is 0 then
-                            quit
-                        end if
-                    end tell
-                end try
-            end if
+            my quitIfClean(wasRunning)
 
             if errCode is not 0 then
                 error errText number errCode
             end if
         end run
+
+        \(sharedHelperHandlers(bundleIdentifier: bundleIdentifier))
         """
     }
 }

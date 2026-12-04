@@ -5,9 +5,9 @@
 - **Installiertes Release-Build:** `/Applications/AntiMark.app` (Version `1.2.0`, signaturgeprüft via `codesign --verify --deep --strict`)
 - **Build- / Teststatus:**
   - `./scripts/verify.sh`: **GRÜN** (0 eigene Warnings/Errors)
-  - `swift test --package-path Packages/AntiMarkKit`: **GRÜN** (`CoreMarkdownTests` 17/17, `DocumentIOTests` 18/18 inkl. T1–T3 & F1–F3)
-  - `xcodebuild test`: **GRÜN** (`AntiMarkTests` 17/17 inkl. 8-Punkt-V1.1-E2E-Matrix, Live-Pages-E2E-Matrix T4–T7 & Font-E2E F4–F5, `AntiMarkUITests` 1/1)
-  - **Gesamt:** 53/53 automatisierte Tests grün
+  - `swift test --package-path Packages/AntiMarkKit`: **GRÜN** (`CoreMarkdownTests` 17/17, `DocumentIOTests` 19/19 inkl. T1–T3, F1–F3 & Pages-16-Script-Readiness/Cleanup-Regressionstest)
+  - `xcodebuild test`: **GRÜN** (`AntiMarkTests` 17/17 inkl. 8-Punkt-V1.1-E2E-Matrix, Live-Pages-E2E-Matrix T4–T7 mit Open-Document-Leak-Check & Font-E2E F4–F5, `AntiMarkUITests` 1/1)
+  - **Gesamt:** 54/54 automatisierte Tests grün
 
 ## Abgeschlossene Meilensteine
 - [x] **V1.0 MVP + App-Icon + Verification-Harness (`b57175e`, formal abgenommen):**

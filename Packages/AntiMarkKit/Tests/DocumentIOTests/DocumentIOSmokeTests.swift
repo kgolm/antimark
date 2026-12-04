@@ -872,6 +872,59 @@ struct DocumentIOTests {
         #expect(customTheme.contains("Aptos Display"))
     }
 
+    @Test("Pages 16 AppleScripts wait for document readiness, clean up warning windows/docs, never fall back to document 1, and compile cleanly")
+    func pagesAppleScriptsReadinessAndCleanupInvariants() throws {
+        let bundleID = PagesLocator.resolveInstallation()?.bundleIdentifier ?? "com.apple.Pages"
+        let exportScript = PagesAppleScripts.exportDocxToPages(bundleIdentifier: bundleID)
+        let importScript = PagesAppleScripts.exportPagesToDocx(bundleIdentifier: bundleID)
+
+        for script in [exportScript, importScript] {
+            // Negative assertion: never fall back to document 1 (would clobber unrelated open user documents)
+            #expect(!script.contains("set targetDoc to document 1"))
+
+            // Readiness & deterministic cleanup invariants
+            #expect(script.contains("waitForDocumentReady"))
+            #expect(script.contains("count of pages of targetDoc"))
+            #expect(script.contains("body text of targetDoc"))
+            #expect(script.contains("closeNewWarningWindows"))
+            #expect(script.contains("cleanupOpenedArtifacts"))
+            #expect(script.contains("waitForFileExists"))
+            #expect(script.contains("quitIfClean"))
+            #expect(script.contains("beforeWinIDs"))
+        }
+
+        // Import script must preserve already-open user documents without closing them
+        #expect(importScript.contains("openedByScript"))
+
+        // Compile both scripts with macOS's real AppleScript compiler when Pages is installed locally
+        if let installed = PagesLocator.resolveInstallation(),
+           FileManager.default.isExecutableFile(atPath: "/usr/bin/osacompile") {
+            let tempDir = try makeTempDirectory()
+            defer { try? FileManager.default.removeItem(at: tempDir) }
+
+            for (name, source) in [
+                ("export-docx-to-pages", PagesAppleScripts.exportDocxToPages(bundleIdentifier: installed.bundleIdentifier)),
+                ("export-pages-to-docx", PagesAppleScripts.exportPagesToDocx(bundleIdentifier: installed.bundleIdentifier))
+            ] {
+                let srcURL = tempDir.appendingPathComponent("\(name).applescript")
+                let outURL = tempDir.appendingPathComponent("\(name).scpt")
+                try Data(source.utf8).write(to: srcURL)
+
+                let proc = Process()
+                proc.executableURL = URL(fileURLWithPath: "/usr/bin/osacompile")
+                proc.arguments = ["-o", outURL.path, srcURL.path]
+                let errPipe = Pipe()
+                proc.standardError = errPipe
+                try proc.run()
+                let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
+                proc.waitUntilExit()
+
+                let errText = String(data: errData, encoding: .utf8) ?? ""
+                #expect(proc.terminationStatus == 0, "osacompile failed for \(name): \(errText)")
+            }
+        }
+    }
+
     private func readZipEntryText(at zipURL: URL, entry: String) throws -> String {
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")

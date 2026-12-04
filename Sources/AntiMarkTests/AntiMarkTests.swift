@@ -701,9 +701,13 @@ final class AntiMarkTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: corruptOutMD.path), "T7: Must not create corrupt .md file")
 
         // T4–T6 exercise real local Apple Pages + Pandoc when both are installed
-        guard pagesExporter.isAvailable(), pagesImporter.isAvailable() else {
+        guard pagesExporter.isAvailable(),
+              pagesImporter.isAvailable(),
+              let installedPages = pagesExporter.resolvedPagesInstallation() else {
             return
         }
+
+        let initialOpenPagesDocs = listOpenPagesDocumentNames(bundleIdentifier: installedPages.bundleIdentifier)
 
         let expectedAttachments = [
             "33333333-4444-5555-6666-777777777777.pdf",
@@ -722,6 +726,14 @@ final class AntiMarkTests: XCTestCase {
             format: .pages,
             copyAttachments: true
         ))
+
+        // Regression check: T4 export must close staging / exported document cleanly before T5 begins
+        let openDocsAfterT4 = listOpenPagesDocumentNames(bundleIdentifier: installedPages.bundleIdentifier)
+        XCTAssertEqual(
+            openDocsAfterT4,
+            initialOpenPagesDocs,
+            "T4: Pages export must not leave staging or exported documents open (before=\(initialOpenPagesDocs), after=\(openDocsAfterT4))"
+        )
 
         XCTAssertTrue(FileManager.default.fileExists(atPath: pagesOutURL.path), "T4: Exported .pages must exist")
         try PagesFileValidator.validateReadablePagesDocument(at: pagesOutURL)
@@ -799,6 +811,48 @@ final class AntiMarkTests: XCTestCase {
         ))
         XCTAssertTrue(specialImportResult.markdown.contains("Übersicht ÄÖÜ"), "T6: Must preserve umlauts on round-trip")
         XCTAssertTrue(specialImportResult.markdown.contains("Klammern"), "T6: Must preserve special characters on round-trip")
+
+        let openDocsAfterT6 = listOpenPagesDocumentNames(bundleIdentifier: installedPages.bundleIdentifier)
+        XCTAssertEqual(
+            openDocsAfterT6,
+            initialOpenPagesDocs,
+            "T6: Pages round-trip must leave pre-existing user documents intact and close all temporary test documents"
+        )
+    }
+
+    private func listOpenPagesDocumentNames(bundleIdentifier: String) -> [String] {
+        let script = """
+        if application id "\(bundleIdentifier)" is running then
+            tell application id "\(bundleIdentifier)"
+                set AppleScript's text item delimiters to linefeed
+                try
+                    return (name of every document) as text
+                on error
+                    return ""
+                end try
+            end tell
+        else
+            return ""
+        end if
+        """
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        process.arguments = ["-e", script]
+        let outPipe = Pipe()
+        process.standardOutput = outPipe
+        process.standardError = Pipe()
+        do {
+            try process.run()
+            let data = outPipe.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            guard process.terminationStatus == 0 else { return [] }
+            return (String(data: data, encoding: .utf8) ?? "")
+                .components(separatedBy: .newlines)
+                .filter { !$0.isEmpty }
+                .sorted()
+        } catch {
+            return []
+        }
     }
 
     private func readZipEntry(at zipURL: URL, entryPath: String) throws -> String {
