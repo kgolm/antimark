@@ -1,31 +1,29 @@
 # Projektstatus: AntiMark
 
 ## Git-Stand
-- **Aktueller Branch:** `main` (V1.3 formal abgenommen, Basis-Commits `1525aa7` / `90d5dd2`, Tag `v1.3.0` – bereit für **V1.4 / Lokalisierung**)
-- **Installiertes Release-Build:** `/Applications/AntiMark.app` (Version `1.3.0`, Build `4`, inkl. Regex-Rezepttabelle in der In-App-Hilfe & Pages-16-Kaltstart-Fix, signaturgeprüft via `codesign --verify --deep --strict`)
+- **Aktueller Branch:** `main` (inkl. gemergtem `feat/v1.4-agentic-workflow-polish` – bereit für manuelle Abnahme & Tagging von **V1.4**)
+- **App-Version in `Info.plist`:** `1.4.0` (Build `5`; Release-Build installiert unter `/Applications/AntiMark.app`)
 - **Build- / Teststatus:**
   - `./scripts/verify.sh`: **GRÜN** (0 eigene Warnings/Errors)
-  - `swift test --package-path Packages/AntiMarkKit`: **GRÜN** (`CoreMarkdownTests` 22/22 inkl. V13-A1, V13-A2, V13-S1, V13-S2 & V13-H1 inkl. aller 10 Regex-Rezepte; `DocumentIOTests` 21/21 inkl. T1–T3, F1–F3, Pages-16-Kaltstart/Readiness, V13-A3 & V13-S3)
-  - `xcodebuild test`: **GRÜN** (`AntiMarkTests` 19/19 inkl. V1.1-E2E-Matrix, Live-Pages-E2E T4–T7, V13-A4 & V13-S4; `AntiMarkUITests` 1/1 inkl. V13-H2 Help-Window & `⌘F`-Smoke)
-  - **Gesamt:** 63/63 automatisierte Tests grün
+  - `swift test --package-path Packages/AntiMarkKit`: **GRÜN** (`CoreMarkdownTests` 26/26 inkl. V14-P1, V14-P2, V14-C1, V14-H1; `DocumentIOTests` 24/24 inkl. V14-B1, V14-E1, V14-C2)
+  - `xcodebuild test`: **GRÜN** (`AntiMarkTests` 22/22 inkl. V14-B2, V14-E2, V14-P1-Undo; `AntiMarkUITests` 1/1 inkl. `Agent`-Menü, Insert YAML Frontmatter + `⌘Z` & Help-Window)
+  - **Gesamt:** 73/73 automatisierte Tests grün
 
 ## Abgeschlossene Meilensteine
-- [x] **V1.0 MVP + App-Icon + Verification-Harness (`b57175e`, formal abgenommen):**
-  - Modulare 3-Schichten-Architektur (`CoreMarkdown`, `DocumentIO`, `AntiMarkApp`), Two-Pane-UI, Apple-Notizen-Shortcuts & `PasteboardBridge`, `FileMenuOrganizer`, Wublitz-Suite AppIcon (`DESIGN.md`), `scripts/verify.sh`, `.githooks/pre-commit`, `DECISIONS.md`.
-- [x] **V1.1 Pandoc Import/Export, Native PDF & E2E-Hardening (`v1.1.0` / `fcc66ba`, formal abgenommen):**
-  - Export/Import für PDF, DOCX, Self-Contained HTML und RTF + PDFKit-Rohtext, permanente 8-Punkt-E2E-Systemtest-Matrix, verbindliche 3-Ebenen-Teststrategie & Vorab-Testmatrix in `AGENTS.md` / `GEMINI.md` (`2d70a8b`, `72e3b99`).
-- [x] **V1.2 Apple-Pages-Bridge & macOS-Schriftnormalisierung (`v1.2.0` / `7c92b7c` + Pages-16-Hardening `f50d16d` / `90d5dd2`, formal abgenommen):**
-  - `DocumentFormat.pages`, `PagesLocator` (Pages 16 & Pages 14), `PagesFileValidator`, `OSAScriptRunner` (30 s Timeout, `argv`-Pfadübergabe, TCC-`-1743`), `DocxMacOSFontNormalizer`, Pages-16-Readiness-Gate, Warnfenster-Cleanup sowie kaltstartfestes Matching per eindeutigem Staging-Stamm (`antimark-staging-<UUID>`) bzw. kanonischem Dateipfad (`inCanonicalPosix`).
-- [x] **V1.3 Agentic-Steuerungsformate, Search & Replace / Cleanup & In-App-Hilfe (`1525aa7` + `90d5dd2`, Tag `v1.3.0`, formal abgenommen):**
-  - `SPEC.md` (Abschnitt 5), `DECISIONS.md` (ADR-010) & `README.md` aktualisiert; `.mdc` und `.prompt` registriert.
-  - `CoreMarkdown`: `YAMLFrontmatterParser` (Extraktion + rein lesender Linter + Preview/PDF-Metadaten-Karte), `XMLPromptBlockSupport` (5 Presets + Custom Tag `⌃⌘X`, zeilentreues Container-Rendering mit Innen-Markdown & HTML-Security-Denylist), `MarkdownSearchEngine` (Plain + Regex inkl. `$1`), `TextToMarkdownCleaner` (`⌃⇧⌘M`, zonenbewusst & idempotent) und `HelpContentCatalog` (100 % offline, Englisch, inkl. 10 getesteter Markdown-Regex-Rezepte).
-  - `DocumentIO`: `AgentContextBundleBuilder` & `AgentContextBundleParser` (`<documents><document path="...">...</document></documents>` mit `CDATA`-Splitting, relativen Pfaden ohne Home-Leak und `.git`/Binär-Filter).
-  - `AntiMarkApp`: Inline-Such-/Ersetzen-Leiste (`⌘F` / `⌥⌘F` / `⌘G` / `⇧⌘G` / `Esc`) mit atomarem `⌘Z`-Undo, Statusleisten-Popover für Frontmatter-Hinweise, PDF-Export-Hinweis zur *Preview.app*-Sandbox bei lokalen `Attachments/` sowie nicht-modales Offline-Hilfefenster (`⌘?`).
-  - Tests: Komplette Vorab-Testmatrix **V13-A1–A4**, **V13-S1–S4** und **V13-H1–H2** implementiert und grün in `./scripts/verify.sh`.
+- [x] **V1.0 MVP + App-Icon + Verification-Harness (`b57175e`, formal abgenommen)**
+- [x] **V1.1 Pandoc Import/Export, Native PDF & E2E-Hardening (`v1.1.0` / `fcc66ba`, formal abgenommen)**
+- [x] **V1.2 Apple-Pages-Bridge & macOS-Schriftnormalisierung (`v1.2.0` / `7c92b7c` + Pages-16-Hardening `f50d16d` / `90d5dd2`, formal abgenommen)**
+- [x] **V1.3 Agentic-Steuerungsformate, Search & Replace / Cleanup & In-App-Hilfe (`v1.3.0` / `63396d6`, formal abgenommen)**
+- [x] **V1.4 Agentic-Workflow-Polish, Bundle-Vorschau, Export-Voreinstellungen & erweitertes Cleanup (implementiert & verifiziert, bereit zur Abnahme):**
+  - `SPEC.md` (Abschnitt 6), `DECISIONS.md` (ADR-011) & `README.md` aktualisiert.
+  - `CoreMarkdown`: `AgenticSnippetTemplates` (*Insert YAML Frontmatter* `⌃⌥⌘Y` idempotent, *Structured Agent Prompt*, *Pre-Code Test Matrix*, *Agent Skill / Rule Skeleton*), erweitertes `TextToMarkdownCleaner` (`>= 3` Leerzeilen → 1 Leerzeile + sicheres Pandoc-Backslash-Unescaping außerhalb aller geschützten Zonen) sowie aktualisierter englischer `HelpContentCatalog`.
+  - `DocumentIO`: `AgentContextBundleStats` (Dateizahlen, relative `skippedItems`, Zeichen/UTF-8-Bytes & Token-Schätzung `ceil(chars/4)`) und `ExportPreferencesStore` (getrennt pro Format inkl. automatischem Stale-`--reference-doc`-Fallback).
+  - `AntiMarkApp`: Eigenes Top-Level-Menü **`Agent`**, interaktive **Agent Context Bundle Preview** vor *Save as XML…* / *Copy XML*, kurzlebiges Statusleisten-Feedback nach `⌃⌥⌘C` sowie Vorbelegung + Fallback-Hinweis im `ExportAccessoryController`.
+  - Tests: Komplette Vorab-Testmatrix **V14-P1–P2**, **V14-B1–B2**, **V14-E1–E2**, **V14-C1–C2** und **V14-H1** implementiert und grün in `./scripts/verify.sh`.
 
-## Nächste Arbeitsschritte (V1.4 / Ausbaustufen)
-1. **Gesammelte deutsche Lokalisierung** der App-UI und In-App-Hilfe (sobald der gewünschte Funktionsumfang feststeht).
-2. **Scope für V1.4** nach Kilians Vorgabe definieren (`SPEC.md` & Vorab-Testmatrix vor Code-Beginn).
+## Nächste Arbeitsschritte
+1. **Manuelle Abnahme von V1.4 durch Kilian:** Nach Freigabe Release-Tag `v1.4.0` auf `main` setzen.
+2. **V1.5 – Gesammelte deutsche Lokalisierung:** Vollständige deutsche Lokalisierung aller UI-Elemente, Dialoge und In-App-Hilfetexte (`Localizable.xcstrings` + lokalisierter `HelpContentCatalog`).
 
 ## Offene Fragen / Blocker
-- Keine – **V1.3** ist formal abgeschlossen und als `v1.3.0` getaggt.
+- Keine – bereit für die manuelle V1.4-Abnahme.

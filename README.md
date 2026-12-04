@@ -37,11 +37,12 @@ antimark/
 - **Erweiterbare Adapter-Schnittstelle & Im-/Export (V1.1 + V1.2):** `DocumentExportAdapter` / `DocumentImportAdapter` sowie `PandocExportAdapter`, `PandocImportAdapter`, `PagesExportAdapter`, `PagesImportAdapter` und `PDFKitImportAdapter` sind vollständig vom Editor-Kern entkoppelt:
   - **Export (*File → Export*):** Natives PDF (`WKWebView.createPDF` mit hellem Druck-CSS, 1:1 zur Vorschau), Word DOCX & **Apple Pages (`.pages`)** (jeweils mit optionalem `--reference-doc` direkt im Save-Dialog), Self-Contained HTML (`--standalone --embed-resources`) und RTF (`--standalone`). Alle Export-Dialoge bieten bei vorhandenem `Attachments/`-Ordner standardmäßig die Option **„Copy Attachments folder“**; Apple-Notes-`![PDF](...)`-Links werden im Export-Stream automatisch zu regulären Dateilinks umgeschrieben.
   - **Import (*File → Import…* `⇧⌘I`):** DOCX, **Apple Pages (`.pages`)**, HTML und RTF via `pandoc` (`-t gfm --wrap=none --extract-media`, konvertiert Raw-HTML-`<img>`-Tags in natives Markdown und normalisiert extrahierte Bilder direkt in `Attachments/`) sowie PDF-Rohtext seitenweise über natives `PDFKit`. Fehlt `pandoc` oder Apple Pages lokal bzw. verweigert macOS Automation (`-1743`), zeigen klare Hinweisdialoge den direkten Lösungsweg (`brew install pandoc`, Mac App Store bzw. *Systemeinstellungen → Datenschutz & Sicherheit → Automation*).
-- **Agentic-Steuerungsformate, Search/Replace & Cleanup + Offline-Hilfe (V1.3):**
-  - **YAML-Frontmatter (`--- ... ---`):** Dediziertes Syntax-Highlighting, Metadaten-Karte in Vorschau & PDF (ohne Setext-`<h2>`-Fehlinterpretation) sowie ein rein lesender Linter im Statusleisten-Popover (ungeschlossenes `---`, Tab-Einrückung, fehlender `:`, Quotes, doppelte Keys) mit Direkt-Sprung zur Zeile.
-  - **Semantische XML-Prompt-Tags & Agent-Kontext-Bundles:** Visuelles Container-Rendering für gepaarte XML-Blöcke (`<context>`, `<instructions>`, `<constraints>`, `<example>`, `<output_format>` + Custom Tags via `⌃⌘X`) unter Erhalt von Innen-Markdown & `data-line`-Scroll-Sync (HTML-Gefahren-Tags strikt gesperrt). *Copy as Agent XML Context* (`⌃⌥⌘C`) und *Export Agent Context Bundle (.xml)…* bündeln Einzel- oder Multi-Datei-/Ordner-Auswahlen in wohlgeformtes `<documents>`-XML (`CDATA`-gesichert, relative Pfade ohne Home-Leak, Filter für `.git`/Binärdateien).
-  - **Search & Replace (`⌘F` / `⌥⌘F`) + Text-to-Markdown-Bereinigung (`⌃⇧⌘M`):** Inline-Suchleiste mit Regex (`$1`-Capture-Groups), Case-Toggle und atomarem `⌘Z`-Undo sowie deterministische Bereinigung flacher Aufzählungen/Checklisten und harter Zeilenumbrüche unter striktem Schutz von YAML, Fenced Code, XML-Tags, Tabellen, Bildern und Apple-Notes-Trailing-Spaces (`  \n`).
-  - **Offline In-App-Hilfe (`⌘?`):** Nicht-modales Hilfefenster auf Basis von `CoreMarkdown` zu allen Workflows inkl. *Vorschau.app*-Sandbox-Hinweis beim PDF-Export.
+- **Agentic-Steuerungsformate, Search/Replace & Cleanup + Offline-Hilfe (V1.3 + V1.4):**
+  - **Eigenes `Agent`-Menü & Vorlagen:** Bündelt *Insert YAML Frontmatter* (`⌃⌥⌘Y`, idempotent mit Dateiname vorbelegt), *Insert Template* (*Structured Agent Prompt*, *Pre-Code Test Matrix*, *Agent Skill / Rule Skeleton*), *Wrap in XML Tag* (5 Presets + `⌃⌘X`), *Copy as Agent XML Context* (`⌃⌥⌘C` inkl. Zeichen-/Token-Feedback in der Statusleiste) und *Export Agent Context Bundle (.xml)…* (mit interaktiver **Bundle-Vorschau**: enthaltene Dateien, Skip-Liste für `.git`/Binärdateien, Zeichenzahl & grobe Token-Schätzung `~chars/4`).
+  - **YAML-Frontmatter (`--- ... ---`) & Semantische XML-Tags:** Dediziertes Syntax-Highlighting, Metadaten-Karte in Vorschau & PDF, rein lesender Linter im Statusleisten-Popover sowie `.xml-prompt-block`-Container mit erhaltenem Innen-Markdown & HTML-Security-Denylist.
+  - **Search & Replace (`⌘F` / `⌥⌘F`) + erweitertes Text-to-Markdown-Cleanup (`⌃⇧⌘M`):** Inline-Suchleiste mit Regex (`$1`-Capture-Groups), Case-Toggle und atomarem `⌘Z`-Undo; deterministische Bereinigung flacher Aufzählungen/Checklisten, harter Zeilenumbrüche, `>= 3` Leerzeilen-Kaskaden sowie sicherer Pandoc-DOCX/Pages-Backslash-Escapes unter striktem Schutz von YAML, Fenced Code, Inline-Code, Links, XML-Tags, Tabellen und Apple-Notes-Trailing-Spaces (`  \n`).
+  - **Persistente Export-Voreinstellungen (`ExportPreferencesStore`):** Merkt sich *Copy Attachments folder* und `--reference-doc` getrennt pro Export-Format inkl. automatischem Fallback-Hinweis bei verschobener/gelöschter Vorlage.
+  - **Offline In-App-Hilfe (`⌘?`):** Nicht-modales Hilfefenster auf Basis von `CoreMarkdown` zu allen Workflows inkl. 10 getesteter Markdown-Regex-Rezepte und *Preview.app*-Sandbox-Hinweis.
 
 ### Export-Formate, Anhänge & macOS-Verhalten
 
@@ -72,6 +73,7 @@ antimark/
 | **Aufzählungsliste / Nummerierte Liste** | `⌥⌘7` / `⌥⌘8` |
 | **Zitatblock (Blockquote)** | `⌘'` |
 | **Link einfügen** | `⌘K` |
+| **YAML-Frontmatter einfügen (idempotent)** | `⌃⌥⌘Y` |
 | **In Custom-XML-Tag einschließen…** | `⌃⌘X` |
 | **Text-zu-Markdown-Bereinigung** | `⌃⇧⌘M` |
 | **Suchen / Suchen & Ersetzen** | `⌘F` / `⌥⌘F` |

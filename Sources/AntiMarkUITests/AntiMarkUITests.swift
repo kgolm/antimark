@@ -115,5 +115,26 @@ final class AntiMarkUITests: XCTestCase {
         XCTAssertTrue(searchField.waitForExistence(timeout: 3), "⌘F must reveal inline Search bar")
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertEqual((editor.value as? String) ?? "", editorBeforeHelp)
+
+        // V14-H1 (UI E2E): Verify top-level `Agent` menu -> Insert YAML Frontmatter (idempotent + atomic ⌘Z undo)
+        let agentMenuBarItem = app.menuBars.menuBarItems["Agent"]
+        XCTAssertTrue(agentMenuBarItem.waitForExistence(timeout: 3), "V14-H1: Dedicated top-level Agent menu must exist")
+        agentMenuBarItem.click()
+
+        let insertFMItem = agentMenuBarItem.menus.firstMatch.menuItems["Insert YAML Frontmatter"]
+        XCTAssertTrue(insertFMItem.waitForExistence(timeout: 3))
+        insertFMItem.click()
+
+        let afterInsert = (editor.value as? String) ?? ""
+        XCTAssertTrue(afterInsert.hasPrefix("---\nname: untitled\n"), "V14-H1: Insert YAML Frontmatter must prepend valid YAML block; got: \(afterInsert)")
+
+        // Triggering Insert YAML Frontmatter a second time must never duplicate frontmatter
+        agentMenuBarItem.click()
+        insertFMItem.click()
+        XCTAssertEqual((editor.value as? String) ?? "", afterInsert, "V14-H1: Repeated Insert YAML Frontmatter must be idempotent")
+
+        // Single ⌘Z undo restores exact prior content
+        app.typeKey("z", modifierFlags: [.command])
+        XCTAssertEqual((editor.value as? String) ?? "", editorBeforeHelp, "V14-H1: Single ⌘Z must undo YAML frontmatter insertion")
     }
 }

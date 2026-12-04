@@ -995,6 +995,159 @@ final class AntiMarkTests: XCTestCase {
         XCTAssertEqual(reparsed.first?.content, initialText)
     }
 
+    // MARK: - V1.4 Bundle Preview E2E, Stale Export Preferences UI & Frontmatter Quick-Insert Undo (V14-B2, V14-E2, V14-P1)
+
+    @MainActor
+    func testAgentContextBundlePreviewAndStatusFeedbackV14B2() throws {
+        let workspace = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AntiMarkV14B2-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: workspace) }
+
+        let repoDir = workspace.appendingPathComponent("Project", isDirectory: true)
+        let gitDir = repoDir.appendingPathComponent(".git", isDirectory: true)
+        try FileManager.default.createDirectory(at: gitDir, withIntermediateDirectories: true)
+
+        let docA = "# Spec\n\nContains </document> and ]]> safely.\n"
+        let docB = "---\nname: agent\n---\n\n<instructions>\nShip V1.4.\n</instructions>\n"
+        try DocumentStore().writeText(docA, to: repoDir.appendingPathComponent("SPEC.md"))
+        try DocumentStore().writeText(docB, to: repoDir.appendingPathComponent("agent.mdc"))
+        try Data("HEAD".utf8).write(to: gitDir.appendingPathComponent("HEAD"))
+
+        let bundleResult = try AgentContextBundleBuilder().buildBundle(from: [repoDir])
+        let previewModel = AgentContextBundlePreviewModel(result: bundleResult)
+
+        XCTAssertTrue(previewModel.canExport)
+        XCTAssertEqual(previewModel.includedFileCount, 2)
+        XCTAssertEqual(previewModel.skippedCount, 1)
+        XCTAssertTrue(previewModel.headlineSummary.contains("2 files included"))
+        XCTAssertTrue(previewModel.headlineSummary.contains("1 skipped"))
+        XCTAssertTrue(previewModel.headlineSummary.contains("tokens"))
+
+        // Write real XML file to disk and verify exact 1:1 agreement via Foundation.XMLParser
+        let outXML = workspace.appendingPathComponent("context-bundle.xml")
+        try DocumentStore().writeText(bundleResult.xml, to: outXML)
+        let xmlData = try Data(contentsOf: outXML)
+        XCTAssertEqual(xmlData.count, previewModel.totalBytesUTF8)
+
+        let parsed = try AgentContextBundleParser.parse(xmlData)
+        XCTAssertEqual(parsed.count, previewModel.includedFileCount)
+        XCTAssertEqual(parsed.first(where: { $0.path == "SPEC.md" })?.content, docA)
+        XCTAssertEqual(parsed.first(where: { $0.path == "agent.mdc" })?.content, docB)
+
+        // Verify single-doc Copy as Agent XML Context (`⌃⌥⌘C`) populates transient status bar feedback with tokens
+        let controller = EditorSessionController()
+        let fakeURL = URL(fileURLWithPath: "/Users/privateuser/Work/Review.mdc")
+        controller.copyAsAgentXMLContext(documentText: docB, fileURL: fakeURL)
+        let statusMsg = try XCTUnwrap(controller.transientStatusMessage)
+        XCTAssertTrue(statusMsg.contains("Copied XML"), "V14-B2: Status feedback must confirm XML copy: \(statusMsg)")
+        XCTAssertTrue(statusMsg.contains("chars") && statusMsg.contains("tokens"), "V14-B2: Status feedback must include chars & tokens: \(statusMsg)")
+        let clipboardXML = try XCTUnwrap(NSPasteboard.general.string(forType: .string))
+        XCTAssertFalse(clipboardXML.contains("privateuser"))
+    }
+
+    @MainActor
+    func testExportAccessoryControllerPreferencesPrepopulationAndStaleFallbackV14E2() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AntiMarkV14E2-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let templateURL = tempDir.appendingPathComponent("Corporate.docx")
+        try Data("DOCX".utf8).write(to: templateURL)
+
+        // (a) Valid saved reference template + copyAttachments = false
+        let validAccessory = ExportAccessoryController(
+            showReferenceDoc: true,
+            attachmentCount: 2,
+            showPDFPreviewSandboxHint: false,
+            initialCopyAttachments: false,
+            initialReferenceURL: templateURL,
+            staleReferenceFilename: nil
+        )
+        XCTAssertFalse(validAccessory.shouldCopyAttachments, "V14-E2: Saved copyAttachments=false must pre-populate checkbox off")
+        XCTAssertEqual(validAccessory.selectedReferenceURL, templateURL)
+        let validLabels = collectLabelStrings(in: validAccessory.containerView)
+        XCTAssertTrue(validLabels.contains("Corporate.docx"))
+        let validClearButton = findButton(titled: "Clear", in: validAccessory.containerView)
+        XCTAssertEqual(validClearButton?.isEnabled, true)
+
+        // (b) Stale / deleted reference template fallback
+        let staleAccessory = ExportAccessoryController(
+            showReferenceDoc: true,
+            attachmentCount: 1,
+            showPDFPreviewSandboxHint: false,
+            initialCopyAttachments: true,
+            initialReferenceURL: nil,
+            staleReferenceFilename: "OldCorp.docx"
+        )
+        XCTAssertTrue(staleAccessory.shouldCopyAttachments)
+        XCTAssertNil(staleAccessory.selectedReferenceURL)
+        let staleLabels = collectLabelStrings(in: staleAccessory.containerView)
+        XCTAssertTrue(staleLabels.contains("None (Pandoc default)"))
+        XCTAssertTrue(
+            staleLabels.contains { $0.contains("OldCorp.docx") && $0.contains("Pandoc default") },
+            "V14-E2: Missing template must display non-blocking fallback notice; labels=\(staleLabels)"
+        )
+        let staleClearButton = findButton(titled: "Clear", in: staleAccessory.containerView)
+        XCTAssertEqual(staleClearButton?.isEnabled, false)
+    }
+
+    @MainActor
+    func testFrontmatterQuickInsertAtomicUndoAndDuplicateGuardV14P1() throws {
+        let controller = EditorSessionController()
+        let hostWindow = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 500, height: 300),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        let textView = AntiMarkTextView(frame: NSRect(x: 0, y: 0, width: 500, height: 300))
+        textView.isRichText = false
+        textView.allowsUndo = true
+        hostWindow.contentView = textView
+        controller.textView = textView
+
+        let initial = "# Agent Rules  \n"
+        var bound = initial
+        let binding = Binding<String>(get: { bound }, set: { bound = $0 })
+        textView.string = initial
+
+        let undoManager = try XCTUnwrap(textView.undoManager)
+        undoManager.groupsByEvent = false
+
+        let docURL = URL(fileURLWithPath: "/tmp/audit-skill.mdc")
+        undoManager.beginUndoGrouping()
+        controller.insertYAMLFrontmatter(documentText: binding, fileURL: docURL)
+        undoManager.endUndoGrouping()
+
+        XCTAssertTrue(textView.string.hasPrefix("---\nname: audit-skill\n"))
+        XCTAssertTrue(textView.string.hasSuffix(initial))
+
+        // Second invocation must be a no-op with helpful transient status
+        let afterFirst = textView.string
+        controller.insertYAMLFrontmatter(documentText: binding, fileURL: docURL)
+        XCTAssertEqual(textView.string, afterFirst)
+        XCTAssertEqual(controller.transientStatusMessage, "YAML frontmatter already present")
+
+        // Single Undo reverts insertion cleanly
+        undoManager.undo()
+        XCTAssertEqual(textView.string, initial)
+    }
+
+    @MainActor
+    private func findButton(titled title: String, in rootView: NSView) -> NSButton? {
+        if let btn = rootView as? NSButton, btn.title == title {
+            return btn
+        }
+        for sub in rootView.subviews {
+            if let match = findButton(titled: title, in: sub) {
+                return match
+            }
+        }
+        return nil
+    }
+
     @MainActor
     private func collectLabelStrings(in rootView: NSView) -> [String] {
         var result: [String] = []

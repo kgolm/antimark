@@ -18,7 +18,9 @@ public enum MarkdownFormattingCommand: Sendable, Equatable {
     case blockquote             // ⌘' (Toggle > prefix)
     case link(url: String?)     // ⌘K
     case wrapXMLTag(name: String) // ⌃⌘X (Wrap selection/line in semantic XML prompt tag)
-    case cleanUpTextToMarkdown  // ⌃⇧⌘M (Deterministic Text-to-Markdown recovery)
+    case cleanUpTextToMarkdown    // ⌃⇧⌘M (Deterministic Text-to-Markdown recovery)
+    case insertYAMLFrontmatter(suggestedName: String?) // ⌃⌥⌘Y (Idempotent frontmatter quick-insert)
+    case insertAgenticTemplate(AgenticTemplateKind, suggestedName: String?) // Insert structured prompt/matrix snippet
 }
 
 /// Pure result of applying a formatting transformation to Markdown text and its UTF-16 selection.
@@ -77,6 +79,10 @@ public enum MarkdownFormattingCommands {
             return wrapInXMLTag(rawName: name, in: text, selection: safeSelection)
         case .cleanUpTextToMarkdown:
             return TextToMarkdownCleaner.clean(text, selection: safeSelection)
+        case .insertYAMLFrontmatter(let suggestedName):
+            return AgenticSnippetTemplates.insertYAMLFrontmatter(into: text, suggestedName: suggestedName)
+        case .insertAgenticTemplate(let kind, let suggestedName):
+            return AgenticSnippetTemplates.insertTemplate(kind, into: text, selection: safeSelection, suggestedName: suggestedName)
         }
     }
 

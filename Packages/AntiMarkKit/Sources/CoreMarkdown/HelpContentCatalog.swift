@@ -77,6 +77,7 @@ public enum HelpContentCatalog {
         - **DOCX, Apple Pages (`.pages`), HTML & RTF:** Converted to GitHub Flavored Markdown via `pandoc` (`--extract-media`). Embedded images are normalized into a sibling `Attachments/` folder and raw HTML `<img>` tags are rewritten to clean Markdown syntax.
         - **PDF:** Extracted page-by-page as plain text via native `PDFKit` with `---` page dividers. Follow up with **Clean Up Text to Markdown (`⌃⇧⌘M`)** to recover lists and paragraphs.
         - **External Tools:** Install Pandoc via Homebrew (`brew install pandoc`). Importing or exporting `.pages` requires Apple Pages and one-time macOS Automation permission under *System Settings → Privacy & Security → Automation*.
+        - **Remembered Export Preferences:** AntiMark remembers your **Copy Attachments folder** choice and **Reference DOCX** (`--reference-doc`) independently per export format. If a saved template file is moved or deleted later, AntiMark automatically falls back to Pandoc's default styling and shows a subtle notice in the export dialog.
         """
     )
 
@@ -119,8 +120,9 @@ public enum HelpContentCatalog {
           - Consecutive tight hyphen lists (`-item1` / `-item2`, 2+ lines) → `- item1` / `- item2` (leaving isolated flags like `-v` or `-42` untouched)
           - Unicode checkboxes (`☐ `, `☑ `) → `- [ ] ` / `- [x] `
           - Parenthesized numbering (`1) `, `(1) `) → `1. `
-          - Missing blank lines around lists and broken mid-paragraph hard wraps
-        - **Protected Zones (Never Altered):** YAML frontmatter (`--- ... ---`), fenced code blocks, semantic XML tag lines, headings, tables, blockquotes, image/attachment links, and intentional Apple Notes line breaks (`  ` two trailing spaces).
+          - Missing blank lines around lists, broken mid-paragraph hard wraps, and 3+ blank-line cascades collapsed to a single blank line
+          - Safe smoothing of unnecessary Pandoc DOCX/Pages backslash-escapes (`\\'`, `\\"`, mid-line `\\-`, intraword `\\_`, `C\\#`, `2026\\.`) without altering line-start syntax triggers or paired `*` expressions
+        - **Protected Zones (Never Altered):** YAML frontmatter (`--- ... ---`), fenced code blocks, inline code spans, link URLs, semantic XML tag lines, headings, tables, blockquotes, image/attachment links, and intentional Apple Notes line breaks (`  ` two trailing spaces).
         """
     )
 
@@ -131,21 +133,22 @@ public enum HelpContentCatalog {
         markdown: """
         # AI Agent Control Formats
 
-        AntiMark natively supports `.md`, `.mdc`, and `.prompt` files used to steer AI coding assistants and LLM workflows.
+        AntiMark natively supports `.md`, `.mdc`, and `.prompt` files used to steer AI coding assistants and LLM workflows. All agent-focused commands live in the dedicated **`Agent`** menu.
 
-        ## YAML Frontmatter (`--- ... ---`)
+        ## YAML Frontmatter (`--- ... ---`) & Quick-Insert (`⌃⌥⌘Y`)
         - Leading YAML metadata blocks on line 1 are highlighted in the editor and rendered as a compact **YAML Frontmatter** summary card in the live preview and PDF export (omitted when copying Rich Text for Apple Notes, and passed untouched to Pandoc).
+        - **Quick-Insert (`⌃⌥⌘Y`):** Choose *Agent → Insert YAML Frontmatter* to prepend a valid `--- ... ---` block pre-populated with the document name (idempotent — never duplicates existing frontmatter).
         - **Non-Destructive Linter:** If frontmatter is unclosed, uses tab indentation, has unbalanced quotes, or contains duplicate keys, a subtle warning badge appears in the status bar. Click it to inspect line-numbered hints and jump directly to the affected line.
 
-        ## Semantic XML Prompt Tags (`⌃⌘X`)
-        Structure system prompts and instructions with semantic XML tags such as `<context>`, `<instructions>`, `<constraints>`, `<example>`, and `<output_format>`:
+        ## Prompt Templates & Semantic XML Prompt Tags (`⌃⌘X`)
+        - **Prompt Snippets (*Agent → Insert Template*):** Insert ready-to-use structures at the cursor — **Structured Agent Prompt** (`<role>`, `<context>`, `<task>`, `<constraints>`, `<output_format>`), **Pre-Code Test Matrix** (GFM verification table), or **Agent Skill / Rule Skeleton**.
         - **Live Preview Rendering:** Paired XML prompt blocks outside code fences render as visual callout containers while **still formatting inner Markdown** (lists, checklists, tables, code blocks, and scroll sync). Executable HTML tags (`<script>`, `<iframe>`, `<style>`, inline event handlers) remain strictly blocked/escaped.
-        - **Wrap in XML Tag:** Select text (or place the cursor on a line) and use *Format → Wrap in XML Tag* (5 presets, or **`⌃⌘X`** for a custom tag name).
+        - **Wrap in XML Tag:** Select text (or place the cursor on a line) and use *Agent → Wrap in XML Tag* (5 presets, or **`⌃⌘X`** for a custom tag name).
 
-        ## Agent Context Bundles (`<documents>`)
+        ## Agent Context Bundles (`<documents>`) & Token Estimation
         Package one or multiple project files into structured XML context for AI agents:
-        - **Copy Current Document (`⌃⌥⌘C`):** *Edit → Copy as Agent XML Context* copies `<documents><document path="File.md">...</document></documents>` to the clipboard.
-        - **Export Multi-File Bundle:** *File → Export → Agent Context Bundle (.xml)…* lets you select multiple files and/or folders, automatically computes relative paths (never leaking `/Users/...` home paths), skips hidden directories (`.git`) and binary assets, and wraps content safely in well-formed XML `CDATA` sections.
+        - **Copy Current Document (`⌃⌥⌘C`):** *Agent → Copy as Agent XML Context* immediately copies `<documents><document path="File.md">...</document></documents>` to the clipboard and displays the character count and rough token estimate (`~chars / 4`) in the status bar.
+        - **Export Multi-File Bundle with Preview:** *Agent → Export Agent Context Bundle (.xml)…* (also under *File → Export*) lets you select multiple files and/or folders, automatically computes relative paths (never leaking `/Users/...` home paths), skips hidden directories (`.git`) and binary assets, and opens a **Bundle Preview** showing included files, skipped items, total characters, and estimated tokens before saving as `.xml` or copying to the clipboard.
         """
     )
 
@@ -167,6 +170,7 @@ public enum HelpContentCatalog {
         | **Checklist / Toggle Checklist Complete** | `⇧⌘L` / `⇧⌘U` |
         | **Bulleted List / Numbered List** | `⌥⌘7` / `⌥⌘8` |
         | **Blockquote / Add Link** | `⌘'` / `⌘K` |
+        | **Insert YAML Frontmatter** | `⌃⌥⌘Y` |
         | **Wrap in Custom XML Tag…** | `⌃⌘X` |
         | **Clean Up Text to Markdown** | `⌃⇧⌘M` |
 
