@@ -36,7 +36,7 @@ public enum DocumentFormat: Sendable, Equatable, Hashable {
 
     public static func fromFileExtension(_ ext: String) -> DocumentFormat? {
         switch ext.trimmingCharacters(in: CharacterSet(charactersIn: ". ")).lowercased() {
-        case "md", "markdown", "mdown": return .markdown
+        case "md", "markdown", "mdown", "mdc", "prompt": return .markdown
         case "html", "htm": return .html
         case "pdf": return .pdf
         case "docx": return .docx

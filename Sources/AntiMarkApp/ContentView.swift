@@ -6,9 +6,15 @@ struct ContentView: View {
     let fileURL: URL?
 
     @State private var controller = EditorSessionController()
+    @State private var isShowingFrontmatterPopover = false
 
     var body: some View {
         VStack(spacing: 0) {
+            if controller.isSearchBarVisible {
+                SearchReplaceBarView(controller: controller, documentText: $document.text)
+                Divider()
+            }
+
             paneContent
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
@@ -45,11 +51,26 @@ struct ContentView: View {
                 applyFormatting: { command in
                     controller.applyFormatting(command, documentText: $document.text)
                 },
+                promptCustomXMLTag: {
+                    controller.promptAndWrapCustomXMLTag(documentText: $document.text)
+                },
+                presentSearch: { withReplace in
+                    controller.presentSearchBar(withReplace: withReplace)
+                },
+                findNext: {
+                    controller.findNextMatch()
+                },
+                findPrevious: {
+                    controller.findPreviousMatch()
+                },
                 copyAsMarkdown: {
                     controller.copyAsMarkdown(documentText: document.text)
                 },
                 copyFormattedForAppleNotes: {
                     controller.copyFormattedForAppleNotes(documentText: document.text)
+                },
+                copyAsAgentXMLContext: {
+                    controller.copyAsAgentXMLContext(documentText: document.text, fileURL: fileURL)
                 },
                 pasteAsMarkdown: {
                     controller.pasteAsMarkdown(documentText: $document.text, fileURL: fileURL)
@@ -59,6 +80,9 @@ struct ContentView: View {
                 },
                 exportDocument: { format in
                     controller.exportDocument(format: format, documentText: document.text, fileURL: fileURL)
+                },
+                exportAgentContextBundle: {
+                    controller.exportAgentContextBundle(fileURL: fileURL)
                 },
                 importDocument: {
                     controller.importDocument()
@@ -166,6 +190,13 @@ struct ContentView: View {
             Image(systemName: "link")
         }
         .help("Insert Link (⌘K)")
+
+        Button {
+            controller.presentSearchBar(withReplace: false)
+        } label: {
+            Image(systemName: "magnifyingglass")
+        }
+        .help("Find & Replace (⌘F / ⌥⌘F)")
     }
 
     private var statusBar: some View {
@@ -174,6 +205,25 @@ struct ContentView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .accessibilityIdentifier("statusBarSummary")
+
+            if !controller.frontmatterDiagnostics.isEmpty {
+                let count = controller.frontmatterDiagnostics.count
+                Button {
+                    isShowingFrontmatterPopover.toggle()
+                } label: {
+                    Label(
+                        count == 1 ? "1 YAML Issue" : "\(count) YAML Issues",
+                        systemImage: "exclamationmark.triangle.fill"
+                    )
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.orange)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("statusBarFrontmatterWarnings")
+                .popover(isPresented: $isShowingFrontmatterPopover, arrowEdge: .top) {
+                    frontmatterDiagnosticsPopover
+                }
+            }
 
             if controller.attachmentCount > 0 {
                 Label("\(controller.attachmentCount) Attachments", systemImage: "paperclip")
@@ -203,5 +253,39 @@ struct ContentView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 5)
         .background(.bar)
+    }
+
+    private var frontmatterDiagnosticsPopover: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("YAML Frontmatter Hints")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+
+            ForEach(controller.frontmatterDiagnostics) { diag in
+                Button {
+                    isShowingFrontmatterPopover = false
+                    controller.jumpToLine(diag.lineNumber)
+                } label: {
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: diag.severity == .error ? "xmark.octagon.fill" : "exclamationmark.triangle.fill")
+                            .foregroundStyle(diag.severity == .error ? .red : .orange)
+                            .font(.caption)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Line \(diag.lineNumber)")
+                                .font(.caption.weight(.semibold).monospacedDigit())
+                            Text(diag.message)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(12)
+        .frame(width: 340)
     }
 }

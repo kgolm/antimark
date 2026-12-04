@@ -6,12 +6,29 @@ import SwiftUI
 /// into the Apple Notes `Attachments/` folder while keeping plain text pastes untouched.
 final class AntiMarkTextView: NSTextView {
     var onInterceptImagePaste: (() -> Bool)?
+    var onFindAction: ((Int) -> Bool)?
 
     override func paste(_ sender: Any?) {
         if let onInterceptImagePaste, onInterceptImagePaste() {
             return
         }
         super.paste(sender)
+    }
+
+    override func performFindPanelAction(_ sender: Any?) {
+        let tag = (sender as? NSMenuItem)?.tag ?? (sender as? NSControl)?.tag ?? 1
+        if let onFindAction, onFindAction(tag) {
+            return
+        }
+        super.performFindPanelAction(sender)
+    }
+
+    override func performTextFinderAction(_ sender: Any?) {
+        let tag = (sender as? NSMenuItem)?.tag ?? (sender as? NSControl)?.tag ?? 1
+        if let onFindAction, onFindAction(tag) {
+            return
+        }
+        super.performTextFinderAction(sender)
     }
 }
 
@@ -49,8 +66,8 @@ struct MarkdownEditorView: NSViewRepresentable {
         textView.isRichText = false
         textView.importsGraphics = false
         textView.allowsUndo = true
-        textView.usesFindBar = true
-        textView.isIncrementalSearchingEnabled = true
+        textView.usesFindBar = false
+        textView.isIncrementalSearchingEnabled = false
 
         // Disable macOS smart substitutions that corrupt Markdown syntax and code fences
         textView.isAutomaticQuoteSubstitutionEnabled = false
@@ -75,6 +92,30 @@ struct MarkdownEditorView: NSViewRepresentable {
                 documentText: coordinator.parent.$text,
                 fileURL: coordinator.parent.fileURL
             )
+        }
+        textView.onFindAction = { [weak coordinator = context.coordinator] tag in
+            guard let coordinator else { return false }
+            let ctrl = coordinator.parent.controller
+            switch tag {
+            case 1: // showFindInterface
+                ctrl.presentSearchBar(withReplace: false)
+                return true
+            case 12: // showReplaceInterface
+                ctrl.presentSearchBar(withReplace: true)
+                return true
+            case 2: // nextMatch
+                ctrl.findNextMatch()
+                return true
+            case 3: // previousMatch
+                ctrl.findPreviousMatch()
+                return true
+            default:
+                return false
+            }
+        }
+        controller.onRefreshSearchHighlights = { [weak coordinator = context.coordinator, weak textView] in
+            guard let coordinator, let textView else { return }
+            coordinator.applySyntaxHighlighting(to: textView)
         }
         textView.string = text
         context.coordinator.applySyntaxHighlighting(to: textView)
@@ -279,6 +320,38 @@ struct MarkdownEditorView: NSViewRepresentable {
                         .foregroundColor: tagColor,
                         .font: Self.boldFont
                     ], range: token.range)
+                case .yamlFrontmatterDelimiter:
+                    textStorage.addAttributes([
+                        .foregroundColor: NSColor.systemPurple,
+                        .font: Self.boldFont
+                    ], range: token.range)
+                case .yamlKey:
+                    textStorage.addAttributes([
+                        .foregroundColor: NSColor.systemTeal,
+                        .font: Self.boldFont
+                    ], range: token.range)
+                case .yamlValue:
+                    textStorage.addAttribute(.foregroundColor, value: NSColor.labelColor, range: token.range)
+                case .yamlComment:
+                    textStorage.addAttributes([
+                        .foregroundColor: NSColor.secondaryLabelColor,
+                        .font: italicFont
+                    ], range: token.range)
+                case .xmlPromptTag:
+                    textStorage.addAttributes([
+                        .foregroundColor: NSColor.systemIndigo,
+                        .font: Self.boldFont
+                    ], range: token.range)
+                }
+            }
+
+            if parent.controller.isSearchBarVisible && !parent.controller.searchMatches.isEmpty {
+                let matchBg = NSColor.systemYellow.withAlphaComponent(0.28)
+                let activeBg = NSColor.systemOrange.withAlphaComponent(0.45)
+                for (idx, matchRange) in parent.controller.searchMatches.enumerated()
+                where matchRange.location >= 0 && matchRange.location + matchRange.length <= fullRange.length && matchRange.length > 0 {
+                    let bg = (parent.controller.activeSearchMatchIndex == idx) ? activeBg : matchBg
+                    textStorage.addAttribute(.backgroundColor, value: bg, range: matchRange)
                 }
             }
 

@@ -60,6 +60,16 @@ struct AntiMarkApp: App {
                         editorActions?.exportDocument(.rtf)
                     }
                     .disabled(editorActions == nil)
+
+                    Divider()
+
+                    Button("Agent Context Bundle (.xml)…") {
+                        if let editorActions {
+                            editorActions.exportAgentContextBundle()
+                        } else {
+                            ImportExportCoordinator.shared.runAgentContextBundleExportFlow(initialDirectoryURL: nil)
+                        }
+                    }
                 }
 
                 Button("Reveal Attachments in Finder") {
@@ -68,7 +78,7 @@ struct AntiMarkApp: App {
                 .disabled(editorActions == nil)
             }
 
-            // Clipboard commands tailored for Apple Notes round-trip
+            // Clipboard commands tailored for Apple Notes & AI Agent context round-trips
             CommandGroup(after: .pasteboard) {
                 Divider()
                 Button("Copy as Markdown") {
@@ -83,11 +93,48 @@ struct AntiMarkApp: App {
                 .keyboardShortcut("c", modifiers: [.option, .command])
                 .disabled(editorActions == nil)
 
+                Button("Copy as Agent XML Context") {
+                    editorActions?.copyAsAgentXMLContext()
+                }
+                .keyboardShortcut("c", modifiers: [.control, .option, .command])
+                .disabled(editorActions == nil)
+
                 Button("Paste as Markdown") {
                     editorActions?.pasteAsMarkdown()
                 }
                 .keyboardShortcut("v", modifiers: [.shift, .option, .command])
                 .disabled(editorActions == nil)
+            }
+
+            // Native Find & Replace (with Regex support)
+            CommandGroup(replacing: .textEditing) {
+                Menu("Find") {
+                    Button("Find…") {
+                        editorActions?.presentSearch(false)
+                    }
+                    .keyboardShortcut("f", modifiers: [.command])
+                    .disabled(editorActions == nil)
+
+                    Button("Find and Replace…") {
+                        editorActions?.presentSearch(true)
+                    }
+                    .keyboardShortcut("f", modifiers: [.option, .command])
+                    .disabled(editorActions == nil)
+
+                    Divider()
+
+                    Button("Find Next") {
+                        editorActions?.findNext()
+                    }
+                    .keyboardShortcut("g", modifiers: [.command])
+                    .disabled(editorActions == nil)
+
+                    Button("Find Previous") {
+                        editorActions?.findPrevious()
+                    }
+                    .keyboardShortcut("g", modifiers: [.shift, .command])
+                    .disabled(editorActions == nil)
+                }
             }
 
             // Apple Notes–aligned Format menu (Option A)
@@ -181,6 +228,31 @@ struct AntiMarkApp: App {
                 }
                 .keyboardShortcut("k", modifiers: [.command])
                 .disabled(editorActions == nil)
+
+                Divider()
+
+                Menu("Wrap in XML Tag") {
+                    ForEach(XMLPromptBlockSupport.presetTagNames, id: \.self) { preset in
+                        Button("<\(preset)>") {
+                            editorActions?.applyFormatting(.wrapXMLTag(name: preset))
+                        }
+                        .disabled(editorActions == nil)
+                    }
+
+                    Divider()
+
+                    Button("Custom XML Tag…") {
+                        editorActions?.promptCustomXMLTag()
+                    }
+                    .keyboardShortcut("x", modifiers: [.control, .command])
+                    .disabled(editorActions == nil)
+                }
+
+                Button("Clean Up Text to Markdown") {
+                    editorActions?.applyFormatting(.cleanUpTextToMarkdown)
+                }
+                .keyboardShortcut("m", modifiers: [.control, .shift, .command])
+                .disabled(editorActions == nil)
             }
 
             // View Pane toggles
@@ -209,6 +281,14 @@ struct AntiMarkApp: App {
                 }
                 .keyboardShortcut("p", modifiers: [.control, .command])
                 .disabled(editorActions == nil)
+            }
+
+            // Offline In-App Help
+            CommandGroup(replacing: .help) {
+                Button("AntiMark Help") {
+                    HelpWindowController.shared.showHelpWindow()
+                }
+                .keyboardShortcut("?", modifiers: [.command])
             }
         }
     }

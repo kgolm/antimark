@@ -83,5 +83,37 @@ final class AntiMarkUITests: XCTestCase {
         }
         // Dismiss menu
         app.typeKey(.escape, modifierFlags: [])
+
+        // V13-H2: Open non-modal In-App Help window via Help menu, switch topics, and verify document state is untouched
+        let editorBeforeHelp = (editor.value as? String) ?? ""
+
+        let helpMenuBarItem = app.menuBars.menuBarItems["Help"]
+        XCTAssertTrue(helpMenuBarItem.waitForExistence(timeout: 3))
+        helpMenuBarItem.click()
+
+        let antiMarkHelpItem = helpMenuBarItem.menus.firstMatch.menuItems["AntiMark Help"]
+        XCTAssertTrue(antiMarkHelpItem.waitForExistence(timeout: 3), "Help menu must expose 'AntiMark Help'")
+        antiMarkHelpItem.click()
+
+        let helpWindow = app.windows["AntiMark Help"]
+        XCTAssertTrue(helpWindow.waitForExistence(timeout: 5), "V13-H2: AntiMark Help window must open non-modally")
+        XCTAssertTrue(helpWindow.webViews.firstMatch.waitForExistence(timeout: 5), "V13-H2: Help window must render offline Markdown WebView")
+
+        let agenticTopicButton = helpWindow.buttons["helpTopic_agentic-formats"]
+        if agenticTopicButton.waitForExistence(timeout: 3) {
+            agenticTopicButton.click()
+        }
+
+        // Close Help window and verify the document window's content was never mutated
+        helpWindow.buttons[XCUIIdentifierCloseWindow].click()
+        XCTAssertEqual((editor.value as? String) ?? "", editorBeforeHelp, "V13-H2: Opening/closing Help must not alter document text")
+
+        // Also smoke-test inline Search bar toggle (`⌘F` -> open, `Esc` -> close)
+        editor.click()
+        app.typeKey("f", modifierFlags: [.command])
+        let searchField = window.textFields["searchQueryField"].firstMatch
+        XCTAssertTrue(searchField.waitForExistence(timeout: 3), "⌘F must reveal inline Search bar")
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertEqual((editor.value as? String) ?? "", editorBeforeHelp)
     }
 }

@@ -46,8 +46,29 @@ public struct MarkdownHTMLRenderer {
         return document.children.map { render($0) }.joined()
     }
 
+    public mutating func renderFragment(source: String) -> String {
+        checkboxCounter = 0
+        let frontmatter = YAMLFrontmatterParser.analyze(source)
+        var html = ""
+
+        if frontmatter.hasClosedFrontmatter && (options.mode == .preview || options.mode == .printPDF) {
+            html += renderFrontmatterCard(frontmatter)
+        }
+
+        let segments = XMLPromptBlockSupport.segment(frontmatter.linePreservingMarkdownBody)
+        html += renderSegments(segments)
+        return html
+    }
+
     public mutating func renderFullDocument(_ document: Document) -> String {
-        let body = renderFragment(document)
+        wrapBodyInFullDocument(renderFragment(document))
+    }
+
+    public mutating func renderFullDocument(source: String) -> String {
+        wrapBodyInFullDocument(renderFragment(source: source))
+    }
+
+    private func wrapBodyInFullDocument(_ body: String) -> String {
         let stylesheet = options.mode == .printPDF
             ? Self.previewStylesheet + "\n" + Self.printOverridesStylesheet
             : Self.previewStylesheet
@@ -72,6 +93,54 @@ public struct MarkdownHTMLRenderer {
         </body>
         </html>
         """
+    }
+
+    private mutating func renderSegments(_ segments: [XMLPromptBlockSupport.Segment]) -> String {
+        var out = ""
+        for segment in segments {
+            switch segment {
+            case .markdown(let slice):
+                let doc = Document(parsing: slice, options: [.parseBlockDirectives])
+                out += doc.children.map { render($0) }.joined()
+            case .xmlBlock(let openLine, let tagName, let rawAttributes, let children):
+                let innerHTML = renderSegments(children)
+                let labelText = rawAttributes.isEmpty ? tagName : "\(tagName) \(rawAttributes)"
+                if options.mode == .clipboard {
+                    out += "<p><code>&lt;\(Self.escapeHTML(labelText))&gt;</code></p>\n\(innerHTML)<p><code>&lt;/\(Self.escapeHTML(tagName))&gt;</code></p>\n"
+                } else {
+                    let lineAttribute = options.mode == .preview ? " data-line=\"\(openLine)\"" : ""
+                    out += """
+                    <section class="xml-prompt-block"\(lineAttribute) data-xml-tag="\(Self.escapeAttribute(tagName))">
+                    <div class="xml-prompt-header"><span class="xml-prompt-badge">&lt;\(Self.escapeHTML(labelText))&gt;</span></div>
+                    <div class="xml-prompt-body">
+                    \(innerHTML)</div>
+                    </section>
+                    """
+                    out += "\n"
+                }
+            }
+        }
+        return out
+    }
+
+    private func renderFrontmatterCard(_ frontmatter: YAMLFrontmatterAnalysis) -> String {
+        let lineAttribute = options.mode == .preview ? " data-line=\"1\"" : ""
+        var rowsHTML = ""
+        if frontmatter.entries.isEmpty {
+            rowsHTML = "<div class=\"yaml-empty\">Empty YAML frontmatter</div>"
+        } else {
+            rowsHTML += "<dl class=\"yaml-grid\">"
+            for entry in frontmatter.entries {
+                rowsHTML += "<dt>\(Self.escapeHTML(entry.key))</dt><dd>\(Self.escapeHTML(entry.value))</dd>"
+            }
+            rowsHTML += "</dl>"
+        }
+        return """
+        <section class="yaml-frontmatter"\(lineAttribute)>
+        <div class="yaml-frontmatter-header">YAML Frontmatter</div>
+        \(rowsHTML)
+        </section>
+        """ + "\n"
     }
 
     // MARK: - Block & Inline Dispatch
@@ -599,6 +668,71 @@ public struct MarkdownHTMLRenderer {
         max-width: 320px;
         height: 32px;
     }
+    .yaml-frontmatter {
+        margin: 0 0 1.25em 0;
+        padding: 10px 14px;
+        border-radius: 8px;
+        border: 1px solid var(--border);
+        background: var(--surface);
+        font-size: 0.88em;
+    }
+    .yaml-frontmatter-header {
+        font-size: 0.75em;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: var(--fg-secondary);
+        margin-bottom: 6px;
+    }
+    .yaml-grid {
+        display: grid;
+        grid-template-columns: minmax(90px, max-content) 1fr;
+        gap: 4px 12px;
+        margin: 0;
+    }
+    .yaml-grid dt {
+        font-family: "SF Mono", ui-monospace, Menlo, monospace;
+        font-weight: 600;
+        color: var(--fg-secondary);
+    }
+    .yaml-grid dd {
+        margin: 0;
+        color: var(--fg);
+        word-break: break-word;
+    }
+    .yaml-empty {
+        color: var(--fg-secondary);
+        font-style: italic;
+    }
+    .xml-prompt-block {
+        margin: 0.95em 0;
+        border: 1px solid var(--border);
+        border-left: 3px solid var(--link);
+        border-radius: 8px;
+        background: var(--surface);
+        overflow: hidden;
+    }
+    .xml-prompt-header {
+        padding: 5px 12px;
+        border-bottom: 1px solid var(--border);
+        background: rgba(127, 127, 127, 0.06);
+    }
+    .xml-prompt-badge {
+        font-family: "SF Mono", ui-monospace, Menlo, monospace;
+        font-size: 0.8em;
+        font-weight: 600;
+        color: var(--link);
+    }
+    .xml-prompt-body {
+        padding: 8px 14px;
+        background: var(--bg);
+    }
+    .xml-prompt-body > :first-child {
+        margin-top: 0.2em;
+    }
+    .xml-prompt-body > :last-child {
+        margin-bottom: 0.2em;
+    }
     """
 
     private static let printOverridesStylesheet = """
@@ -640,7 +774,7 @@ public struct MarkdownHTMLRenderer {
         max-width: 100%;
         padding: 28px 36px;
     }
-    pre, blockquote, table, img, .attachment-card {
+    pre, blockquote, table, img, .attachment-card, .yaml-frontmatter, .xml-prompt-block {
         break-inside: avoid;
         page-break-inside: avoid;
     }

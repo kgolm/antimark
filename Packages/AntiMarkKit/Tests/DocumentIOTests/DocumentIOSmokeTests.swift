@@ -1,4 +1,5 @@
 import CoreGraphics
+import CoreMarkdown
 import CoreText
 import Foundation
 import Testing
@@ -925,6 +926,129 @@ struct DocumentIOTests {
         }
     }
 
+    // MARK: - V1.3 Agent Context Bundle & PDF-Cleanup E2E Tests (V13-A3, V13-S3)
+
+    @Test("V13-A3: Real Agent Context Bundle (.xml) export validates with XMLParser, relativizes paths, skips .git & binaries, and escapes </document> & ]]>")
+    func agentContextBundleRealDiskExportAndXMLParserValidationV13A3() throws {
+        // Verify .mdc and .prompt extensions resolve to .markdown
+        #expect(DocumentFormat.fromFileExtension("mdc") == .markdown)
+        #expect(DocumentFormat.fromFileExtension("prompt") == .markdown)
+
+        let workspace = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: workspace) }
+
+        let projectRoot = workspace.appendingPathComponent("SampleProject", isDirectory: true)
+        let promptsDir = projectRoot.appendingPathComponent("prompts", isDirectory: true)
+        let gitDir = projectRoot.appendingPathComponent(".git", isDirectory: true)
+        let attachDir = projectRoot.appendingPathComponent("Attachments", isDirectory: true)
+
+        try FileManager.default.createDirectory(at: promptsDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: gitDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: attachDir, withIntermediateDirectories: true)
+
+        let agentsContent = "# AGENTS.md\n\nStrict verification & German umlauts: ÄÖÜß.\n"
+        let skillContent = """
+        ---
+        name: xml-stress-skill
+        ---
+        <instructions>
+        Check `&`, `<`, `>` and embedded closing tags:
+        ```xml
+        </document>
+        </documents>
+        <![CDATA[nested]]>
+        ```
+        </instructions>
+        """
+
+        try Data(agentsContent.utf8).write(to: projectRoot.appendingPathComponent("AGENTS.md"))
+        try Data(skillContent.utf8).write(to: promptsDir.appendingPathComponent("review & check.mdc"))
+        try Data("[core]\n\trepositoryformatversion = 0\n".utf8).write(to: gitDir.appendingPathComponent("config"))
+        try Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x01]).write(
+            to: attachDir.appendingPathComponent("diagram.png")
+        )
+
+        let bundleOutURL = workspace.appendingPathComponent("bundle-output.xml")
+        let builder = AgentContextBundleBuilder()
+        let exportResult = try builder.exportBundle(from: [projectRoot], to: bundleOutURL)
+
+        #expect(FileManager.default.fileExists(atPath: bundleOutURL.path))
+        #expect(exportResult.documents.count == 2)
+        #expect(exportResult.skippedCount >= 2)
+
+        // Parse the real XML file from disk using Foundation.XMLParser
+        let xmlBytes = try Data(contentsOf: bundleOutURL)
+        let xmlString = try #require(String(data: xmlBytes, encoding: .utf8))
+        let parsedDocs = try AgentContextBundleParser.parse(xmlBytes)
+
+        #expect(parsedDocs.count == 2)
+        #expect(parsedDocs[0].path == "AGENTS.md")
+        #expect(parsedDocs[0].content == agentsContent)
+        #expect(parsedDocs[1].path == "prompts/review & check.mdc")
+        #expect(parsedDocs[1].content == skillContent)
+
+        // Negative assertions: zero home-directory / temp root leaks, zero .git or binary inclusions
+        #expect(!xmlString.contains(NSHomeDirectory()))
+        #expect(!xmlString.contains(workspace.path))
+        #expect(!parsedDocs.contains { $0.path.contains(".git") })
+        #expect(!parsedDocs.contains { $0.path.contains("diagram.png") })
+
+        // Deterministic error path on missing/unreadable input URL
+        let missingURL = workspace.appendingPathComponent("does-not-exist.md")
+        #expect(throws: AdapterError.unreadableFile(missingURL)) {
+            _ = try builder.buildBundle(from: [missingURL])
+        }
+    }
+
+    @Test("V13-S3: Real multi-page PDF raw-text import -> TextToMarkdownCleaner -> GFM HTML preserves --- page dividers and is idempotent")
+    func pdfRawTextImportToCleanMarkdownRoundTripV13S3() throws {
+        let tempDir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let pdfURL = tempDir.appendingPathComponent("BrokenExport.pdf")
+        try createMultiLineTestPDF(
+            at: pdfURL,
+            pagesLines: [
+                [
+                    "First paragraph broken across",
+                    "two wrapped PDF lines.",
+                    "• Alpha item",
+                    "• Beta item"
+                ],
+                [
+                    "Second page summary text",
+                    "continues smoothly here.",
+                    "1) Step one",
+                    "2) Step two"
+                ]
+            ]
+        )
+
+        let rawImported = try PDFKitImportAdapter().importDocument(
+            DocumentImportRequest(sourceURL: pdfURL)
+        ).markdown
+        #expect(rawImported.contains("---"))
+
+        let engine = MarkdownEngine()
+        let cleaned1 = engine.cleanUpTextToMarkdown(rawImported).text
+        let cleaned2 = engine.cleanUpTextToMarkdown(cleaned1).text
+
+        // Idempotence invariant
+        #expect(cleaned2 == cleaned1)
+
+        // Page divider preserved and never swallowed into paragraphs
+        #expect(cleaned1.contains("\n\n---\n\n"))
+
+        let html = engine.renderHTMLFragment(cleaned1)
+        #expect(html.contains(">First paragraph broken across two wrapped PDF lines.</p>"))
+        #expect(html.contains("<ul"))
+        #expect(html.contains(">Alpha item</li>"))
+        #expect(html.contains(">Beta item</li>"))
+        #expect(html.contains("<hr"))
+        #expect(html.contains("<ol"))
+        #expect(html.contains(">Step one</li>"))
+    }
+
     private func readZipEntryText(at zipURL: URL, entry: String) throws -> String {
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
@@ -973,6 +1097,32 @@ struct DocumentIOTests {
             let line = CTLineCreateWithAttributedString(attrString)
             ctx.textPosition = CGPoint(x: 72, y: 700)
             CTLineDraw(line, ctx)
+            ctx.endPDFPage()
+        }
+        ctx.closePDF()
+    }
+
+    private func createMultiLineTestPDF(at url: URL, pagesLines: [[String]]) throws {
+        var mediaBox = CGRect(x: 0, y: 0, width: 612, height: 792)
+        guard let consumer = CGDataConsumer(url: url as CFURL),
+              let ctx = CGContext(consumer: consumer, mediaBox: &mediaBox, nil) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        let font = CTFontCreateWithName("Helvetica" as CFString, 13, nil)
+        for lines in pagesLines {
+            ctx.beginPDFPage(nil)
+            var y: CGFloat = 720
+            for text in lines {
+                let attrString = CFAttributedStringCreate(
+                    kCFAllocatorDefault,
+                    text as CFString,
+                    [kCTFontAttributeName: font] as CFDictionary
+                )!
+                let ctLine = CTLineCreateWithAttributedString(attrString)
+                ctx.textPosition = CGPoint(x: 72, y: y)
+                CTLineDraw(ctLine, ctx)
+                y -= 22
+            }
             ctx.endPDFPage()
         }
         ctx.closePDF()
