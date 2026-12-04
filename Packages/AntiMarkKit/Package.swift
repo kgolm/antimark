@@ -42,7 +42,7 @@ let package = Package(
         ),
         .testTarget(
             name: "DocumentIOTests",
-            dependencies: ["DocumentIO"]
+            dependencies: ["DocumentIO", "CoreMarkdown"]
         )
     ]
 )

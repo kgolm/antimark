@@ -1,6 +1,6 @@
 # AntiMark
 
-Natives macOS-Markdown-Editorprojekt (Swift 6 / SwiftUI / AppKit, macOS 26.0+), optimiert für verlustfreie Kompatibilität mit **Apple Notizen** sowie für Markdown-Steuerungsdateien von KI-Agenten (`GEMINI.md`, `AGENTS.md`, `SPEC.md`).
+Natives macOS-Markdown-Editorprojekt (Swift 6 / SwiftUI / AppKit, macOS 26.0+), optimiert für verlustfreie Kompatibilität mit **Apple Notizen** sowie für Markdown-Steuerungsdateien von KI-Agenten (`.md`, `.mdc`, `.prompt`, `GEMINI.md`, `AGENTS.md`, `SPEC.md`).
 
 ---
 
@@ -37,6 +37,11 @@ antimark/
 - **Erweiterbare Adapter-Schnittstelle & Im-/Export (V1.1 + V1.2):** `DocumentExportAdapter` / `DocumentImportAdapter` sowie `PandocExportAdapter`, `PandocImportAdapter`, `PagesExportAdapter`, `PagesImportAdapter` und `PDFKitImportAdapter` sind vollständig vom Editor-Kern entkoppelt:
   - **Export (*File → Export*):** Natives PDF (`WKWebView.createPDF` mit hellem Druck-CSS, 1:1 zur Vorschau), Word DOCX & **Apple Pages (`.pages`)** (jeweils mit optionalem `--reference-doc` direkt im Save-Dialog), Self-Contained HTML (`--standalone --embed-resources`) und RTF (`--standalone`). Alle Export-Dialoge bieten bei vorhandenem `Attachments/`-Ordner standardmäßig die Option **„Copy Attachments folder“**; Apple-Notes-`![PDF](...)`-Links werden im Export-Stream automatisch zu regulären Dateilinks umgeschrieben.
   - **Import (*File → Import…* `⇧⌘I`):** DOCX, **Apple Pages (`.pages`)**, HTML und RTF via `pandoc` (`-t gfm --wrap=none --extract-media`, konvertiert Raw-HTML-`<img>`-Tags in natives Markdown und normalisiert extrahierte Bilder direkt in `Attachments/`) sowie PDF-Rohtext seitenweise über natives `PDFKit`. Fehlt `pandoc` oder Apple Pages lokal bzw. verweigert macOS Automation (`-1743`), zeigen klare Hinweisdialoge den direkten Lösungsweg (`brew install pandoc`, Mac App Store bzw. *Systemeinstellungen → Datenschutz & Sicherheit → Automation*).
+- **Agentic-Steuerungsformate, Search/Replace & Cleanup + Offline-Hilfe (V1.3):**
+  - **YAML-Frontmatter (`--- ... ---`):** Dediziertes Syntax-Highlighting, Metadaten-Karte in Vorschau & PDF (ohne Setext-`<h2>`-Fehlinterpretation) sowie ein rein lesender Linter im Statusleisten-Popover (ungeschlossenes `---`, Tab-Einrückung, fehlender `:`, Quotes, doppelte Keys) mit Direkt-Sprung zur Zeile.
+  - **Semantische XML-Prompt-Tags & Agent-Kontext-Bundles:** Visuelles Container-Rendering für gepaarte XML-Blöcke (`<context>`, `<instructions>`, `<constraints>`, `<example>`, `<output_format>` + Custom Tags via `⌃⌘X`) unter Erhalt von Innen-Markdown & `data-line`-Scroll-Sync (HTML-Gefahren-Tags strikt gesperrt). *Copy as Agent XML Context* (`⌃⌥⌘C`) und *Export Agent Context Bundle (.xml)…* bündeln Einzel- oder Multi-Datei-/Ordner-Auswahlen in wohlgeformtes `<documents>`-XML (`CDATA`-gesichert, relative Pfade ohne Home-Leak, Filter für `.git`/Binärdateien).
+  - **Search & Replace (`⌘F` / `⌥⌘F`) + Text-to-Markdown-Bereinigung (`⌃⇧⌘M`):** Inline-Suchleiste mit Regex (`$1`-Capture-Groups), Case-Toggle und atomarem `⌘Z`-Undo sowie deterministische Bereinigung flacher Aufzählungen/Checklisten und harter Zeilenumbrüche unter striktem Schutz von YAML, Fenced Code, XML-Tags, Tabellen, Bildern und Apple-Notes-Trailing-Spaces (`  \n`).
+  - **Offline In-App-Hilfe (`⌘?`):** Nicht-modales Hilfefenster auf Basis von `CoreMarkdown` zu allen Workflows inkl. *Vorschau.app*-Sandbox-Hinweis beim PDF-Export.
 
 ### Export-Formate, Anhänge & macOS-Verhalten
 
@@ -67,15 +72,21 @@ antimark/
 | **Aufzählungsliste / Nummerierte Liste** | `⌥⌘7` / `⌥⌘8` |
 | **Zitatblock (Blockquote)** | `⌘'` |
 | **Link einfügen** | `⌘K` |
+| **In Custom-XML-Tag einschließen…** | `⌃⌘X` |
+| **Text-zu-Markdown-Bereinigung** | `⌃⇧⌘M` |
+| **Suchen / Suchen & Ersetzen** | `⌘F` / `⌥⌘F` |
+| **Nächster / Vorheriger Treffer** | `⌘G` / `⇧⌘G` |
 | **Als Markdown kopieren** | `⇧⌥⌘C` |
 | **Als Rich Text (HTML/RTF) kopieren** | `⌥⌘C` |
+| **Als Agent-XML-Kontext kopieren** | `⌃⌥⌘C` |
 | **Als Markdown einsetzen (HTML/RTF/Bild)** | `⇧⌥⌘V` |
 | **Nur Editor / Split / Nur Vorschau** | `⌃⌘1` / `⌃⌘2` / `⌃⌘3` |
 | **Vorschau ein-/ausblenden** | `⌃⌘P` |
 | **Speichern unter… (inkl. optionalem `Attachments/`-Copy)** | `⇧⌘S` |
 | **Duplizieren** | `⌥⇧⌘S` |
-| **Dokument importieren (DOCX, HTML, RTF, PDF)** | `⇧⌘I` |
+| **Dokument importieren (DOCX, Pages, HTML, RTF, PDF)** | `⇧⌘I` |
 | **Als PDF exportieren (nativ)** | `⇧⌘E` |
+| **AntiMark In-App-Hilfe** | `⌘?` |
 
 ---
 

@@ -17,6 +17,8 @@ public enum MarkdownFormattingCommand: Sendable, Equatable {
     case numberedList           // Toggle 1. prefix
     case blockquote             // ⌘' (Toggle > prefix)
     case link(url: String?)     // ⌘K
+    case wrapXMLTag(name: String) // ⌃⌘X (Wrap selection/line in semantic XML prompt tag)
+    case cleanUpTextToMarkdown  // ⌃⇧⌘M (Deterministic Text-to-Markdown recovery)
 }
 
 /// Pure result of applying a formatting transformation to Markdown text and its UTF-16 selection.
@@ -71,13 +73,19 @@ public enum MarkdownFormattingCommands {
             return toggleLinePrefix("> ", in: text, selection: safeSelection)
         case .link(let url):
             return insertLink(url: url, in: text, selection: safeSelection)
+        case .wrapXMLTag(let name):
+            return wrapInXMLTag(rawName: name, in: text, selection: safeSelection)
+        case .cleanUpTextToMarkdown:
+            return TextToMarkdownCleaner.clean(text, selection: safeSelection)
         }
     }
 
     /// Toggles the checkbox at the given 0-based AST checklist item index without reformatting other lines.
     public static func toggleCheckbox(in text: String, atCheckboxIndex targetIndex: Int) -> String {
         guard targetIndex >= 0 else { return text }
-        let document = Document(parsing: text)
+        let frontmatter = YAMLFrontmatterParser.analyze(text)
+        let neutralized = XMLPromptBlockSupport.neutralizeWrapperLines(in: frontmatter.linePreservingMarkdownBody)
+        let document = Document(parsing: neutralized)
         var finder = CheckboxRangeFinder(targetIndex: targetIndex)
         finder.visit(document)
         guard let sourceRange = finder.foundRange else { return text }
@@ -365,6 +373,71 @@ public enum MarkdownFormattingCommands {
             return lines.enumerated().map { idx, line in
                 "\(idx + 1). \(stripBlockPrefix(line))"
             }
+        }
+    }
+
+    private static func wrapInXMLTag(rawName: String, in text: String, selection: NSRange) -> TextEditResult {
+        let tag = XMLPromptBlockSupport.sanitizeTagName(rawName) ?? "context"
+        let openTag = "<\(tag)>"
+        let closeTag = "</\(tag)>"
+        let nsText = text as NSString
+
+        if selection.length == 0 {
+            let lineRange = nsText.lineRange(for: selection)
+            let rawLine = nsText.substring(with: lineRange)
+            let endsWithLF = rawLine.hasSuffix("\n")
+            let lineContent = endsWithLF ? String(rawLine.dropLast()) : rawLine
+
+            if lineContent.trimmingCharacters(in: .whitespaces).isEmpty {
+                let block = "\(openTag)\n\n\(closeTag)"
+                let updated = nsText.replacingCharacters(in: selection, with: block)
+                let caretOffset = selection.location + (openTag as NSString).length + 1
+                return TextEditResult(
+                    text: updated,
+                    selection: NSRange(location: caretOffset, length: 0)
+                )
+            } else {
+                var wrapped = "\(openTag)\n\(lineContent)\n\(closeTag)"
+                if endsWithLF {
+                    wrapped.append("\n")
+                }
+                let updated = nsText.replacingCharacters(in: lineRange, with: wrapped)
+                let innerOffset = lineRange.location + (openTag as NSString).length + 1
+                return TextEditResult(
+                    text: updated,
+                    selection: NSRange(location: innerOffset, length: (lineContent as NSString).length)
+                )
+            }
+        }
+
+        let selectedText = nsText.substring(with: selection)
+        let fullLinesRange = nsText.lineRange(for: selection)
+        let startsAtLineStart = (selection.location == fullLinesRange.location)
+        let endsAtLineEnd = (selection.location + selection.length == fullLinesRange.location + fullLinesRange.length)
+            || (selection.location + selection.length + 1 == fullLinesRange.location + fullLinesRange.length
+                && nsText.substring(with: fullLinesRange).hasSuffix("\n"))
+
+        if selectedText.contains("\n") || (startsAtLineStart && endsAtLineEnd) {
+            let endsWithLF = selectedText.hasSuffix("\n")
+            let inner = endsWithLF ? String(selectedText.dropLast()) : selectedText
+            var wrapped = "\(openTag)\n\(inner)\n\(closeTag)"
+            if endsWithLF {
+                wrapped.append("\n")
+            }
+            let updated = nsText.replacingCharacters(in: selection, with: wrapped)
+            let innerOffset = selection.location + (openTag as NSString).length + 1
+            return TextEditResult(
+                text: updated,
+                selection: NSRange(location: innerOffset, length: (inner as NSString).length)
+            )
+        } else {
+            let wrapped = "\(openTag)\(selectedText)\(closeTag)"
+            let updated = nsText.replacingCharacters(in: selection, with: wrapped)
+            let innerOffset = selection.location + (openTag as NSString).length
+            return TextEditResult(
+                text: updated,
+                selection: NSRange(location: innerOffset, length: (selectedText as NSString).length)
+            )
         }
     }
 }

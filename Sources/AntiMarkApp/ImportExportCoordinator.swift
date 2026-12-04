@@ -25,10 +25,15 @@ final class ExportAccessoryController: NSObject {
     private var clearButton: NSButton?
     private var copyAttachmentsCheckbox: NSButton?
 
-    init(showReferenceDoc: Bool, attachmentCount: Int) {
+    init(showReferenceDoc: Bool, attachmentCount: Int, showPDFPreviewSandboxHint: Bool = false) {
         let showAttachments = attachmentCount > 0
-        let height: CGFloat = (showReferenceDoc && showAttachments) ? 74 : 40
-        containerView = NSView(frame: NSRect(x: 0, y: 0, width: 480, height: height))
+        var height: CGFloat = 40
+        if showReferenceDoc && showAttachments {
+            height = 74
+        } else if showAttachments && showPDFPreviewSandboxHint {
+            height = 78
+        }
+        containerView = NSView(frame: NSRect(x: 0, y: 0, width: 490, height: height))
 
         super.init()
 
@@ -54,6 +59,16 @@ final class ExportAccessoryController: NSObject {
             checkbox.controlSize = .small
             stack.addArrangedSubview(checkbox)
             copyAttachmentsCheckbox = checkbox
+        }
+
+        if showPDFPreviewSandboxHint {
+            let hintLabel = NSTextField(
+                wrappingLabelWithString: "Note: macOS Preview.app blocks local file:// attachment links (App Sandbox). Use HTML (Self-Contained), Skim, or Acrobat for clickable local files."
+            )
+            hintLabel.font = .systemFont(ofSize: 11)
+            hintLabel.textColor = .secondaryLabelColor
+            hintLabel.maximumNumberOfLines = 2
+            stack.addArrangedSubview(hintLabel)
         }
 
         if showReferenceDoc {
@@ -235,11 +250,13 @@ final class ImportExportCoordinator {
         }
 
         let showReferenceDoc = (format == .docx || format == .pages)
+        let showPDFSandboxHint = (format == .pdf && attachmentCount > 0)
         var accessoryController: ExportAccessoryController?
         if showReferenceDoc || attachmentCount > 0 {
             let controller = ExportAccessoryController(
                 showReferenceDoc: showReferenceDoc,
-                attachmentCount: attachmentCount
+                attachmentCount: attachmentCount,
+                showPDFPreviewSandboxHint: showPDFSandboxHint
             )
             panel.accessoryView = controller.containerView
             accessoryController = controller
@@ -305,6 +322,51 @@ final class ImportExportCoordinator {
                 Self.presentAutomationPermissionAlert(appName: appName)
             } catch {
                 onError("Export failed: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    // MARK: - Agent Context Bundle Export (.xml)
+
+    func runAgentContextBundleExportFlow(
+        initialDirectoryURL: URL?,
+        onProgress: @escaping @MainActor (String?) -> Void = { _ in },
+        onError: @escaping @MainActor (String) -> Void = { ImportExportCoordinator.presentErrorAlert(title: "Bundle Export Failed", message: $0) }
+    ) {
+        let openPanel = NSOpenPanel()
+        openPanel.title = "Select Files or Folders for Agent Context Bundle"
+        openPanel.message = "Choose one or more Markdown/text files or folders to bundle into structured <documents> XML."
+        openPanel.allowsMultipleSelection = true
+        openPanel.canChooseFiles = true
+        openPanel.canChooseDirectories = true
+        if let initialDirectoryURL {
+            openPanel.directoryURL = initialDirectoryURL
+        }
+
+        guard openPanel.runModal() == .OK, !openPanel.urls.isEmpty else { return }
+        let selectedURLs = openPanel.urls
+
+        let savePanel = NSSavePanel()
+        savePanel.title = "Save Agent Context Bundle"
+        savePanel.allowedContentTypes = [.xml]
+        savePanel.canCreateDirectories = true
+        savePanel.directoryURL = selectedURLs.first?.deletingLastPathComponent() ?? initialDirectoryURL
+        savePanel.nameFieldStringValue = "agent-context.xml"
+
+        guard savePanel.runModal() == .OK, let destinationURL = savePanel.url else { return }
+
+        onProgress("Building Agent XML Bundle…")
+        Task { @MainActor in
+            defer { onProgress(nil) }
+            do {
+                let result = try await Task.detached(priority: .userInitiated) {
+                    try AgentContextBundleBuilder().exportBundle(from: selectedURLs, to: destinationURL)
+                }.value
+                if result.documents.isEmpty {
+                    onError("No readable UTF-8 text documents were found in the selected items.")
+                }
+            } catch {
+                onError("Agent Context Bundle export failed: \(error.localizedDescription)")
             }
         }
     }

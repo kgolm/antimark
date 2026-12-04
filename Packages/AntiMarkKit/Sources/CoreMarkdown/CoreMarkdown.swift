@@ -66,10 +66,13 @@ public struct MarkdownEngine: Sendable {
         return Array(document.children).count
     }
 
-    /// Extracts all image and link references (including Apple Notes PDFs using `![PDF](...)` syntax).
+    /// Extracts all image and link references (including Apple Notes PDFs using `![PDF](...)` syntax
+    /// as well as attachments nested inside semantic XML prompt blocks).
     public func extractAttachmentReferences(from source: String) -> [AttachmentReference] {
+        let frontmatter = YAMLFrontmatterParser.analyze(source)
+        let neutralized = XMLPromptBlockSupport.neutralizeWrapperLines(in: frontmatter.linePreservingMarkdownBody)
         var collector = AttachmentCollector()
-        collector.visit(parse(source))
+        collector.visit(parse(neutralized))
         return collector.references
     }
 
@@ -79,7 +82,7 @@ public struct MarkdownEngine: Sendable {
         options: HTMLRenderOptions = .init()
     ) -> String {
         var renderer = MarkdownHTMLRenderer(options: options)
-        return renderer.renderFragment(parse(source))
+        return renderer.renderFragment(source: source)
     }
 
     /// Renders Markdown into a complete offline HTML document with macOS Light/Dark CSS.
@@ -88,7 +91,42 @@ public struct MarkdownEngine: Sendable {
         options: HTMLRenderOptions = .init()
     ) -> String {
         var renderer = MarkdownHTMLRenderer(options: options)
-        return renderer.renderFullDocument(parse(source))
+        return renderer.renderFullDocument(source: source)
+    }
+
+    /// Analyzes optional YAML frontmatter (`--- ... ---`) at the top of a file and returns entries + diagnostics.
+    public func analyzeFrontmatter(in source: String) -> YAMLFrontmatterAnalysis {
+        YAMLFrontmatterParser.analyze(source)
+    }
+
+    /// Evaluates a plain-text or regular-expression search query against `source`.
+    public func search(in source: String, query: MarkdownSearchQuery) -> MarkdownSearchEvaluation {
+        MarkdownSearchEngine.findAll(in: source, query: query)
+    }
+
+    /// Replaces the active/next match for `query` with `replacement` (supporting regex capture groups `$1`).
+    public func replaceSingle(
+        in source: String,
+        selection: NSRange,
+        query: MarkdownSearchQuery,
+        replacement: String
+    ) -> MarkdownReplaceResult {
+        MarkdownSearchEngine.replaceSingle(in: source, selection: selection, query: query, replacement: replacement)
+    }
+
+    /// Replaces all matches for `query` in `source` atomically.
+    public func replaceAll(
+        in source: String,
+        selection: NSRange = NSRange(location: 0, length: 0),
+        query: MarkdownSearchQuery,
+        replacement: String
+    ) -> MarkdownReplaceResult {
+        MarkdownSearchEngine.replaceAll(in: source, selection: selection, query: query, replacement: replacement)
+    }
+
+    /// Deterministically cleans up flattened bullets, checklists, numbered lists, and broken hard wraps.
+    public func cleanUpTextToMarkdown(_ source: String, selection: NSRange? = nil) -> TextEditResult {
+        TextToMarkdownCleaner.clean(source, selection: selection)
     }
 
     /// Applies an editing/formatting command (e.g., Apple Notes shortcut) to source text and UTF-16 selection.

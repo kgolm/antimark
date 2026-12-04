@@ -820,6 +820,184 @@ final class AntiMarkTests: XCTestCase {
         )
     }
 
+    // MARK: - V1.3 End-to-End Agentic PDF, Search/Replace, Cleanup & Atomic Undo Tests (V13-A4, V13-S4)
+
+    @MainActor
+    func testEndToEndAgenticPreviewAndNativePDFExportV13A4() async throws {
+        let workspace = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AntiMarkV13A4-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: workspace) }
+
+        let skillURL = workspace.appendingPathComponent("AgentSkill.mdc")
+        let agentSkillSource = """
+        ---
+        name: security-auditor
+        description: Audits Swift 6 concurrency and sandbox boundaries
+        alwaysApply: true
+        ---
+
+        # Security Auditor Skill
+
+        <instructions role="system">
+        - Verify all file paths are sanitized
+        - Inspect exported artifacts
+
+        | Check | Gate |
+        | --- | --- |
+        | Sandbox | Required |
+        </instructions>
+
+        ```swift
+        let safe = true
+        ```
+        """
+        try DocumentStore().writeText(agentSkillSource, to: skillURL)
+
+        // 1. Live preview HTML checks + negative assertions
+        let engine = MarkdownEngine()
+        let previewHTML = engine.renderPreviewDocument(agentSkillSource)
+        XCTAssertTrue(previewHTML.contains("class=\"yaml-frontmatter\""), "V13-A4: Preview must render YAML frontmatter card")
+        XCTAssertFalse(previewHTML.contains("<h2>alwaysApply: true</h2>"), "V13-A4: Closing --- must never misrender as Setext H2")
+        XCTAssertTrue(previewHTML.contains("class=\"xml-prompt-block\""), "V13-A4: Preview must render semantic XML block container")
+        XCTAssertFalse(previewHTML.contains("class=\"raw-html\""), "V13-A4: Inner Markdown in <instructions> must not degrade to raw-html")
+        XCTAssertTrue(previewHTML.contains("<table>"), "V13-A4: Table inside <instructions> must render as HTML table")
+
+        // 2. Real Native PDF Export via WKWebView.createPDF + PDFDocument inspection
+        let pdfURL = workspace.appendingPathComponent("AgentSkill.pdf")
+        try await NativePDFExporter().exportPDF(
+            markdown: agentSkillSource,
+            sourceDocumentURL: skillURL,
+            to: pdfURL,
+            copyAttachments: false
+        )
+        let pdfData = try Data(contentsOf: pdfURL)
+        XCTAssertGreaterThan(pdfData.count, 500, "V13-A4: Exported Agentic PDF must be non-empty")
+
+        let pdfDoc = try XCTUnwrap(PDFDocument(url: pdfURL))
+        XCTAssertGreaterThanOrEqual(pdfDoc.pageCount, 1)
+        let extractedPDFText = (0..<pdfDoc.pageCount)
+            .compactMap { pdfDoc.page(at: $0)?.string }
+            .joined(separator: "\n")
+        XCTAssertTrue(extractedPDFText.contains("security-auditor"), "V13-A4: PDF must include YAML frontmatter value")
+        XCTAssertTrue(extractedPDFText.contains("instructions"), "V13-A4: PDF must include semantic XML tag label")
+        XCTAssertTrue(extractedPDFText.contains("Sandbox"), "V13-A4: PDF must include rendered table cell inside <instructions>")
+
+        // 3. Verify PDF export accessory view includes Preview.app sandbox hint when attachments exist
+        let pdfAccessory = ExportAccessoryController(
+            showReferenceDoc: false,
+            attachmentCount: 2,
+            showPDFPreviewSandboxHint: true
+        )
+        let labels = collectLabelStrings(in: pdfAccessory.containerView)
+        XCTAssertTrue(
+            labels.contains { $0.contains("Preview.app") && $0.contains("file://") },
+            "V13-A4: PDF export dialog with attachments must show Preview.app sandbox hint; found: \(labels)"
+        )
+    }
+
+    @MainActor
+    func testEditorSessionSearchReplaceCleanupAndAtomicUndoV13S4() throws {
+        let controller = EditorSessionController()
+        controller.paneMode = .previewOnly
+
+        let hostWindow = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 600, height: 400),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        let textView = AntiMarkTextView(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
+        textView.isRichText = false
+        textView.allowsUndo = true
+        hostWindow.contentView = textView
+        controller.textView = textView
+
+        let initialText = """
+        [TODO: First item]
+        • Flattened bullet one
+        • Flattened bullet two
+        [TODO: Second item]
+        [TODO: Third item]
+        """
+        var boundDocumentText = initialText
+        let docBinding = Binding<String>(
+            get: { boundDocumentText },
+            set: { boundDocumentText = $0 }
+        )
+        textView.string = initialText
+        textView.delegate = nil
+
+        let undoManager = try XCTUnwrap(textView.undoManager)
+        undoManager.groupsByEvent = false
+
+        // 1. Opening Search & Replace from Preview Only switches automatically to Split View
+        controller.presentSearchBar(withReplace: true)
+        XCTAssertTrue(controller.isSearchBarVisible)
+        XCTAssertTrue(controller.isReplaceRowVisible)
+        XCTAssertEqual(controller.paneMode, .split, "V13-S4: Opening search in Preview Only must switch to Split View")
+
+        // 2. Regex Replace All across 3 matches -> single atomic Undo restores all 3 at once
+        controller.isRegexSearch = true
+        controller.searchPattern = #"\[TODO: ([^\]]+)\]"#
+        controller.replaceTemplate = "- [ ] $1"
+        controller.refreshSearchMatches(selectFirstIfNeeded: true)
+        XCTAssertEqual(controller.searchMatches.count, 3)
+
+        undoManager.beginUndoGrouping()
+        controller.performReplaceAll(documentText: docBinding)
+        undoManager.endUndoGrouping()
+
+        XCTAssertTrue(textView.string.contains("- [ ] First item"))
+        XCTAssertTrue(textView.string.contains("- [ ] Third item"))
+        XCTAssertFalse(textView.string.contains("[TODO:"))
+        XCTAssertEqual(boundDocumentText, textView.string)
+
+        // Single ⌘Z undo must restore all 3 replacements in one step (no per-match undo cascade!)
+        undoManager.undo()
+        boundDocumentText = textView.string
+        XCTAssertEqual(textView.string, initialText, "V13-S4: Single Undo must atomically revert Replace All")
+
+        // 3. Clean Up Text to Markdown + single atomic Undo
+        undoManager.beginUndoGrouping()
+        controller.applyFormatting(.cleanUpTextToMarkdown, documentText: docBinding)
+        undoManager.endUndoGrouping()
+
+        XCTAssertTrue(textView.string.contains("- Flattened bullet one\n- Flattened bullet two"))
+        XCTAssertEqual(boundDocumentText, textView.string)
+
+        undoManager.undo()
+        boundDocumentText = textView.string
+        XCTAssertEqual(textView.string, initialText, "V13-S4: Single Undo must atomically revert Clean Up Text to Markdown")
+
+        // 4. Esc / dismissSearchBar closes bar and clears search state
+        controller.dismissSearchBar()
+        XCTAssertFalse(controller.isSearchBarVisible)
+        XCTAssertFalse(controller.isReplaceRowVisible)
+        XCTAssertTrue(controller.searchMatches.isEmpty)
+
+        // 5. Copy as Agent XML Context writes well-formed <documents> XML without home path leak
+        let fakeURL = URL(fileURLWithPath: "/Users/secretuser/Notes/Prompt.prompt")
+        controller.copyAsAgentXMLContext(documentText: initialText, fileURL: fakeURL)
+        let pbXML = try XCTUnwrap(NSPasteboard.general.string(forType: .string))
+        XCTAssertTrue(pbXML.contains("<document path=\"Prompt.prompt\">"))
+        XCTAssertFalse(pbXML.contains("secretuser"), "V13-S4: Clipboard XML bundle must not leak user home path")
+        let reparsed = try AgentContextBundleParser.parse(Data(pbXML.utf8))
+        XCTAssertEqual(reparsed.first?.content, initialText)
+    }
+
+    @MainActor
+    private func collectLabelStrings(in rootView: NSView) -> [String] {
+        var result: [String] = []
+        if let tf = rootView as? NSTextField {
+            result.append(tf.stringValue)
+        }
+        for sub in rootView.subviews {
+            result.append(contentsOf: collectLabelStrings(in: sub))
+        }
+        return result
+    }
+
     private func listOpenPagesDocumentNames(bundleIdentifier: String) -> [String] {
         let script = """
         if application id "\(bundleIdentifier)" is running then

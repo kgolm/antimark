@@ -16,6 +16,7 @@
 		3E2D83DBF3EB0CFE648FD9E7 /* ImportExportCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 686CF26263E7CCEF66E8B43F /* ImportExportCoordinator.swift */; };
 		500796A18305730B46784148 /* MarkdownPreviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECF666BB2D59713F25D08E74 /* MarkdownPreviewView.swift */; };
 		55FDD8C350AA1F9180B54196 /* CoreMarkdown in Frameworks */ = {isa = PBXBuildFile; productRef = 206B0C6CB155B474387E9C87 /* CoreMarkdown */; };
+		7A0F569DF345B35FC54C72A3 /* HelpWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6A2281A228433076FCCC8C6 /* HelpWindowController.swift */; };
 		8A95BB5DAF4816BD3BA13C48 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8711F57F78596CF14B6FFFB /* ContentView.swift */; };
 		9A66D655E9125F0BCC65B8AF /* MarkdownDocument.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4BC129A19B3F5450AF6AD1A /* MarkdownDocument.swift */; };
 		9F1D8524A2FD686005A8B834 /* AntiMarkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F09E32A2CF52FF719CF9FDC3 /* AntiMarkTests.swift */; };
@@ -23,6 +24,7 @@
 		AD14BC59F86A5FA83610F0BD /* PasteboardBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2E06AE8383B831EEDBD461 /* PasteboardBridge.swift */; };
 		D020EC60EAD651045E4FEBE7 /* DocumentIO in Frameworks */ = {isa = PBXBuildFile; productRef = B6C847D214BBB9ADE6250404 /* DocumentIO */; };
 		D2F554521B23704711FBA269 /* AntiMarkApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3814AB167FFC000B675E270E /* AntiMarkApp.swift */; };
+		EE76F55C6B75AA5B826D6345 /* SearchReplaceBarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67B2B863056C4A24A6E01D4A /* SearchReplaceBarView.swift */; };
 		F1050B828651421ADD85586C /* AntiMarkUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43968D75E0EEDF8E240DAC2B /* AntiMarkUITests.swift */; };
 		FA30835070497802DDD60F65 /* NativePDFExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = C788EF96E9F40EBD7E5231C0 /* NativePDFExporter.swift */; };
 /* End PBXBuildFile section */
@@ -51,6 +53,7 @@
 		3814AB167FFC000B675E270E /* AntiMarkApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AntiMarkApp.swift; sourceTree = "<group>"; };
 		43968D75E0EEDF8E240DAC2B /* AntiMarkUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AntiMarkUITests.swift; sourceTree = "<group>"; };
 		506D14726605C2DF8CA2F4AF /* AntiMarkUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AntiMarkUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		67B2B863056C4A24A6E01D4A /* SearchReplaceBarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchReplaceBarView.swift; sourceTree = "<group>"; };
 		686CF26263E7CCEF66E8B43F /* ImportExportCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportExportCoordinator.swift; sourceTree = "<group>"; };
 		697755711774344C9D43A7A9 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A1D16C5924DA1264640A8EE3 /* AntiMark.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AntiMark.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -62,6 +65,7 @@
 		CC0BE1DB259828E1EC95D8E8 /* AntiMarkTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AntiMarkTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		D6A5324D8478157BE0292FD6 /* MarkdownEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownEditorView.swift; sourceTree = "<group>"; };
 		E4BC129A19B3F5450AF6AD1A /* MarkdownDocument.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownDocument.swift; sourceTree = "<group>"; };
+		E6A2281A228433076FCCC8C6 /* HelpWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HelpWindowController.swift; sourceTree = "<group>"; };
 		ECF666BB2D59713F25D08E74 /* MarkdownPreviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownPreviewView.swift; sourceTree = "<group>"; };
 		F09E32A2CF52FF719CF9FDC3 /* AntiMarkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AntiMarkTests.swift; sourceTree = "<group>"; };
 		F8711F57F78596CF14B6FFFB /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
@@ -115,6 +119,7 @@
 				F8711F57F78596CF14B6FFFB /* ContentView.swift */,
 				B1ABBC5841518DC3CF4BA31D /* EditorSessionController.swift */,
 				AFD15A3358DB8D027BFF0563 /* FileMenuOrganizer.swift */,
+				E6A2281A228433076FCCC8C6 /* HelpWindowController.swift */,
 				686CF26263E7CCEF66E8B43F /* ImportExportCoordinator.swift */,
 				11F0610FB09D3EF9354C48BC /* Info.plist */,
 				E4BC129A19B3F5450AF6AD1A /* MarkdownDocument.swift */,
@@ -122,6 +127,7 @@
 				ECF666BB2D59713F25D08E74 /* MarkdownPreviewView.swift */,
 				C788EF96E9F40EBD7E5231C0 /* NativePDFExporter.swift */,
 				1C2E06AE8383B831EEDBD461 /* PasteboardBridge.swift */,
+				67B2B863056C4A24A6E01D4A /* SearchReplaceBarView.swift */,
 			);
 			name = AntiMarkApp;
 			path = Sources/AntiMarkApp;
@@ -314,12 +320,14 @@
 				8A95BB5DAF4816BD3BA13C48 /* ContentView.swift in Sources */,
 				1A8B2068B2A1B0A857F077A8 /* EditorSessionController.swift in Sources */,
 				0EBA6C6C92E6E4220796E02F /* FileMenuOrganizer.swift in Sources */,
+				7A0F569DF345B35FC54C72A3 /* HelpWindowController.swift in Sources */,
 				3E2D83DBF3EB0CFE648FD9E7 /* ImportExportCoordinator.swift in Sources */,
 				9A66D655E9125F0BCC65B8AF /* MarkdownDocument.swift in Sources */,
 				147B6A6632B083179B77BDD2 /* MarkdownEditorView.swift in Sources */,
 				500796A18305730B46784148 /* MarkdownPreviewView.swift in Sources */,
 				FA30835070497802DDD60F65 /* NativePDFExporter.swift in Sources */,
 				AD14BC59F86A5FA83610F0BD /* PasteboardBridge.swift in Sources */,
+				EE76F55C6B75AA5B826D6345 /* SearchReplaceBarView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

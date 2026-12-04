@@ -345,3 +345,330 @@ struct CoreMarkdownConversionAndHighlightTests {
         #expect(!html.contains("href=\"antimark-asset://"))
     }
 }
+
+@Suite("V1.3 Agentic Formats, Search/Replace, Cleanup & Offline Help Tests")
+struct CoreMarkdownV13Tests {
+    let engine = MarkdownEngine()
+
+    @Test("V13-A1: YAML frontmatter extraction, syntax highlighting, diagnostics, and negative assertions")
+    func yamlFrontmatterAnalysisHighlightingAndDiagnosticsV13A1() {
+        // (a) Valid YAML frontmatter with comments, lists, block scalar, and mid-document thematic break
+        let validMDC = """
+        ---
+        name: code-reviewer
+        # Internal YAML comment (must not become H1 or AppleTag)
+        description: |
+          Reviews Swift 6 concurrency
+          and memory safety.
+        tags:
+          - swift
+          - security
+        alwaysApply: true
+        ---
+
+        # Main Skill Heading
+
+        Paragraph above horizontal rule.
+
+        ---
+
+        ```yaml
+        ---
+        not_frontmatter: true
+        ---
+        ```
+        """
+
+        let analysis = engine.analyzeFrontmatter(in: validMDC)
+        #expect(analysis.hasClosedFrontmatter)
+        #expect(analysis.closedLineRange == 1...11)
+        #expect(analysis.diagnostics.isEmpty)
+        #expect(analysis.entries.map(\.key) == ["name", "description", "tags", "alwaysApply"])
+        #expect(analysis.entries[0].value == "code-reviewer")
+        #expect(analysis.entries[1].value.contains("Reviews Swift 6 concurrency"))
+        #expect(analysis.entries[2].value == "swift, security")
+        #expect(analysis.entries[3].value == "true")
+
+        // Preview & printPDF render metadata card (not Setext H2!), while Apple Notes clipboard omits it
+        let previewHTML = engine.renderHTMLFragment(validMDC, options: HTMLRenderOptions(mode: .preview))
+        #expect(previewHTML.contains("class=\"yaml-frontmatter\""))
+        #expect(previewHTML.contains("<dt>name</dt><dd>code-reviewer</dd>"))
+        #expect(!previewHTML.contains("<h2>alwaysApply: true</h2>"))
+        // Exact 1-based data-line preservation after 11-line frontmatter (# Main Skill Heading is on line 13)
+        #expect(previewHTML.contains("<h1 data-line=\"13\">Main Skill Heading</h1>"))
+        // Mid-document `---` remains a real <hr>
+        #expect(previewHTML.contains("<hr data-line=\"17\">"))
+
+        let clipboardHTML = engine.renderHTMLFragment(validMDC, options: HTMLRenderOptions(mode: .clipboard))
+        #expect(!clipboardHTML.contains("yaml-frontmatter"))
+        #expect(clipboardHTML.contains("Main Skill Heading"))
+
+        // Syntax tokens: `# Internal YAML comment` must be .yamlComment, NEVER .heading1 or .appleTag
+        let tokens = engine.syntaxTokens(in: validMDC)
+        #expect(tokens.filter { $0.kind == .yamlFrontmatterDelimiter }.count == 2)
+        #expect(tokens.contains { $0.kind == .yamlKey })
+        #expect(tokens.contains { $0.kind == .yamlComment })
+        #expect(tokens.filter { $0.kind == .heading1 }.count == 1) // Only `# Main Skill Heading`
+        #expect(!tokens.contains { $0.kind == .appleTag })
+
+        // (b) Unclosed `---` at line 1 emits error diagnostic without crashing or mutating source
+        let unclosed = "---\nname: broken-skill\ndescription: missing closing fence\n\n# Prompt\n"
+        let unclosedAnalysis = engine.analyzeFrontmatter(in: unclosed)
+        #expect(!unclosedAnalysis.hasClosedFrontmatter)
+        #expect(unclosedAnalysis.diagnostics.count == 1)
+        #expect(unclosedAnalysis.diagnostics[0].lineNumber == 1)
+        #expect(unclosedAnalysis.diagnostics[0].severity == .error)
+
+        // (c) Tab indentation, missing ':', unbalanced quote, and duplicate key diagnostics
+        let malformedYAML = """
+        ---
+        name: "unclosed quote
+        \tindentedWithTab: yes
+        broken line without colon
+        name: duplicate
+        ---
+        # Body
+        """
+        let malformedAnalysis = engine.analyzeFrontmatter(in: malformedYAML)
+        #expect(malformedAnalysis.hasClosedFrontmatter)
+        let diagLines = Set(malformedAnalysis.diagnostics.map(\.lineNumber))
+        #expect(diagLines.contains(2)) // unbalanced quote
+        #expect(diagLines.contains(3)) // tab indentation
+        #expect(diagLines.contains(4)) // missing colon
+        #expect(diagLines.contains(5)) // duplicate key
+
+        // (d) Mid-document `---` without leading frontmatter must never be treated as frontmatter
+        let normalMD = "# Normal Doc\n\nSome text\n\n---\n\nkey: value\n---\n"
+        let normalAnalysis = engine.analyzeFrontmatter(in: normalMD)
+        #expect(!normalAnalysis.hasClosedFrontmatter)
+        #expect(normalAnalysis.diagnostics.isEmpty)
+    }
+
+    @Test("V13-A2: Semantic XML prompt tags, Wrap command, inner Markdown rendering, and XSS negative assertions")
+    func semanticXMLPromptTagsWrapAndSecurityV13A2() {
+        // 1. Wrap command on multi-line, single-line, inline, and empty selections
+        let raw = "Intro\n- Check inputs\n- Validate outputs\nOutro"
+        let nsRaw = raw as NSString
+        let listRange = nsRaw.range(of: "- Check inputs\n- Validate outputs")
+        let wrappedBlock = engine.apply(command: .wrapXMLTag(name: "<instructions>"), to: raw, selection: listRange)
+        #expect(wrappedBlock.text == "Intro\n<instructions>\n- Check inputs\n- Validate outputs\n</instructions>\nOutro")
+        #expect((wrappedBlock.text as NSString).substring(with: wrappedBlock.selection) == "- Check inputs\n- Validate outputs")
+
+        let emptyWrap = engine.apply(command: .wrapXMLTag(name: "output_format"), to: "", selection: NSRange(location: 0, length: 0))
+        #expect(emptyWrap.text == "<output_format>\n\n</output_format>")
+        #expect(emptyWrap.selection == NSRange(location: 16, length: 0))
+
+        // 2. Rendering paired XML prompt containers with inner GFM lists, tables, checkboxes, code & security payloads
+        let promptDoc = """
+        <context role="system">
+        | Key | Value |
+        | --- | --- |
+        | Env | Prod |
+        </context>
+
+        <instructions>
+        - [ ] Verify `token` and literal `<context>` inline code
+        - **Respond** concisely
+        </instructions>
+
+        ```xml
+        <constraints>
+        Must remain literal code, NOT an xml-prompt-block!
+        </constraints>
+        ```
+
+        <script>alert(1)</script>
+        <iframe src="https://evil.example"></iframe>
+        <img src=x onerror=alert(1)>
+        """
+
+        let html = engine.renderHTMLFragment(promptDoc, options: HTMLRenderOptions(mode: .preview))
+        #expect(html.contains("class=\"xml-prompt-block\" data-line=\"1\" data-xml-tag=\"context\""))
+        #expect(html.contains("&lt;context role=\"system\"&gt;"))
+        #expect(html.contains("<table>"))
+        #expect(html.contains("class=\"xml-prompt-block\" data-line=\"7\" data-xml-tag=\"instructions\""))
+        #expect(html.contains("data-checkbox-index=\"0\""))
+        #expect(html.contains("<strong>Respond</strong>"))
+        #expect(html.contains("<code>&lt;context&gt;</code>"))
+
+        // Checkbox inside <instructions> toggles losslessly at exact line 8
+        let toggled = engine.toggleCheckbox(in: promptDoc, atCheckboxIndex: 0)
+        #expect(toggled.contains("- [x] Verify `token`"))
+
+        // Negative assertions: code-fenced <constraints> is NOT rendered as xml-prompt-block, and XSS payloads are escaped
+        #expect(!html.contains("data-xml-tag=\"constraints\""))
+        #expect(!html.contains("<script>alert(1)</script>"))
+        #expect(!html.contains("<iframe"))
+        #expect(!html.contains("<img src=x"))
+        #expect(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"))
+        #expect(html.contains("&lt;img src=x onerror=alert(1)&gt;"))
+
+        // Disallowed HTML tag names rejected by XMLPromptBlockSupport
+        #expect(XMLPromptBlockSupport.sanitizeTagName("script") == nil)
+        #expect(XMLPromptBlockSupport.sanitizeTagName("iframe") == nil)
+        #expect(XMLPromptBlockSupport.sanitizeTagName("div") == nil)
+        #expect(XMLPromptBlockSupport.sanitizeTagName("constraints") == "constraints")
+    }
+
+    @Test("V13-S1: Search & Replace supports Unicode, Regex capture groups, wrap-around, and invalid/zero-length Regex safely")
+    func searchAndReplaceUnicodeRegexAndErrorHandlingV13S1() {
+        let doc = """
+        # Übersicht 🚀
+        [TODO: Fix Parser]
+        Normal line with äöü and 👩‍💻 emoji
+        [TODO: Add E2E Tests]
+        """
+
+        // Plain case-insensitive vs case-sensitive search with multibyte Unicode/Emoji offsets
+        let ciEval = engine.search(in: doc, query: MarkdownSearchQuery(pattern: "todo", isRegex: false, isCaseSensitive: false))
+        #expect(ciEval.isValid)
+        #expect(ciEval.matches.count == 2)
+
+        let csEval = engine.search(in: doc, query: MarkdownSearchQuery(pattern: "todo", isRegex: false, isCaseSensitive: true))
+        #expect(csEval.matches.isEmpty)
+
+        // Wrap-around navigation
+        let firstIdx = MarkdownSearchEngine.nextMatchIndex(matches: ciEval.matches, after: ciEval.matches[1])
+        #expect(firstIdx == 0)
+        let prevIdx = MarkdownSearchEngine.previousMatchIndex(matches: ciEval.matches, before: ciEval.matches[0])
+        #expect(prevIdx == 1)
+
+        // Regex search + capture-group Replace All (`[TODO: ...]` -> `- [ ] ...`)
+        let regexQuery = MarkdownSearchQuery(pattern: #"\[TODO: ([^\]]+)\]"#, isRegex: true, isCaseSensitive: true)
+        let singleRes = engine.replaceSingle(
+            in: doc,
+            selection: NSRange(location: 0, length: 0),
+            query: regexQuery,
+            replacement: "- [ ] $1"
+        )
+        #expect(singleRes.replacementCount == 1)
+        #expect(singleRes.text.contains("- [ ] Fix Parser"))
+        #expect(singleRes.text.contains("[TODO: Add E2E Tests]"))
+
+        let allRes = engine.replaceAll(in: doc, query: regexQuery, replacement: "- [ ] $1")
+        #expect(allRes.replacementCount == 2)
+        #expect(allRes.text.contains("- [ ] Fix Parser"))
+        #expect(allRes.text.contains("- [ ] Add E2E Tests"))
+        #expect(allRes.text.contains("👩‍💻 emoji"))
+
+        // Invalid regex returns clean error without throwing or mutating text
+        let badQuery = MarkdownSearchQuery(pattern: "[unclosed(", isRegex: true, isCaseSensitive: false)
+        let badEval = engine.search(in: doc, query: badQuery)
+        #expect(!badEval.isValid)
+        #expect(badEval.matches.isEmpty)
+        let badReplace = engine.replaceAll(in: doc, query: badQuery, replacement: "X")
+        #expect(badReplace.regexError != nil)
+        #expect(badReplace.text == doc)
+
+        // Zero-length regex (`^`) never hangs or crashes
+        let anchorQuery = MarkdownSearchQuery(pattern: "^", isRegex: true, isCaseSensitive: false)
+        let anchorEval = engine.search(in: "a\nb", query: anchorQuery)
+        #expect(anchorEval.isValid)
+        let anchorReplace = engine.replaceAll(in: "a\nb", query: anchorQuery, replacement: "> ")
+        #expect(anchorReplace.text == "> a\n> b")
+    }
+
+    @Test("V13-S2: Deterministic Text-to-Markdown cleanup handles full text, partial selection, idempotence, and protected zones")
+    func textToMarkdownCleanerProtectedZonesAndIdempotenceV13S2() {
+        let messy = """
+        ---
+        name: imported-skill
+        version: 2
+        ---
+        # Heading Kept
+        This paragraph was broken across
+        two hard-wrapped lines during export.
+        • First bullet
+        – En-dash bullet
+        ☐ Open task
+        ☑ Completed task
+        1) First step
+        (2) Second step
+
+        -tightOne
+        -tightTwo
+
+        Isolated flag and negative number:
+        -v
+        -42
+
+        Apple Notes trailing double spaces stay intact:  
+        Second Apple Notes line  
+
+        <constraints>
+        • Bullet inside XML block is cleaned
+        </constraints>
+
+        | Col A | Col B |
+        | --- | --- |
+        | • cell | raw |
+
+        ![Diagram](Attachments/diag.png)
+
+        ```bash
+        • raw bullet in code
+        -flag1
+        -flag2
+        ```
+        """
+
+        let cleanedOnce = engine.cleanUpTextToMarkdown(messy)
+        let out = cleanedOnce.text
+
+        // Expected normalizations
+        #expect(out.contains("This paragraph was broken across two hard-wrapped lines during export."))
+        #expect(out.contains("\n\n- First bullet\n- En-dash bullet\n- [ ] Open task\n- [x] Completed task\n1. First step\n2. Second step"))
+        #expect(out.contains("- tightOne\n- tightTwo"))
+        #expect(out.contains("<constraints>\n- Bullet inside XML block is cleaned\n</constraints>"))
+
+        // Strict Negative Assertions (Protected Zones)
+        #expect(out.hasPrefix("---\nname: imported-skill\nversion: 2\n---\n"))
+        #expect(out.contains("\n-v\n") || out.contains(" -v")) // Isolated `-v` NOT turned into `- v`
+        #expect(!out.contains("- v\n"))
+        #expect(!out.contains("- 42"))
+        #expect(out.contains("Apple Notes trailing double spaces stay intact:  \nSecond Apple Notes line  "))
+        #expect(out.contains("| • cell | raw |"))
+        #expect(out.contains("![Diagram](Attachments/diag.png)"))
+        #expect(out.contains("```bash\n• raw bullet in code\n-flag1\n-flag2\n```"))
+
+        // Idempotence: clean(clean(x)) == clean(x)
+        let cleanedTwice = engine.cleanUpTextToMarkdown(out)
+        #expect(cleanedTwice.text == out)
+
+        // Partial selection mode: only the selected slice is transformed
+        let partialSource = "• Untouched top\n• Selected middle\n• Untouched bottom"
+        let nsPartial = partialSource as NSString
+        let midRange = nsPartial.range(of: "• Selected middle")
+        let partialRes = engine.cleanUpTextToMarkdown(partialSource, selection: midRange)
+        #expect(partialRes.text == "• Untouched top\n- Selected middle\n• Untouched bottom")
+    }
+
+    @Test("V13-H1: Offline In-App Help catalog covers all required features and embeds zero external network assets")
+    func offlineHelpCatalogCompletenessAndZeroNetworkInvariantV13H1() {
+        #expect(HelpContentCatalog.topics.count >= 5)
+
+        let combinedMarkdown = HelpContentCatalog.topics.map(\.markdown).joined(separator: "\n\n")
+        #expect(combinedMarkdown.contains("Attachments/"))
+        #expect(combinedMarkdown.contains("Pandoc"))
+        #expect(combinedMarkdown.contains("--reference-doc"))
+        #expect(combinedMarkdown.contains(".pages"))
+        #expect(combinedMarkdown.contains("Preview.app"))
+        #expect(combinedMarkdown.contains("⌘F"))
+        #expect(combinedMarkdown.contains("⌥⌘F"))
+        #expect(combinedMarkdown.contains("⌃⇧⌘M"))
+        #expect(combinedMarkdown.contains("YAML"))
+        #expect(combinedMarkdown.contains("<documents>"))
+
+        for topic in HelpContentCatalog.topics {
+            #expect(!topic.title.isEmpty)
+            #expect(!topic.markdown.isEmpty)
+            let html = engine.renderPreviewDocument(topic.markdown)
+            #expect(html.contains("<!DOCTYPE html>"))
+            // Negative assertions: 100% offline — no external scripts, stylesheets, or remote images
+            #expect(!html.contains("<script src="))
+            #expect(!html.contains("<link "))
+            #expect(!html.contains("<img src=\"http"))
+            #expect(!html.contains("url(http"))
+        }
+    }
+}

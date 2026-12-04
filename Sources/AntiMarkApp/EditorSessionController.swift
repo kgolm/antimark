@@ -49,26 +49,62 @@ final class EditorSessionController {
     var editorScrollPosition: ScrollSyncPosition = .top
     var statusSummary: String = ""
     var attachmentCount: Int = 0
+    var frontmatterDiagnostics: [YAMLFrontmatterDiagnostic] = []
     var activeOperationLabel: String?
     var alertMessage: String?
+
+    // Inline Search & Replace state (`⌘F` / `⌥⌘F`)
+    var isSearchBarVisible: Bool = false
+    var isReplaceRowVisible: Bool = false
+    var searchPattern: String = ""
+    var replaceTemplate: String = ""
+    var isRegexSearch: Bool = false
+    var isCaseSensitiveSearch: Bool = false
+    var searchMatches: [NSRange] = []
+    var activeSearchMatchIndex: Int?
+    var searchRegexError: String?
+    var searchFocusToken: Int = 0
+    var lastCustomXMLTagName: String = "context"
 
     weak var textView: NSTextView?
 
     private let engine = MarkdownEngine()
     private let store = DocumentStore()
     private let pasteboardBridge = PasteboardBridge()
+    private let bundleBuilder = AgentContextBundleBuilder()
+
+    var searchStatusLabel: String {
+        if searchRegexError != nil {
+            return "Invalid Regex"
+        }
+        guard !searchPattern.isEmpty else {
+            return ""
+        }
+        guard !searchMatches.isEmpty else {
+            return "0 matches"
+        }
+        if let idx = activeSearchMatchIndex, idx >= 0, idx < searchMatches.count {
+            return "\(idx + 1) of \(searchMatches.count)"
+        }
+        return "\(searchMatches.count) matches"
+    }
 
     func updateMetadata(text: String, fileURL: URL?) {
         let lines = text.isEmpty ? 0 : text.components(separatedBy: "\n").count
         let words = text.split { $0.isWhitespace || $0.isNewline }.count
         let chars = text.count
         statusSummary = "\(words) words · \(chars) chars · \(lines) lines"
+        frontmatterDiagnostics = engine.analyzeFrontmatter(in: text).diagnostics
 
         if let fileURL {
             let bundle = store.inspectBundle(markdownFileURL: fileURL)
             attachmentCount = bundle.attachmentFiles.count
         } else {
             attachmentCount = 0
+        }
+
+        if isSearchBarVisible {
+            refreshSearchMatches(selectFirstIfNeeded: false, explicitSource: text)
         }
     }
 
@@ -151,6 +187,226 @@ final class EditorSessionController {
     func copyFormattedForAppleNotes(documentText: String) {
         let slice = activeMarkdownSelection(documentText: documentText)
         pasteboardBridge.copyFormattedForAppleNotes(slice)
+    }
+
+    func copyAsAgentXMLContext(documentText: String, fileURL: URL?) {
+        let result = bundleBuilder.buildSingleDocumentBundle(content: documentText, sourceURL: fileURL)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(result.xml, forType: .string)
+    }
+
+    func exportAgentContextBundle(fileURL: URL?) {
+        ImportExportCoordinator.shared.runAgentContextBundleExportFlow(
+            initialDirectoryURL: fileURL?.deletingLastPathComponent(),
+            onProgress: { [weak self] label in
+                self?.activeOperationLabel = label
+            },
+            onError: { [weak self] message in
+                self?.alertMessage = message
+            }
+        )
+    }
+
+    // MARK: - Search & Replace (`⌘F` / `⌥⌘F`)
+
+    func presentSearchBar(withReplace: Bool) {
+        if paneMode == .previewOnly {
+            paneMode = .split
+        }
+        if let textView {
+            let sel = textView.selectedRange()
+            if sel.length > 0 && sel.length <= 120 {
+                let candidate = (textView.string as NSString).substring(with: sel)
+                if !candidate.contains("\n") && !isRegexSearch {
+                    searchPattern = candidate
+                }
+            }
+        }
+        isSearchBarVisible = true
+        if withReplace {
+            isReplaceRowVisible = true
+        }
+        searchFocusToken &+= 1
+        refreshSearchMatches(selectFirstIfNeeded: true)
+    }
+
+    func dismissSearchBar() {
+        isSearchBarVisible = false
+        isReplaceRowVisible = false
+        searchMatches = []
+        activeSearchMatchIndex = nil
+        searchRegexError = nil
+        if let textView {
+            textView.window?.makeFirstResponder(textView)
+            NotificationCenter.default.post(name: NSText.didChangeNotification, object: textView)
+        }
+    }
+
+    func refreshSearchMatches(selectFirstIfNeeded: Bool, explicitSource: String? = nil) {
+        let source = explicitSource ?? textView?.string ?? ""
+        let query = MarkdownSearchQuery(
+            pattern: searchPattern,
+            isRegex: isRegexSearch,
+            isCaseSensitive: isCaseSensitiveSearch
+        )
+        let eval = engine.search(in: source, query: query)
+        searchMatches = eval.matches
+        searchRegexError = eval.regexError
+
+        guard !eval.matches.isEmpty else {
+            activeSearchMatchIndex = nil
+            refreshEditorHighlightsOnly()
+            return
+        }
+
+        if let textView {
+            let sel = textView.selectedRange()
+            if let exact = eval.matches.firstIndex(of: sel) {
+                activeSearchMatchIndex = exact
+            } else if selectFirstIfNeeded {
+                let nextIdx = eval.matches.firstIndex(where: { $0.location >= sel.location }) ?? 0
+                activeSearchMatchIndex = nextIdx
+                let range = eval.matches[nextIdx]
+                textView.setSelectedRange(range)
+                textView.scrollRangeToVisible(range)
+            } else if let prevIdx = activeSearchMatchIndex, prevIdx < eval.matches.count {
+                activeSearchMatchIndex = prevIdx
+            } else {
+                activeSearchMatchIndex = 0
+            }
+        } else {
+            activeSearchMatchIndex = 0
+        }
+        refreshEditorHighlightsOnly()
+    }
+
+    func findNextMatch() {
+        guard !searchMatches.isEmpty else { return }
+        let currentSel = textView?.selectedRange() ?? NSRange(location: 0, length: 0)
+        guard let nextIdx = MarkdownSearchEngine.nextMatchIndex(matches: searchMatches, after: currentSel) else {
+            return
+        }
+        activeSearchMatchIndex = nextIdx
+        let range = searchMatches[nextIdx]
+        textView?.setSelectedRange(range)
+        textView?.scrollRangeToVisible(range)
+        refreshEditorHighlightsOnly()
+    }
+
+    func findPreviousMatch() {
+        guard !searchMatches.isEmpty else { return }
+        let currentSel = textView?.selectedRange() ?? NSRange(location: 0, length: 0)
+        guard let prevIdx = MarkdownSearchEngine.previousMatchIndex(matches: searchMatches, before: currentSel) else {
+            return
+        }
+        activeSearchMatchIndex = prevIdx
+        let range = searchMatches[prevIdx]
+        textView?.setSelectedRange(range)
+        textView?.scrollRangeToVisible(range)
+        refreshEditorHighlightsOnly()
+    }
+
+    func performReplaceSingle(documentText: Binding<String>) {
+        let currentText = textView?.string ?? documentText.wrappedValue
+        let currentSel = textView?.selectedRange() ?? NSRange(location: 0, length: 0)
+        let query = MarkdownSearchQuery(
+            pattern: searchPattern,
+            isRegex: isRegexSearch,
+            isCaseSensitive: isCaseSensitiveSearch
+        )
+        let result = engine.replaceSingle(
+            in: currentText,
+            selection: currentSel,
+            query: query,
+            replacement: replaceTemplate
+        )
+        searchRegexError = result.regexError
+        guard result.replacementCount > 0 else { return }
+
+        if let textView {
+            replaceTextWithUndo(in: textView, newText: result.text, newSelection: result.selection)
+        }
+        documentText.wrappedValue = result.text
+        refreshSearchMatches(selectFirstIfNeeded: false, explicitSource: result.text)
+    }
+
+    func performReplaceAll(documentText: Binding<String>) {
+        let currentText = textView?.string ?? documentText.wrappedValue
+        let currentSel = textView?.selectedRange() ?? NSRange(location: 0, length: 0)
+        let query = MarkdownSearchQuery(
+            pattern: searchPattern,
+            isRegex: isRegexSearch,
+            isCaseSensitive: isCaseSensitiveSearch
+        )
+        let result = engine.replaceAll(
+            in: currentText,
+            selection: currentSel,
+            query: query,
+            replacement: replaceTemplate
+        )
+        searchRegexError = result.regexError
+        guard result.replacementCount > 0 else { return }
+
+        if let textView {
+            replaceTextWithUndo(in: textView, newText: result.text, newSelection: result.selection)
+        }
+        documentText.wrappedValue = result.text
+        refreshSearchMatches(selectFirstIfNeeded: false, explicitSource: result.text)
+    }
+
+    // MARK: - XML Tag Wrapping & Diagnostics Navigation
+
+    func promptAndWrapCustomXMLTag(documentText: Binding<String>) {
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = "Wrap in XML Prompt Tag"
+        alert.informativeText = "Enter a semantic XML tag name (for example: context, instructions, constraints, system_prompt):"
+        alert.addButton(withTitle: "Wrap")
+        alert.addButton(withTitle: "Cancel")
+
+        let inputField = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+        inputField.stringValue = lastCustomXMLTagName
+        inputField.placeholderString = "context"
+        alert.accessoryView = inputField
+        alert.window.initialFirstResponder = inputField
+
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        guard let validTag = XMLPromptBlockSupport.sanitizeTagName(inputField.stringValue) else {
+            alertMessage = "Invalid or disallowed XML prompt tag name '\(inputField.stringValue)'. Use letters, digits, '_', '-', or '.' (standard/executable HTML tags are not permitted)."
+            return
+        }
+        lastCustomXMLTagName = validTag
+        applyFormatting(.wrapXMLTag(name: validTag), documentText: documentText)
+    }
+
+    func jumpToLine(_ lineNumber: Int) {
+        if paneMode == .previewOnly {
+            paneMode = .split
+        }
+        guard let textView else { return }
+        let nsText = textView.string as NSString
+        var currentLine = 1
+        var location = 0
+        while location < nsText.length && currentLine < lineNumber {
+            let r = nsText.lineRange(for: NSRange(location: location, length: 0))
+            location = r.location + r.length
+            currentLine += 1
+        }
+        let clampedLoc = min(location, nsText.length)
+        let targetRange = nsText.lineRange(for: NSRange(location: clampedLoc, length: 0))
+        let cleanLen = nsText.substring(with: targetRange).hasSuffix("\n")
+            ? max(0, targetRange.length - 1)
+            : targetRange.length
+        let sel = NSRange(location: targetRange.location, length: cleanLen)
+        textView.window?.makeFirstResponder(textView)
+        textView.setSelectedRange(sel)
+        textView.scrollRangeToVisible(sel)
+    }
+
+    var onRefreshSearchHighlights: (() -> Void)?
+
+    private func refreshEditorHighlightsOnly() {
+        onRefreshSearchHighlights?()
     }
 
     func saveAs(documentText: String, fileURL: URL?) {
@@ -276,6 +532,7 @@ final class EditorSessionController {
 
     func insertTextAtSelection(_ snippet: String, documentText: Binding<String>) {
         if let textView {
+            textView.breakUndoCoalescing()
             let range = textView.selectedRange()
             if textView.shouldChangeText(in: range, replacementString: snippet) {
                 textView.replaceCharacters(in: range, with: snippet)
@@ -297,6 +554,7 @@ final class EditorSessionController {
         newSelection: NSRange,
         scrollToSelection: Bool = true
     ) {
+        textView.breakUndoCoalescing()
         let fullRange = NSRange(location: 0, length: (textView.string as NSString).length)
         if textView.shouldChangeText(in: fullRange, replacementString: newText) {
             textView.replaceCharacters(in: fullRange, with: newText)
@@ -314,11 +572,17 @@ struct ActiveEditorActions {
     let setPaneMode: @MainActor (PaneMode) -> Void
     let togglePreviewPane: @MainActor () -> Void
     let applyFormatting: @MainActor (MarkdownFormattingCommand) -> Void
+    let promptCustomXMLTag: @MainActor () -> Void
+    let presentSearch: @MainActor (Bool) -> Void
+    let findNext: @MainActor () -> Void
+    let findPrevious: @MainActor () -> Void
     let copyAsMarkdown: @MainActor () -> Void
     let copyFormattedForAppleNotes: @MainActor () -> Void
+    let copyAsAgentXMLContext: @MainActor () -> Void
     let pasteAsMarkdown: @MainActor () -> Void
     let saveAs: @MainActor () -> Void
     let exportDocument: @MainActor (DocumentFormat) -> Void
+    let exportAgentContextBundle: @MainActor () -> Void
     let importDocument: @MainActor () -> Void
     let revealAttachmentsFolder: @MainActor () -> Void
 }
