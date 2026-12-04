@@ -133,17 +133,44 @@ public enum TextToMarkdownCleaner {
             }
 
             if let normalizedList = normalizeListLine(rawLine, allowTightHyphen: tightHyphenEligible.contains(idx)) {
-                classified.append(ClassifiedLine(text: normalizedList, kind: .listItem))
+                let smoothedList = unescapeSafePandocArtifacts(in: normalizedList)
+                classified.append(ClassifiedLine(text: smoothedList, kind: .listItem))
                 continue
             }
 
             let hasAppleNotesHardBreak = rawLine.hasSuffix("  ")
-            classified.append(ClassifiedLine(text: rawLine, kind: .prose(hasHardBreak: hasAppleNotesHardBreak)))
+            let smoothedProse = unescapeSafePandocArtifacts(in: rawLine)
+            classified.append(ClassifiedLine(text: smoothedProse, kind: .prose(hasHardBreak: hasAppleNotesHardBreak)))
         }
 
-        // 5. Reflow broken hard wraps inside consecutive plain prose lines & ensure blank line separation around lists
+        // 5. Collapse runs of >= 3 consecutive blank lines outside protected zones into a single blank line
+        var collapsedBlanks: [ClassifiedLine] = []
+        collapsedBlanks.reserveCapacity(classified.count)
+        var blankRun: [ClassifiedLine] = []
+
+        func flushBlankRun() {
+            guard !blankRun.isEmpty else { return }
+            if blankRun.count >= 3 {
+                collapsedBlanks.append(ClassifiedLine(text: "", kind: .blank))
+            } else {
+                collapsedBlanks.append(contentsOf: blankRun)
+            }
+            blankRun.removeAll(keepingCapacity: true)
+        }
+
+        for entry in classified {
+            if case .blank = entry.kind {
+                blankRun.append(entry)
+            } else {
+                flushBlankRun()
+                collapsedBlanks.append(entry)
+            }
+        }
+        flushBlankRun()
+
+        // 6. Reflow broken hard wraps inside consecutive plain prose lines & ensure blank line separation around lists
         var output: [ClassifiedLine] = []
-        for item in classified {
+        for item in collapsedBlanks {
             guard let prev = output.last else {
                 output.append(item)
                 continue
@@ -154,8 +181,13 @@ public enum TextToMarkdownCleaner {
                 let prevTrimmed = prev.text.trimmingCharacters(in: .whitespaces)
                 let currTrimmed = item.text.trimmingCharacters(in: .whitespaces)
                 // Do not join if previous prose line intentionally ended with 2+ spaces (Apple Notes) or ':',
-                // or if either line starts with a bare hyphen (e.g. isolated CLI flags `-v` or numbers `-42`).
-                if !prevHardBreak && !prevTrimmed.hasSuffix(":") && !prevTrimmed.hasPrefix("-") && !currTrimmed.hasPrefix("-") {
+                // or if either line starts with a bare hyphen (`-v`, `-42`) or an escaped block marker (`\#`, `\-`, `1\.`).
+                if !prevHardBreak
+                    && !prevTrimmed.hasSuffix(":")
+                    && !prevTrimmed.hasPrefix("-")
+                    && !currTrimmed.hasPrefix("-")
+                    && !startsWithEscapedBlockMarker(prevTrimmed)
+                    && !startsWithEscapedBlockMarker(currTrimmed) {
                     let left = trimSingleTrailingSpace(prev.text)
                     let right = item.text.drop(while: { $0 == " " || $0 == "\t" })
                     output[output.count - 1] = ClassifiedLine(
@@ -303,5 +335,114 @@ public enum TextToMarkdownCleaner {
             return String(text.dropLast())
         }
         return text
+    }
+
+    private static func startsWithEscapedBlockMarker(_ trimmed: String) -> Bool {
+        if trimmed.hasPrefix("\\#") || trimmed.hasPrefix("\\-") || trimmed.hasPrefix("\\*") || trimmed.hasPrefix("\\>") {
+            return true
+        }
+        let digits = trimmed.prefix(while: \.isNumber)
+        if !digits.isEmpty && trimmed.dropFirst(digits.count).hasPrefix("\\.") {
+            return true
+        }
+        return false
+    }
+
+    // MARK: - Safe Pandoc Backslash-Escape Smoothing
+
+    private static let inlineCodeSpanRegex = try! NSRegularExpression(pattern: #"(`+)[^`\n]*?\1"#)
+    private static let linkDestinationRegex = try! NSRegularExpression(pattern: #"!?\[[^\]]*\]\([^)\n]+\)"#)
+
+    /// Removes unambiguous Pandoc DOCX/Pages backslash-escapes (`\'`, `\"`, mid-line `\-`, intraword `\_`,
+    /// mid-line `\#`, non-list `\.`, and lone `\*`) while strictly protecting inline code spans, link URLs,
+    /// line-start Markdown syntax triggers (`\#`, `\-`, `1\.`), and paired asterisk expressions (`2 \* 3 \* 4`).
+    private static func unescapeSafePandocArtifacts(in line: String) -> String {
+        guard line.contains("\\") else { return line }
+
+        let nsLine = line as NSString
+        let fullRange = NSRange(location: 0, length: nsLine.length)
+
+        var protectedUTF16Ranges: [NSRange] = []
+        for match in inlineCodeSpanRegex.matches(in: line, range: fullRange) {
+            protectedUTF16Ranges.append(match.range)
+        }
+        for match in linkDestinationRegex.matches(in: line, range: fullRange) {
+            protectedUTF16Ranges.append(match.range)
+        }
+
+        func isInsideProtectedSpan(_ utf16Offset: Int) -> Bool {
+            protectedUTF16Ranges.contains { utf16Offset >= $0.location && utf16Offset < ($0.location + $0.length) }
+        }
+
+        // Count all asterisks (escaped or unescaped) outside protected spans so we never accidentally
+        // create paired `*italic*` emphasis from expressions like `2 \* 3 \* 4`.
+        var totalAsterisksOutsideProtected = 0
+        do {
+            var offset = 0
+            for ch in line {
+                let step = String(ch).utf16.count
+                if ch == "*" && !isInsideProtectedSpan(offset) {
+                    totalAsterisksOutsideProtected += 1
+                }
+                offset += step
+            }
+        }
+
+        let chars = Array(line)
+        var utf16Offsets: [Int] = []
+        utf16Offsets.reserveCapacity(chars.count)
+        var runningOffset = 0
+        for ch in chars {
+            utf16Offsets.append(runningOffset)
+            runningOffset += String(ch).utf16.count
+        }
+
+        var result = ""
+        result.reserveCapacity(line.count)
+
+        var idx = 0
+        while idx < chars.count {
+            let ch = chars[idx]
+            let utf16Pos = utf16Offsets[idx]
+
+            if ch == "\\" && idx + 1 < chars.count && !isInsideProtectedSpan(utf16Pos) {
+                let next = chars[idx + 1]
+                let prefixSlice = chars[0..<idx]
+                let isAtLineStart = prefixSlice.allSatisfy { $0 == " " || $0 == "\t" }
+                let trimmedPrefix = prefixSlice.drop(while: { $0 == " " || $0 == "\t" })
+                let isAfterLeadingDigits = !trimmedPrefix.isEmpty && trimmedPrefix.allSatisfy(\.isNumber)
+                let prevIsWordChar = idx > 0 && (chars[idx - 1].isLetter || chars[idx - 1].isNumber)
+                let nextNextIsWordChar = (idx + 2 < chars.count) && (chars[idx + 2].isLetter || chars[idx + 2].isNumber)
+
+                var shouldUnescape = false
+                switch next {
+                case "'", "\"":
+                    shouldUnescape = true
+                case "-":
+                    shouldUnescape = !isAtLineStart
+                case "_":
+                    shouldUnescape = prevIsWordChar && nextNextIsWordChar
+                case "#":
+                    shouldUnescape = !isAtLineStart
+                case ".":
+                    shouldUnescape = !isAfterLeadingDigits
+                case "*":
+                    shouldUnescape = !isAtLineStart && totalAsterisksOutsideProtected <= 1
+                default:
+                    shouldUnescape = false
+                }
+
+                if shouldUnescape {
+                    result.append(next)
+                    idx += 2
+                    continue
+                }
+            }
+
+            result.append(ch)
+            idx += 1
+        }
+
+        return result
     }
 }

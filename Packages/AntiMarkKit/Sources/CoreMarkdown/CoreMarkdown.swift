@@ -129,6 +129,21 @@ public struct MarkdownEngine: Sendable {
         TextToMarkdownCleaner.clean(source, selection: selection)
     }
 
+    /// Inserts a minimal valid YAML frontmatter block at line 1 if none is present yet (idempotent).
+    public func insertYAMLFrontmatter(into source: String, suggestedName: String? = nil) -> TextEditResult {
+        AgenticSnippetTemplates.insertYAMLFrontmatter(into: source, suggestedName: suggestedName)
+    }
+
+    /// Inserts a structured Agentic workflow template snippet at the given UTF-16 selection.
+    public func insertAgenticTemplate(
+        _ kind: AgenticTemplateKind,
+        into source: String,
+        selection: NSRange,
+        suggestedName: String? = nil
+    ) -> TextEditResult {
+        AgenticSnippetTemplates.insertTemplate(kind, into: source, selection: selection, suggestedName: suggestedName)
+    }
+
     /// Applies an editing/formatting command (e.g., Apple Notes shortcut) to source text and UTF-16 selection.
     public func apply(
         command: MarkdownFormattingCommand,

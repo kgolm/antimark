@@ -51,7 +51,10 @@ final class EditorSessionController {
     var attachmentCount: Int = 0
     var frontmatterDiagnostics: [YAMLFrontmatterDiagnostic] = []
     var activeOperationLabel: String?
+    var transientStatusMessage: String?
     var alertMessage: String?
+
+    private var transientStatusClearTask: Task<Void, Never>?
 
     // Inline Search & Replace state (`⌘F` / `⌥⌘F`)
     var isSearchBarVisible: Bool = false
@@ -123,13 +126,20 @@ final class EditorSessionController {
             let currentText = textView.string
             let currentSelection = textView.selectedRange()
             let result = engine.apply(command: command, to: currentText, selection: currentSelection)
-            replaceTextWithUndo(in: textView, newText: result.text, newSelection: result.selection)
-            documentText.wrappedValue = result.text
+            if result.text != currentText {
+                replaceTextWithUndo(in: textView, newText: result.text, newSelection: result.selection)
+                documentText.wrappedValue = result.text
+            } else if result.selection != currentSelection {
+                textView.setSelectedRange(result.selection)
+                textView.scrollRangeToVisible(result.selection)
+            }
         } else {
             let currentText = documentText.wrappedValue
             let selection = NSRange(location: (currentText as NSString).length, length: 0)
             let result = engine.apply(command: command, to: currentText, selection: selection)
-            documentText.wrappedValue = result.text
+            if result.text != currentText {
+                documentText.wrappedValue = result.text
+            }
         }
     }
 
@@ -193,6 +203,7 @@ final class EditorSessionController {
         let result = bundleBuilder.buildSingleDocumentBundle(content: documentText, sourceURL: fileURL)
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(result.xml, forType: .string)
+        showTransientStatus("Copied XML · \(result.stats.compactStatusSummary)")
     }
 
     func exportAgentContextBundle(fileURL: URL?) {
@@ -201,10 +212,40 @@ final class EditorSessionController {
             onProgress: { [weak self] label in
                 self?.activeOperationLabel = label
             },
+            onStatusFeedback: { [weak self] message in
+                self?.showTransientStatus(message)
+            },
             onError: { [weak self] message in
                 self?.alertMessage = message
             }
         )
+    }
+
+    func insertYAMLFrontmatter(documentText: Binding<String>, fileURL: URL?) {
+        let suggested = fileURL?.deletingPathExtension().lastPathComponent
+        let before = textView?.string ?? documentText.wrappedValue
+        applyFormatting(.insertYAMLFrontmatter(suggestedName: suggested), documentText: documentText)
+        let after = textView?.string ?? documentText.wrappedValue
+        if after == before {
+            showTransientStatus("YAML frontmatter already present")
+        }
+    }
+
+    func insertAgenticTemplate(_ kind: AgenticTemplateKind, documentText: Binding<String>, fileURL: URL?) {
+        let suggested = fileURL?.deletingPathExtension().lastPathComponent
+        applyFormatting(.insertAgenticTemplate(kind, suggestedName: suggested), documentText: documentText)
+    }
+
+    func showTransientStatus(_ message: String, durationSeconds: UInt64 = 5) {
+        transientStatusMessage = message
+        transientStatusClearTask?.cancel()
+        transientStatusClearTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: durationSeconds * 1_000_000_000)
+            guard !Task.isCancelled else { return }
+            if self?.transientStatusMessage == message {
+                self?.transientStatusMessage = nil
+            }
+        }
     }
 
     // MARK: - Search & Replace (`⌘F` / `⌥⌘F`)
@@ -572,6 +613,8 @@ struct ActiveEditorActions {
     let setPaneMode: @MainActor (PaneMode) -> Void
     let togglePreviewPane: @MainActor () -> Void
     let applyFormatting: @MainActor (MarkdownFormattingCommand) -> Void
+    let insertYAMLFrontmatter: @MainActor () -> Void
+    let insertAgenticTemplate: @MainActor (AgenticTemplateKind) -> Void
     let promptCustomXMLTag: @MainActor () -> Void
     let presentSearch: @MainActor (Bool) -> Void
     let findNext: @MainActor () -> Void

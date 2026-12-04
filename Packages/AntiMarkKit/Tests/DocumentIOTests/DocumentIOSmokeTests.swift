@@ -1053,6 +1053,176 @@ struct DocumentIOTests {
         #expect(html.contains(">Step one</li>"))
     }
 
+    // MARK: - V1.4 Bundle Stats, Export Preferences & Pandoc Cleanup Round-Trip Tests (V14-B1, V14-E1, V14-C2)
+
+    @Test("V14-B1: AgentContextBundleStats reports exact counts, skipped items, UTF-8 bytes, and token estimates without home leaks")
+    func agentContextBundleStatsAndErrorPathsV14B1() throws {
+        let workspace = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: workspace) }
+
+        let root = workspace.appendingPathComponent("Repo", isDirectory: true)
+        let gitDir = root.appendingPathComponent(".git", isDirectory: true)
+        let attachDir = root.appendingPathComponent("Attachments", isDirectory: true)
+        try FileManager.default.createDirectory(at: gitDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: attachDir, withIntermediateDirectories: true)
+
+        try Data("# README\n\nHello world.\n".utf8).write(to: root.appendingPathComponent("README.md"))
+        try Data("name: rule\n".utf8).write(to: root.appendingPathComponent("rule.mdc"))
+        try Data("git-config".utf8).write(to: gitDir.appendingPathComponent("config"))
+        try Data([0x89, 0x50, 0x4E, 0x47, 0x00, 0x01]).write(to: attachDir.appendingPathComponent("pic.png"))
+        // Invalid UTF-8 bytes with .txt extension must also be skipped cleanly during folder scan
+        try Data([0xFF, 0xFE, 0xFD]).write(to: root.appendingPathComponent("corrupt.txt"))
+
+        let builder = AgentContextBundleBuilder()
+        let result = try builder.buildBundle(from: [root])
+
+        #expect(result.stats.includedFileCount == 2)
+        #expect(result.stats.skippedCount == 3)
+        #expect(result.stats.skippedItems.contains(".git"))
+        #expect(result.stats.skippedItems.contains("Attachments/pic.png"))
+        #expect(result.stats.skippedItems.contains("corrupt.txt"))
+        #expect(result.stats.totalCharacters == result.xml.count)
+        #expect(result.stats.totalBytesUTF8 == result.xml.utf8.count)
+        #expect(result.stats.estimatedTokens == Int(ceil(Double(result.xml.count) / 4.0)))
+        #expect(result.stats.estimatedTokens > 0)
+
+        // Negative assertions: skipped files never appear in XML or included list, and zero home-path leaks
+        #expect(!result.documents.contains { $0.path.contains(".git") || $0.path.contains("pic.png") || $0.path.contains("corrupt.txt") })
+        #expect(!result.xml.contains(NSHomeDirectory()))
+        for skipped in result.stats.skippedItems {
+            #expect(!skipped.contains(NSHomeDirectory()))
+        }
+
+        // Error path: missing root file throws deterministic AdapterError.unreadableFile
+        let missing = workspace.appendingPathComponent("missing.md")
+        #expect(throws: AdapterError.unreadableFile(missing)) {
+            _ = try builder.buildBundle(from: [missing])
+        }
+    }
+
+    @Test("V14-E1: ExportPreferencesStore persists options per format and cleanly falls back on deleted --reference-doc")
+    func exportPreferencesPerFormatAndStaleFallbackV14E1() throws {
+        let suiteName = "de.antimark.tests.exportPrefs.\(UUID().uuidString)"
+        let isolatedDefaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { isolatedDefaults.removePersistentDomain(forName: suiteName) }
+
+        let tempDir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let docxTemplate = tempDir.appendingPathComponent("Corporate.docx")
+        let pagesTemplate = tempDir.appendingPathComponent("PagesRef.docx")
+        try Data("DOCX1".utf8).write(to: docxTemplate)
+        try Data("DOCX2".utf8).write(to: pagesTemplate)
+
+        let store = ExportPreferencesStore(userDefaults: isolatedDefaults)
+
+        // Defaults before saving: copyAttachments = true, referenceDocumentURL = nil
+        let initialDocx = store.load(for: .docx)
+        #expect(initialDocx.copyAttachments == true)
+        #expect(initialDocx.referenceDocumentURL == nil)
+        #expect(initialDocx.staleReferenceFilename == nil)
+
+        // Save distinct preferences for .docx, .pages, and .pdf
+        store.save(copyAttachments: false, referenceDocumentURL: docxTemplate, updateReferenceDocument: true, for: .docx)
+        store.save(copyAttachments: true, referenceDocumentURL: pagesTemplate, updateReferenceDocument: true, for: .pages)
+        store.save(copyAttachments: false, for: .pdf)
+
+        let loadedDocx = store.load(for: .docx)
+        #expect(loadedDocx.copyAttachments == false)
+        #expect(loadedDocx.referenceDocumentURL?.standardizedFileURL == docxTemplate.standardizedFileURL)
+        #expect(loadedDocx.staleReferenceFilename == nil)
+
+        let loadedPages = store.load(for: .pages)
+        #expect(loadedPages.copyAttachments == true)
+        #expect(loadedPages.referenceDocumentURL?.standardizedFileURL == pagesTemplate.standardizedFileURL)
+
+        let loadedPDF = store.load(for: .pdf)
+        #expect(loadedPDF.copyAttachments == false)
+
+        // Delete Corporate.docx on disk -> .docx load must fall back to nil and report stale filename, leaving .pages intact
+        try FileManager.default.removeItem(at: docxTemplate)
+        let staleDocx = store.load(for: .docx)
+        #expect(staleDocx.copyAttachments == false)
+        #expect(staleDocx.referenceDocumentURL == nil)
+        #expect(staleDocx.staleReferenceFilename == "Corporate.docx")
+
+        // Stale key was cleared automatically on load, so subsequent load has no repeated stale warning
+        let afterClear = store.load(for: .docx)
+        #expect(afterClear.referenceDocumentURL == nil)
+        #expect(afterClear.staleReferenceFilename == nil)
+
+        // .pages template remains unaffected
+        #expect(store.load(for: .pages).referenceDocumentURL?.standardizedFileURL == pagesTemplate.standardizedFileURL)
+    }
+
+    @Test("V14-C2: Real Pandoc DOCX export -> re-import -> extended TextToMarkdownCleaner round-trip preserves code & images cleanly")
+    func pandocDocxRoundTripWithExtendedCleanerV14C2() throws {
+        let exporter = PandocExportAdapter()
+        let importer = PandocImportAdapter()
+        guard exporter.isAvailable(), importer.isAvailable() else { return }
+
+        let tempDir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let sourceDir = tempDir.appendingPathComponent("Source", isDirectory: true)
+        let attachDir = sourceDir.appendingPathComponent("Attachments", isDirectory: true)
+        try FileManager.default.createDirectory(at: attachDir, withIntermediateDirectories: true)
+
+        // Minimal valid 1x1 PNG
+        let pngBase64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2ZkAAAAASUVORK5CYII="
+        let pngData = try #require(Data(base64Encoded: pngBase64))
+        try pngData.write(to: attachDir.appendingPathComponent("pixel.png"))
+
+        let sourceMD = """
+        # Übersicht
+
+        Absatz mit E-Mail, "Anführungszeichen", 'Einzelzitat' und Schritt-für-Schritt-Plan.
+
+        ![Pixel](Attachments/pixel.png)
+
+        ```swift
+        let literal = "keep_me-intact"
+        ```
+        """
+        let sourceURL = sourceDir.appendingPathComponent("Note.md")
+        try Data(sourceMD.utf8).write(to: sourceURL)
+
+        let docxURL = tempDir.appendingPathComponent("RoundTrip.docx")
+        try exporter.export(DocumentExportRequest(
+            markdown: sourceMD,
+            sourceDocumentURL: sourceURL,
+            destinationURL: docxURL,
+            format: .docx,
+            copyAttachments: false
+        ))
+
+        let reimportDir = tempDir.appendingPathComponent("Reimport", isDirectory: true)
+        try FileManager.default.createDirectory(at: reimportDir, withIntermediateDirectories: true)
+        let reimported = try importer.importDocument(DocumentImportRequest(
+            sourceURL: docxURL,
+            destinationMarkdownURL: reimportDir.appendingPathComponent("Reimported.md"),
+            extractMediaToAttachments: true
+        ))
+
+        let engine = MarkdownEngine()
+        let cleaned1 = engine.cleanUpTextToMarkdown(reimported.markdown).text
+        let cleaned2 = engine.cleanUpTextToMarkdown(cleaned1).text
+
+        // Idempotent and free of prose backslash artifacts or 3+ blank lines
+        #expect(cleaned2 == cleaned1)
+        #expect(!cleaned1.contains("\n\n\n\n"))
+        #expect(!cleaned1.contains("E\\-Mail"))
+        #expect(!cleaned1.contains("\\'Einzelzitat\\'"))
+        #expect(!cleaned1.contains("\\\"Anführungszeichen\\\""))
+
+        // Code block & extracted image link preserved cleanly
+        #expect(cleaned1.contains("let literal = \"keep_me-intact\""))
+        #expect(cleaned1.contains("Attachments/"))
+
+        let html = engine.renderHTMLFragment(cleaned1)
+        #expect(html.contains("<img src=\"Attachments/"))
+    }
+
     private func readZipEntryText(at zipURL: URL, entry: String) throws -> String {
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")

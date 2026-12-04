@@ -706,3 +706,166 @@ struct CoreMarkdownV13Tests {
         #expect(searchHelpHTML.contains("<code>`$1`</code>"))
     }
 }
+
+@Suite("V1.4 Agentic Templates, Extended Cleanup & Updated Help Tests")
+struct CoreMarkdownV14Tests {
+    let engine = MarkdownEngine()
+
+    @Test("V14-P1: YAML frontmatter quick-insert is valid, pre-fills name, preserves body bytes, and is strictly idempotent")
+    func yamlFrontmatterQuickInsertIdempotenceV14P1() {
+        // (a) Document without frontmatter + Apple Notes trailing double spaces
+        let body = "# Security Review  \nLine two  \n"
+        let inserted = engine.insertYAMLFrontmatter(into: body, suggestedName: "review-skill")
+        #expect(inserted.text.hasPrefix("---\nname: review-skill\ndescription: \"\"\n---\n\n"))
+        #expect(inserted.text.hasSuffix(body))
+        #expect((inserted.text as NSString).substring(with: inserted.selection) == "review-skill")
+
+        let analysis = engine.analyzeFrontmatter(in: inserted.text)
+        #expect(analysis.hasClosedFrontmatter)
+        #expect(analysis.diagnostics.isEmpty)
+        #expect(analysis.entries.first?.value == "review-skill")
+
+        // (b) Calling again on existing valid frontmatter is a strict no-op (never duplicates `---`)
+        let secondCall = engine.insertYAMLFrontmatter(into: inserted.text, suggestedName: "other")
+        #expect(secondCall.text == inserted.text)
+        #expect(!secondCall.text.contains("---\n\n---\n"))
+
+        // (c) Document with unclosed `---` at line 1 is also untouched
+        let unclosed = "---\nname: incomplete\n# Body\n"
+        let unclosedCall = engine.insertYAMLFrontmatter(into: unclosed, suggestedName: "new")
+        #expect(unclosedCall.text == unclosed)
+    }
+
+    @Test("V14-P2: Agentic prompt snippets insert cleanly at UTF-16 Unicode cursor and render as semantic containers/tables")
+    func agenticPromptSnippetsInsertAndRenderV14P2() {
+        let base = "# Übersicht 🚀\n\nIntro\n"
+        let endOffset = (base as NSString).length
+
+        // 1. Structured Agent Prompt
+        let promptRes = engine.insertAgenticTemplate(
+            .structuredPrompt,
+            into: base,
+            selection: NSRange(location: endOffset, length: 0)
+        )
+        #expect(promptRes.text.contains("<role>"))
+        #expect(promptRes.text.contains("<context>"))
+        #expect(promptRes.text.contains("<task>"))
+        #expect(promptRes.text.contains("<constraints>"))
+        #expect(promptRes.text.contains("<output_format>"))
+        #expect(promptRes.selection.location >= 0 && promptRes.selection.location + promptRes.selection.length <= (promptRes.text as NSString).length)
+
+        let promptHTML = engine.renderHTMLFragment(promptRes.text)
+        #expect(promptHTML.contains("data-xml-tag=\"role\""))
+        #expect(promptHTML.contains("data-xml-tag=\"output_format\""))
+        #expect(!promptHTML.contains("class=\"raw-html\""))
+
+        // 2. Pre-Code Test Matrix
+        let matrixRes = engine.insertAgenticTemplate(
+            .preCodeTestMatrix,
+            into: base,
+            selection: NSRange(location: endOffset, length: 0)
+        )
+        let matrixHTML = engine.renderHTMLFragment(matrixRes.text)
+        #expect(matrixHTML.contains("<table>"))
+        #expect(matrixHTML.contains("Verified Invariant / Negative Assertion"))
+
+        // 3. Agent Skill / Rule Skeleton at start of empty doc includes YAML frontmatter + XML tags
+        let skillRes = engine.insertAgenticTemplate(
+            .agentSkillSkeleton,
+            into: "",
+            selection: NSRange(location: 0, length: 0),
+            suggestedName: "swift-auditor"
+        )
+        #expect(skillRes.text.hasPrefix("---\nname: swift-auditor\n"))
+        #expect(skillRes.text.contains("<instructions>"))
+        #expect(engine.analyzeFrontmatter(in: skillRes.text).diagnostics.isEmpty)
+    }
+
+    @Test("V14-C1: Extended TextToMarkdownCleaner collapses 3+ blank lines and safely unescapes Pandoc artifacts without corrupting protected zones")
+    func extendedCleanerBlankLineCollapseAndSafeUnescapingV14C1() {
+        let input = """
+        ---
+        name: keep\\-yaml\\_escapes
+        ---
+
+        Paragraph with E\\-Mail, snake\\_case, C\\#, \\'Quote\\', \\"Text\\", 2026\\., and lone Note\\*.
+
+
+
+
+        Next paragraph after four blank lines.
+
+        Line start guards stay escaped:
+        \\# NotHeading
+        \\- NotList
+        1\\. NotOrdered
+
+        Paired asterisk math stays escaped: 2 \\* 3 \\* 4
+
+        Inline code stays raw: `a\\_b\\-c` and link stays raw: [Link](https://a.de/foo\\_bar)
+
+        Apple Notes hard break preserved:  
+        Second line  
+
+        | Col | Value |
+        | --- | --- |
+        | keep | E\\-Mail |
+
+        ```swift
+        // Four blank lines inside fenced code stay untouched
+
+
+
+
+        let escaped = "\\- \\*"
+        ```
+        """
+
+        let cleaned1 = engine.cleanUpTextToMarkdown(input).text
+        let cleaned2 = engine.cleanUpTextToMarkdown(cleaned1).text
+
+        // Idempotence
+        #expect(cleaned2 == cleaned1)
+
+        // Expected V1.4 smoothings
+        #expect(cleaned1.contains("Paragraph with E-Mail, snake_case, C#, 'Quote', \"Text\", 2026., and lone Note*."))
+        #expect(cleaned1.contains("lone Note*.\n\nNext paragraph after four blank lines."))
+        #expect(!cleaned1.contains("lone Note*.\n\n\n"))
+
+        // Strict Negative Assertions (Protected Zones & Syntax Guards)
+        #expect(cleaned1.hasPrefix("---\nname: keep\\-yaml\\_escapes\n---\n"))
+        #expect(cleaned1.contains("\\# NotHeading"))
+        #expect(cleaned1.contains("\\- NotList"))
+        #expect(cleaned1.contains("1\\. NotOrdered"))
+        #expect(cleaned1.contains("2 \\* 3 \\* 4"))
+        #expect(cleaned1.contains("`a\\_b\\-c`"))
+        #expect(cleaned1.contains("[Link](https://a.de/foo\\_bar)"))
+        #expect(cleaned1.contains("Apple Notes hard break preserved:  \nSecond line  "))
+        #expect(cleaned1.contains("| keep | E\\-Mail |"))
+        #expect(cleaned1.contains("// Four blank lines inside fenced code stay untouched\n\n\n\n\nlet escaped = \"\\- \\*\""))
+
+        // Verify HTML render did NOT accidentally turn `2 \* 3 \* 4` into `<em>`
+        let html = engine.renderHTMLFragment(cleaned1)
+        #expect(!html.contains("<em> 3 </em>"))
+    }
+
+    @Test("V14-H1 (Unit): Updated offline Help catalog documents all V1.4 features and remains 100% offline")
+    func v14HelpCatalogCoverageAndOfflineInvariantV14H1() {
+        let allHelp = HelpContentCatalog.topics.map(\.markdown).joined(separator: "\n\n")
+        #expect(allHelp.contains("⌃⌥⌘Y"))
+        #expect(allHelp.contains("Insert YAML Frontmatter"))
+        #expect(allHelp.contains("Structured Agent Prompt"))
+        #expect(allHelp.contains("Pre-Code Test Matrix"))
+        #expect(allHelp.contains("Bundle Preview"))
+        #expect(allHelp.contains("estimated tokens"))
+        #expect(allHelp.contains("Remembered Export Preferences"))
+        #expect(allHelp.contains("3+ blank-line cascades"))
+
+        for topic in HelpContentCatalog.topics {
+            let html = engine.renderPreviewDocument(topic.markdown)
+            #expect(!html.contains("<script src="))
+            #expect(!html.contains("<link "))
+            #expect(!html.contains("<img src=\"http"))
+        }
+    }
+}

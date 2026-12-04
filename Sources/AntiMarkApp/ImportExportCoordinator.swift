@@ -25,15 +25,25 @@ final class ExportAccessoryController: NSObject {
     private var clearButton: NSButton?
     private var copyAttachmentsCheckbox: NSButton?
 
-    init(showReferenceDoc: Bool, attachmentCount: Int, showPDFPreviewSandboxHint: Bool = false) {
+    init(
+        showReferenceDoc: Bool,
+        attachmentCount: Int,
+        showPDFPreviewSandboxHint: Bool = false,
+        initialCopyAttachments: Bool = true,
+        initialReferenceURL: URL? = nil,
+        staleReferenceFilename: String? = nil
+    ) {
         let showAttachments = attachmentCount > 0
+        let showStaleNotice = showReferenceDoc && (staleReferenceFilename != nil)
         var height: CGFloat = 40
         if showReferenceDoc && showAttachments {
-            height = 74
+            height = showStaleNotice ? 104 : 74
+        } else if showReferenceDoc && showStaleNotice {
+            height = 72
         } else if showAttachments && showPDFPreviewSandboxHint {
             height = 78
         }
-        containerView = NSView(frame: NSRect(x: 0, y: 0, width: 490, height: height))
+        containerView = NSView(frame: NSRect(x: 0, y: 0, width: 510, height: height))
 
         super.init()
 
@@ -55,7 +65,7 @@ final class ExportAccessoryController: NSObject {
                 ? "Copy Attachments folder (1 item) when saving to another folder"
                 : "Copy Attachments folder (\(attachmentCount) items) when saving to another folder"
             let checkbox = NSButton(checkboxWithTitle: label, target: nil, action: nil)
-            checkbox.state = .on
+            checkbox.state = initialCopyAttachments ? .on : .off
             checkbox.controlSize = .small
             stack.addArrangedSubview(checkbox)
             copyAttachmentsCheckbox = checkbox
@@ -80,9 +90,9 @@ final class ExportAccessoryController: NSObject {
             let titleLabel = NSTextField(labelWithString: "Reference DOCX:")
             titleLabel.font = .systemFont(ofSize: 12, weight: .medium)
 
-            let valLabel = NSTextField(labelWithString: "None (Pandoc default)")
+            let valLabel = NSTextField(labelWithString: initialReferenceURL?.lastPathComponent ?? "None (Pandoc default)")
             valLabel.font = .systemFont(ofSize: 12)
-            valLabel.textColor = .secondaryLabelColor
+            valLabel.textColor = initialReferenceURL != nil ? .labelColor : .secondaryLabelColor
             valLabel.lineBreakMode = .byTruncatingMiddle
             valLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
@@ -93,7 +103,7 @@ final class ExportAccessoryController: NSObject {
             let clrButton = NSButton(title: "Clear", target: self, action: #selector(clearReferenceDoc))
             clrButton.controlSize = .small
             clrButton.bezelStyle = .rounded
-            clrButton.isEnabled = false
+            clrButton.isEnabled = (initialReferenceURL != nil)
 
             row.addArrangedSubview(titleLabel)
             row.addArrangedSubview(valLabel)
@@ -101,8 +111,19 @@ final class ExportAccessoryController: NSObject {
             row.addArrangedSubview(clrButton)
             stack.addArrangedSubview(row)
 
+            selectedReferenceURL = initialReferenceURL
             valueLabel = valLabel
             clearButton = clrButton
+
+            if let staleReferenceFilename {
+                let staleLabel = NSTextField(
+                    wrappingLabelWithString: "Previous template '\(staleReferenceFilename)' was not found — using Pandoc default."
+                )
+                staleLabel.font = .systemFont(ofSize: 11)
+                staleLabel.textColor = .systemOrange
+                staleLabel.maximumNumberOfLines = 2
+                stack.addArrangedSubview(staleLabel)
+            }
         }
     }
 
@@ -139,6 +160,7 @@ final class ImportExportCoordinator {
     private let pagesImporter = PagesImportAdapter()
     private let pdfImporter = PDFKitImportAdapter()
     private let store = DocumentStore()
+    private let preferencesStore = ExportPreferencesStore.shared
 
     // MARK: - Import (DOCX / Pages / HTML / RTF via Pandoc + Apple Pages, PDF via PDFKit)
 
@@ -251,12 +273,17 @@ final class ImportExportCoordinator {
 
         let showReferenceDoc = (format == .docx || format == .pages)
         let showPDFSandboxHint = (format == .pdf && attachmentCount > 0)
+        let savedPrefs = preferencesStore.load(for: format)
+
         var accessoryController: ExportAccessoryController?
         if showReferenceDoc || attachmentCount > 0 {
             let controller = ExportAccessoryController(
                 showReferenceDoc: showReferenceDoc,
                 attachmentCount: attachmentCount,
-                showPDFPreviewSandboxHint: showPDFSandboxHint
+                showPDFPreviewSandboxHint: showPDFSandboxHint,
+                initialCopyAttachments: savedPrefs.copyAttachments,
+                initialReferenceURL: savedPrefs.referenceDocumentURL,
+                staleReferenceFilename: savedPrefs.staleReferenceFilename
             )
             panel.accessoryView = controller.containerView
             accessoryController = controller
@@ -280,6 +307,13 @@ final class ImportExportCoordinator {
         guard panel.runModal() == .OK, let destinationURL = panel.url else { return }
         let referenceDocURL = accessoryController?.selectedReferenceURL
         let copyAttachments = accessoryController?.shouldCopyAttachments ?? false
+
+        preferencesStore.save(
+            copyAttachments: attachmentCount > 0 ? copyAttachments : nil,
+            referenceDocumentURL: referenceDocURL,
+            updateReferenceDocument: showReferenceDoc,
+            for: format
+        )
 
         onProgress("Exporting \(format.displayName)…")
         Task { @MainActor in
@@ -326,16 +360,17 @@ final class ImportExportCoordinator {
         }
     }
 
-    // MARK: - Agent Context Bundle Export (.xml)
+    // MARK: - Agent Context Bundle Export (.xml) with Preview & Token Estimation
 
     func runAgentContextBundleExportFlow(
         initialDirectoryURL: URL?,
         onProgress: @escaping @MainActor (String?) -> Void = { _ in },
+        onStatusFeedback: @escaping @MainActor (String) -> Void = { _ in },
         onError: @escaping @MainActor (String) -> Void = { ImportExportCoordinator.presentErrorAlert(title: "Bundle Export Failed", message: $0) }
     ) {
         let openPanel = NSOpenPanel()
         openPanel.title = "Select Files or Folders for Agent Context Bundle"
-        openPanel.message = "Choose one or more Markdown/text files or folders to bundle into structured <documents> XML."
+        openPanel.message = "Choose one or more Markdown/text files or folders to inspect and bundle into structured <documents> XML."
         openPanel.allowsMultipleSelection = true
         openPanel.canChooseFiles = true
         openPanel.canChooseDirectories = true
@@ -345,28 +380,43 @@ final class ImportExportCoordinator {
 
         guard openPanel.runModal() == .OK, !openPanel.urls.isEmpty else { return }
         let selectedURLs = openPanel.urls
+        let defaultSaveDir = selectedURLs.first?.deletingLastPathComponent() ?? initialDirectoryURL
 
-        let savePanel = NSSavePanel()
-        savePanel.title = "Save Agent Context Bundle"
-        savePanel.allowedContentTypes = [.xml]
-        savePanel.canCreateDirectories = true
-        savePanel.directoryURL = selectedURLs.first?.deletingLastPathComponent() ?? initialDirectoryURL
-        savePanel.nameFieldStringValue = "agent-context.xml"
-
-        guard savePanel.runModal() == .OK, let destinationURL = savePanel.url else { return }
-
-        onProgress("Building Agent XML Bundle…")
-        Task { @MainActor in
+        onProgress("Analyzing Agent Context Bundle…")
+        Task { @MainActor [weak self] in
             defer { onProgress(nil) }
             do {
                 let result = try await Task.detached(priority: .userInitiated) {
-                    try AgentContextBundleBuilder().exportBundle(from: selectedURLs, to: destinationURL)
+                    try AgentContextBundleBuilder().buildBundle(from: selectedURLs)
                 }.value
-                if result.documents.isEmpty {
-                    onError("No readable UTF-8 text documents were found in the selected items.")
-                }
+
+                AgentContextPreviewWindowController.shared.present(
+                    result: result,
+                    onCopyXML: {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(result.xml, forType: .string)
+                        onStatusFeedback("Copied XML (\(result.stats.includedFileCount) files · \(result.stats.compactStatusSummary))")
+                    },
+                    onSaveXML: {
+                        guard let self else { return }
+                        let savePanel = NSSavePanel()
+                        savePanel.title = "Save Agent Context Bundle"
+                        savePanel.allowedContentTypes = [.xml]
+                        savePanel.canCreateDirectories = true
+                        savePanel.directoryURL = defaultSaveDir
+                        savePanel.nameFieldStringValue = "agent-context.xml"
+
+                        guard savePanel.runModal() == .OK, let destinationURL = savePanel.url else { return }
+                        do {
+                            try self.store.writeText(result.xml, to: destinationURL)
+                            onStatusFeedback("Saved XML (\(result.stats.includedFileCount) files · \(result.stats.compactStatusSummary))")
+                        } catch {
+                            onError("Agent Context Bundle save failed: \(error.localizedDescription)")
+                        }
+                    }
+                )
             } catch {
-                onError("Agent Context Bundle export failed: \(error.localizedDescription)")
+                onError("Agent Context Bundle analysis failed: \(error.localizedDescription)")
             }
         }
     }

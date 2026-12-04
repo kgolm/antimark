@@ -62,5 +62,20 @@ Entwicklung einer nativen, produktionstauglichen macOS-Anwendung namens **AntiMa
 - **Qualitätssicherung (Vorab-Testmatrix V13-A1–A4, V13-S1–S4, V13-H1–H2):**
   - Unit-/Fehlerpfad-Tests, echte Artefakt-/XMLParser-/PDF-/UI-E2E-Tests und explizite Negative Assertions, standardmäßig aktiv in `./scripts/verify.sh`.
 
-## 6. Architektur-Anforderungen
+## 6. Erweiterungen Version 1.4 (Agentic-Workflow-Polish, Bundle-Vorschau, Export-Voreinstellungen & erweitertes Cleanup)
+- **Eigenes Top-Level-Menü `Agent` & Vorlagen:**
+  - Bündelung der Agentic-Befehle in einem eigenen Menüleisten-Eintrag **`Agent`** (zwischen `Format` und `View`): *Insert YAML Frontmatter* (`⌃⌥⌘Y`), *Insert Template* (*Structured Agent Prompt* mit `<role>`/`<context>`/`<task>`/`<constraints>`/`<output_format>`, *Pre-Code Test Matrix*, *Agent Skill / Rule Skeleton*), *Wrap in XML Tag* (5 Presets + *Custom XML Tag…* `⌃⌘X`), *Copy as Agent XML Context* (`⌃⌥⌘C`) sowie *Export Agent Context Bundle (.xml)…* (zusätzlich weiterhin unter *File → Export* erreichbar).
+  - **YAML-Frontmatter-Quick-Insert (`⌃⌥⌘Y`):** Fügt am Dokumentanfang ein minimales, valides YAML-Frontmatter (`name` aus Dateiname vorbelegt, `description: ""`) als einzelnen `⌘Z`-Undo-Schritt ein – strikt idempotent (No-op, falls bereits ein Frontmatter oder ungeschlossenes `---` am Dokumentanfang existiert).
+- **Kontext-Bundle-Vorschau & Größen-/Token-Schätzung:**
+  - `AgentContextBundleResult` berechnet deterministische `AgentContextBundleStats` (enthaltene Dateien inkl. Zeichen-/Token-Breakdown pro Datei, konkrete Liste übersprungener Einträge wie `.git`/Binärdateien, Gesamtzeichenzahl, UTF-8-Bytes und grobe Token-Schätzung `ceil(chars / 4)`).
+  - *Export Agent Context Bundle (.xml)…* zeigt vor dem Speichern eine kompakte Vorschau mit Dateiliste, Skip-Übersicht, Gesamtsumme (`chars` / `~tokens`) sowie den Aktionen *Save as XML…*, *Copy XML* und *Cancel*.
+  - *Copy as Agent XML Context* (`⌃⌥⌘C`) bleibt ein sofortiger 1-Tastendruck-Copy und zeigt die kopierte Größe/Token-Schätzung dezent in der Statusleiste an.
+- **Export-Voreinstellungen & erweitertes Text-to-Markdown-Cleanup:**
+  - **`ExportPreferencesStore` (`DocumentIO`):** Merkt sich *Copy Attachments folder* sowie `--reference-doc` getrennt pro Export-Format (`pdf`, `docx`, `pages`, `html`, `rtf`) über `UserDefaults`. Wurde eine gemerkte `--reference-doc`-Datei verschoben oder gelöscht, fällt der Export-Dialog automatisch auf *Pandoc default* zurück, bereinigt den veralteten Eintrag und zeigt einen dezenten Hinweis im Dialog an.
+  - **Erweiterte Cleanup-Regeln in `TextToMarkdownCleaner` (`⌃⇧⌘M`):** Reduziert `>= 3` aufeinanderfolgende Leerzeilen im Fließtext auf `1` Leerzeile und glättet sichere Pandoc-DOCX/Pages-Backslash-Escapes (`\'`, `\"`, zeilen-/wortinterne `\-`, `\_`, `\#`, `\.` sowie isolierte `\*`) – streng außerhalb von YAML-Frontmatter, Fenced Code Blocks, Inline-Code, URLs/Links, XML-Tag-Zeilen, Tabellen und unter Schutz von Zeilenanfangs-Syntax (`\#`, `\-`, `1\.`), paarigen Asterisk-Ausdrücken (`2 \* 3 \* 4`) und Apple-Notes-Trailing-Spaces (`  \n`).
+- **In-App-Hilfe & Qualitätssicherung:**
+  - Englische Aktualisierung von `HelpContentCatalog` um alle V1.4-Funktionen und Shortcuts.
+  - Komplette Vorab-Testmatrix **V14-P1–P2**, **V14-B1–B2**, **V14-E1–E2**, **V14-C1–C2** und **V14-H1** in `./scripts/verify.sh`.
+
+## 7. Architektur-Anforderungen
 - **Erweiterbarkeit:** Saubere Trennung von Core-Logik (`CoreMarkdown`), Dateisystem/Adaptern (`DocumentIO`) und UI (`AntiMarkApp`), sodass Im-/Export-Formate als austauschbare Adapter gepflegt und erweitert werden können, ohne den Editor-Kern zu verändern.

@@ -51,6 +51,12 @@ struct ContentView: View {
                 applyFormatting: { command in
                     controller.applyFormatting(command, documentText: $document.text)
                 },
+                insertYAMLFrontmatter: {
+                    controller.insertYAMLFrontmatter(documentText: $document.text, fileURL: fileURL)
+                },
+                insertAgenticTemplate: { kind in
+                    controller.insertAgenticTemplate(kind, documentText: $document.text, fileURL: fileURL)
+                },
                 promptCustomXMLTag: {
                     controller.promptAndWrapCustomXMLTag(documentText: $document.text)
                 },
@@ -241,6 +247,12 @@ struct ContentView: View {
                         .foregroundStyle(.secondary)
                 }
                 .accessibilityIdentifier("statusBarProgress")
+            } else if let transientMessage = controller.transientStatusMessage {
+                Text(transientMessage)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .accessibilityIdentifier("statusBarTransientMessage")
             }
 
             Spacer()

@@ -78,7 +78,7 @@ struct AntiMarkApp: App {
                 .disabled(editorActions == nil)
             }
 
-            // Clipboard commands tailored for Apple Notes & AI Agent context round-trips
+            // Clipboard commands tailored for Apple Notes round-trip
             CommandGroup(after: .pasteboard) {
                 Divider()
                 Button("Copy as Markdown") {
@@ -91,12 +91,6 @@ struct AntiMarkApp: App {
                     editorActions?.copyFormattedForAppleNotes()
                 }
                 .keyboardShortcut("c", modifiers: [.option, .command])
-                .disabled(editorActions == nil)
-
-                Button("Copy as Agent XML Context") {
-                    editorActions?.copyAsAgentXMLContext()
-                }
-                .keyboardShortcut("c", modifiers: [.control, .option, .command])
                 .disabled(editorActions == nil)
 
                 Button("Paste as Markdown") {
@@ -231,6 +225,32 @@ struct AntiMarkApp: App {
 
                 Divider()
 
+                Button("Clean Up Text to Markdown") {
+                    editorActions?.applyFormatting(.cleanUpTextToMarkdown)
+                }
+                .keyboardShortcut("m", modifiers: [.control, .shift, .command])
+                .disabled(editorActions == nil)
+            }
+
+            // Dedicated AI Agent workflow menu (Templates, Frontmatter, Semantic XML & Bundles)
+            CommandMenu("Agent") {
+                Button("Insert YAML Frontmatter") {
+                    editorActions?.insertYAMLFrontmatter()
+                }
+                .keyboardShortcut("y", modifiers: [.control, .option, .command])
+                .disabled(editorActions == nil)
+
+                Menu("Insert Template") {
+                    ForEach(AgenticTemplateKind.allCases) { template in
+                        Button(template.displayName) {
+                            editorActions?.insertAgenticTemplate(template)
+                        }
+                        .disabled(editorActions == nil)
+                    }
+                }
+
+                Divider()
+
                 Menu("Wrap in XML Tag") {
                     ForEach(XMLPromptBlockSupport.presetTagNames, id: \.self) { preset in
                         Button("<\(preset)>") {
@@ -248,11 +268,21 @@ struct AntiMarkApp: App {
                     .disabled(editorActions == nil)
                 }
 
-                Button("Clean Up Text to Markdown") {
-                    editorActions?.applyFormatting(.cleanUpTextToMarkdown)
+                Divider()
+
+                Button("Copy as Agent XML Context") {
+                    editorActions?.copyAsAgentXMLContext()
                 }
-                .keyboardShortcut("m", modifiers: [.control, .shift, .command])
+                .keyboardShortcut("c", modifiers: [.control, .option, .command])
                 .disabled(editorActions == nil)
+
+                Button("Export Agent Context Bundle (.xml)…") {
+                    if let editorActions {
+                        editorActions.exportAgentContextBundle()
+                    } else {
+                        ImportExportCoordinator.shared.runAgentContextBundleExportFlow(initialDirectoryURL: nil)
+                    }
+                }
             }
 
             // View Pane toggles

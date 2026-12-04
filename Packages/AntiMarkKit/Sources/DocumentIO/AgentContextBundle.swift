@@ -1,9 +1,13 @@
 import Foundation
 
 /// A single document entry inside an AI agent XML context bundle (`<documents><document path="...">...`).
-public struct AgentContextDocument: Sendable, Equatable {
+public struct AgentContextDocument: Sendable, Equatable, Identifiable {
+    public var id: String { path }
     public let path: String
     public let content: String
+
+    public var characterCount: Int { content.count }
+    public var estimatedTokens: Int { AgentContextBundleStats.estimateTokens(characterCount: content.count) }
 
     public init(path: String, content: String) {
         self.path = path
@@ -11,16 +15,73 @@ public struct AgentContextDocument: Sendable, Equatable {
     }
 }
 
+/// Summary metrics for an AI agent XML context bundle, including rough token estimation (`~4 chars/token`).
+public struct AgentContextBundleStats: Sendable, Equatable {
+    public let includedFileCount: Int
+    public let skippedItems: [String]
+    public let totalCharacters: Int
+    public let totalBytesUTF8: Int
+    public let estimatedTokens: Int
+
+    public var skippedCount: Int { skippedItems.count }
+
+    public init(
+        includedFileCount: Int,
+        skippedItems: [String],
+        totalCharacters: Int,
+        totalBytesUTF8: Int,
+        estimatedTokens: Int
+    ) {
+        self.includedFileCount = includedFileCount
+        self.skippedItems = skippedItems
+        self.totalCharacters = totalCharacters
+        self.totalBytesUTF8 = totalBytesUTF8
+        self.estimatedTokens = estimatedTokens
+    }
+
+    /// Standard rough LLM token estimate (~4 characters per token, rounded up).
+    public static func estimateTokens(characterCount: Int) -> Int {
+        guard characterCount > 0 else { return 0 }
+        return Int(ceil(Double(characterCount) / 4.0))
+    }
+
+    public var compactStatusSummary: String {
+        let charsStr = totalCharacters.formatted()
+        let tokensStr = estimatedTokens.formatted()
+        return "\(charsStr) chars · ~\(tokensStr) tokens"
+    }
+}
+
 /// Result produced when assembling an AI agent XML context bundle.
 public struct AgentContextBundleResult: Sendable, Equatable {
     public let xml: String
     public let documents: [AgentContextDocument]
-    public let skippedCount: Int
+    public let skippedItems: [String]
+    public let stats: AgentContextBundleStats
 
-    public init(xml: String, documents: [AgentContextDocument], skippedCount: Int = 0) {
+    public var skippedCount: Int { skippedItems.count }
+
+    public init(
+        xml: String,
+        documents: [AgentContextDocument],
+        skippedItems: [String] = []
+    ) {
         self.xml = xml
         self.documents = documents
-        self.skippedCount = skippedCount
+        self.skippedItems = skippedItems
+        let totalChars = xml.count
+        self.stats = AgentContextBundleStats(
+            includedFileCount: documents.count,
+            skippedItems: skippedItems,
+            totalCharacters: totalChars,
+            totalBytesUTF8: xml.utf8.count,
+            estimatedTokens: AgentContextBundleStats.estimateTokens(characterCount: totalChars)
+        )
+    }
+
+    public init(xml: String, documents: [AgentContextDocument], skippedCount: Int) {
+        let placeholderSkips = skippedCount > 0 ? (0..<skippedCount).map { "skipped-\($0 + 1)" } : []
+        self.init(xml: xml, documents: documents, skippedItems: placeholderSkips)
     }
 }
 
@@ -52,7 +113,7 @@ public struct AgentContextBundleBuilder: Sendable {
         let pathLabel = rawName.isEmpty ? fallbackName : rawName
         let doc = AgentContextDocument(path: pathLabel, content: content)
         let xml = Self.serialize(documents: [doc])
-        return AgentContextBundleResult(xml: xml, documents: [doc], skippedCount: 0)
+        return AgentContextBundleResult(xml: xml, documents: [doc], skippedItems: [])
     }
 
     /// Collects UTF-8 text documents from `inputURLs` (files and/or directories), computes clean relative
@@ -79,15 +140,16 @@ public struct AgentContextBundleBuilder: Sendable {
 
         var discoveredFiles: [URL] = []
         var seenPaths = Set<String>()
-        var skippedCount = 0
+        var skippedItems: [String] = []
 
         for entry in resolvedInputs {
             if entry.isDirectory {
                 try collectTextFilesRecursively(
                     in: entry.url,
+                    baseDirectory: baseDirectory,
                     into: &discoveredFiles,
                     seenPaths: &seenPaths,
-                    skippedCount: &skippedCount
+                    skippedItems: &skippedItems
                 )
             } else {
                 if seenPaths.insert(entry.url.path).inserted {
@@ -100,12 +162,13 @@ public struct AgentContextBundleBuilder: Sendable {
         for fileURL in discoveredFiles {
             let ext = fileURL.pathExtension.lowercased()
             let wasExplicitSingleFile = resolvedInputs.contains { !$0.isDirectory && $0.url.path == fileURL.path }
+            let relPath = Self.relativePath(for: fileURL, baseDirectory: baseDirectory)
 
             if Self.excludedBinaryExtensions.contains(ext) {
                 if wasExplicitSingleFile {
                     throw AdapterError.unreadableFile(fileURL)
                 }
-                skippedCount += 1
+                skippedItems.append(relPath)
                 continue
             }
 
@@ -116,7 +179,7 @@ public struct AgentContextBundleBuilder: Sendable {
                 if wasExplicitSingleFile {
                     throw AdapterError.unreadableFile(fileURL)
                 }
-                skippedCount += 1
+                skippedItems.append(relPath)
                 continue
             }
 
@@ -125,7 +188,7 @@ public struct AgentContextBundleBuilder: Sendable {
                 if wasExplicitSingleFile {
                     throw AdapterError.unreadableFile(fileURL)
                 }
-                skippedCount += 1
+                skippedItems.append(relPath)
                 continue
             }
 
@@ -133,18 +196,18 @@ public struct AgentContextBundleBuilder: Sendable {
                 if wasExplicitSingleFile {
                     throw AdapterError.unreadableFile(fileURL)
                 }
-                skippedCount += 1
+                skippedItems.append(relPath)
                 continue
             }
 
-            let relPath = Self.relativePath(for: fileURL, baseDirectory: baseDirectory)
             documents.append(AgentContextDocument(path: relPath, content: text))
         }
 
         documents.sort { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
+        skippedItems.sort { $0.localizedStandardCompare($1) == .orderedAscending }
 
         let xml = Self.serialize(documents: documents)
-        return AgentContextBundleResult(xml: xml, documents: documents, skippedCount: skippedCount)
+        return AgentContextBundleResult(xml: xml, documents: documents, skippedItems: skippedItems)
     }
 
     /// Builds an XML context bundle from `inputURLs` and writes it atomically to `destinationURL`.
@@ -159,9 +222,10 @@ public struct AgentContextBundleBuilder: Sendable {
 
     private func collectTextFilesRecursively(
         in directoryURL: URL,
+        baseDirectory: URL,
         into files: inout [URL],
         seenPaths: inout Set<String>,
-        skippedCount: inout Int
+        skippedItems: inout [String]
     ) throws {
         let fm = FileManager.default
         let entries = try fm.contentsOfDirectory(
@@ -172,8 +236,11 @@ public struct AgentContextBundleBuilder: Sendable {
 
         for itemURL in entries {
             let name = itemURL.lastPathComponent
+            let canonical = itemURL.resolvingSymlinksInPath().standardizedFileURL
+            let relLabel = Self.relativePath(for: canonical, baseDirectory: baseDirectory)
+
             if name.hasPrefix(".") || Self.excludedDirectoryNames.contains(name) {
-                skippedCount += 1
+                skippedItems.append(relLabel)
                 continue
             }
 
@@ -182,19 +249,19 @@ public struct AgentContextBundleBuilder: Sendable {
                 continue
             }
 
-            let canonical = itemURL.resolvingSymlinksInPath().standardizedFileURL
             if values?.isDirectory == true {
                 // Skip `.pages` / `.app` package bundles disguised as directories
                 let ext = canonical.pathExtension.lowercased()
                 if Self.excludedBinaryExtensions.contains(ext) || ext == "app" {
-                    skippedCount += 1
+                    skippedItems.append(relLabel)
                     continue
                 }
                 try collectTextFilesRecursively(
                     in: canonical,
+                    baseDirectory: baseDirectory,
                     into: &files,
                     seenPaths: &seenPaths,
-                    skippedCount: &skippedCount
+                    skippedItems: &skippedItems
                 )
             } else if values?.isRegularFile == true {
                 if seenPaths.insert(canonical.path).inserted {
