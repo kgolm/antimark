@@ -94,6 +94,23 @@ public enum HelpContentCatalog {
         - **Case Sensitivity (`Aa`):** Toggle exact case matching at any time.
         - **Atomic Undo (`⌘Z`):** Both **Replace** and **Replace All** register as clean undo steps, so a single `⌘Z` restores your document after *Replace All*.
 
+        ### Common Markdown Regex Recipes (enable `.*`)
+
+        | Transformation | Find (Regex) | Replace |
+        | :--- | :--- | :--- |
+        | **Demote headings (H1–H5 → H2–H6)** | `^(#{1,5})\\s+(.+)$` | `$1# $2` |
+        | **Promote headings (H2–H6 → H1–H5)** | `^##(#*)\\s+(.+)$` | `#$1 $2` |
+        | **Numbered list → Bullet list** | `^(\\s*)\\d+\\.\\s+(.+)$` | `$1- $2` |
+        | **Bullet list → Numbered list** | `^[-*]\\s+(?!\\[[ xX]\\])(.+)$` | `1. $1` |
+        | **Bullet list → Checklist** | `^(\\s*)[-*]\\s+(?!\\[[ xX]\\])(.+)$` | `$1- [ ] $2` |
+        | **Check all open checkboxes** | `^(\\s*[-*])\\s+\\[ \\]\\s+` | `$1 [x] ` |
+        | **Uncheck all completed checkboxes** | `^(\\s*[-*])\\s+\\[[xX]\\]\\s+` | `$1 [ ] ` |
+        | **Italic → Bold** | `(?<!\\*)\\*(?!\\*)([^*\\n]+)\\*(?!\\*)` | `**$1**` |
+        | **Bold → Italic** | `\\*\\*([^*\\n]+)\\*\\*` | `*$1*` |
+        | **Bold → Inline Code** | `\\*\\*([^*\\n]+)\\*\\*` | `` `$1` `` |
+
+        > **Tip:** Markdown automatically numbers consecutive `1.` items as `1, 2, 3…` when rendered or exported.
+
         ## Clean Up Text to Markdown (`⌃⇧⌘M`)
         Re-importing documents from PDF, Word, Apple Pages, or plain-text clipboards often leaves flattened bullets and mid-sentence hard line wraps. Choose *Format → Clean Up Text to Markdown* (**`⌃⇧⌘M`**):
         - **Scope:** Cleans only the **selected text** when a selection is active, or the **entire document** when nothing is selected (fully undoable via `⌘Z` and idempotent).

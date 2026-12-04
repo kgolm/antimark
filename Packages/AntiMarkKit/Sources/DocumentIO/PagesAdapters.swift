@@ -293,14 +293,18 @@ public struct OSAScriptRunner: Sendable {
 ///    and locate the newly opened document by diffing document IDs (`first document whose id is ...`).
 /// 3. Pages 16 registers an opened document in `every document` before its window (`id = -1`,
 ///    `visible = false`), pages, body text, and any non-blocking import warning panels (e.g. stripped
-///    `file://` links when importing `.docx`) have finished settling. Both scripts therefore:
-///    - never fall back to `document 1` (which could clobber unrelated open user documents),
+///    `file://` links when importing `.docx`) have finished settling. Moreover, on a cold launch
+///    (`wasRunning == false`), macOS Window Restoration may asynchronously reopen previously open
+///    user documents *after* `run` returns. Both scripts therefore:
+///    - never fall back to `document 1` and never match arbitrary newly appeared documents by ID diff alone,
+///    - identify the exact target document strictly by unique staging filename stem (DOCX → Pages) or
+///      canonical POSIX file path (Pages → DOCX),
 ///    - wait until the target document is genuinely loaded (`pages`, `body text`, realized window ID),
-///    - close newly spawned non-document warning windows without touching pre-existing user windows,
-///    - verify output file creation and retry `close ... saving no` until all newly opened documents
-///      have actually disappeared from `every document`, and
-///    - wait for Pages to terminate after `quit` (when Pages was not previously running) so
-///      back-to-back export/import operations never race against a shutting-down process.
+///    - close only newly spawned non-document warning windows and strictly our own `targetDocID`
+///      (never touching pre-existing or macOS-restored user documents/windows),
+///    - verify output file creation and retry `close ... saving no` until our document has actually
+///      disappeared from `every document`, and
+///    - wait for Pages to terminate after `quit` (when Pages was not previously running and 0 documents remain).
 enum PagesAppleScripts {
     private static func sharedHelperHandlers(bundleIdentifier: String) -> String {
         """
@@ -357,7 +361,7 @@ enum PagesAppleScripts {
             return (docReadyStreak > 0)
         end waitForDocumentReady
 
-        on closeNewWarningWindows(beforeIDs, beforeWinIDs, keepDocID)
+        on closeNewWarningWindows(beforeWinIDs)
             tell application id "\(bundleIdentifier)"
                 try
                     set curWins to every window
@@ -365,16 +369,13 @@ enum PagesAppleScripts {
                         try
                             set wid to id of w
                             if beforeWinIDs does not contain wid then
-                                set wDocID to ""
+                                -- Only close non-document auxiliary/warning windows (never touch document windows)
+                                set hasDocument to false
                                 try
-                                    set wDocID to (id of document of w) as text
+                                    set docIDCheck to (id of document of w) as text
+                                    if docIDCheck is not "" then set hasDocument to true
                                 end try
-                                set isProtected to false
-                                if wDocID is not "" then
-                                    if beforeIDs contains wDocID then set isProtected to true
-                                    if keepDocID is not "" and wDocID is keepDocID then set isProtected to true
-                                end if
-                                if not isProtected then
+                                if not hasDocument then
                                     try
                                         close w
                                     end try
@@ -386,34 +387,39 @@ enum PagesAppleScripts {
             end tell
         end closeNewWarningWindows
 
-        on cleanupOpenedArtifacts(beforeIDs, beforeWinIDs, targetDocID, openedByScript)
-            set keepDocID to ""
-            if not openedByScript then set keepDocID to targetDocID
-
-            repeat 25 times
-                my closeNewWarningWindows(beforeIDs, beforeWinIDs, keepDocID)
-                set stillHasNewDoc to false
-                tell application id "\(bundleIdentifier)"
-                    try
-                        set curDocs to every document
-                        repeat with cand in curDocs
-                            try
-                                set cid to (id of cand) as text
-                                if beforeIDs does not contain cid then
-                                    set stillHasNewDoc to true
+        on cleanupOpenedArtifacts(beforeWinIDs, targetDocID, expectedStem, openedByScript)
+            if openedByScript then
+                repeat 25 times
+                    my closeNewWarningWindows(beforeWinIDs)
+                    set stillHasTarget to false
+                    tell application id "\(bundleIdentifier)"
+                        try
+                            set curDocs to every document
+                            repeat with cand in curDocs
+                                try
+                                    set cid to (id of cand) as text
+                                    set cname to ""
                                     try
-                                        close cand saving no
+                                        set cname to (name of cand) as text
                                     end try
-                                end if
-                            end try
-                        end repeat
-                    end try
-                end tell
-                if not stillHasNewDoc then exit repeat
-                delay 0.2
-            end repeat
+                                    set matchesTarget to (targetDocID is not "" and cid is targetDocID)
+                                    set matchesStem to (expectedStem is not "" and cname starts with expectedStem)
+                                    if matchesTarget or matchesStem then
+                                        set stillHasTarget to true
+                                        try
+                                            close cand saving no
+                                        end try
+                                    end if
+                                end try
+                            end repeat
+                        end try
+                    end tell
+                    if not stillHasTarget then exit repeat
+                    delay 0.2
+                end repeat
+            end if
 
-            my closeNewWarningWindows(beforeIDs, beforeWinIDs, keepDocID)
+            my closeNewWarningWindows(beforeWinIDs)
         end cleanupOpenedArtifacts
 
         on waitForFileExists(targetPosix)
@@ -458,10 +464,10 @@ enum PagesAppleScripts {
         on run argv
             set inputPosix to item 2 of argv
             set outputPosix to item 3 of argv
+            set expectedStem to item 4 of argv
             set inFile to (POSIX file inputPosix) as alias
             set outFile to POSIX file outputPosix
             set wasRunning to (application id "\(bundleIdentifier)" is running)
-            set beforeIDs to {}
             set beforeWinIDs to {}
             set targetDocID to ""
             set errText to ""
@@ -474,11 +480,6 @@ enum PagesAppleScripts {
                         delay 0.5
                     end if
                     try
-                        set beforeIDs to (id of every document)
-                    on error
-                        set beforeIDs to {}
-                    end try
-                    try
                         set beforeWinIDs to (id of every window)
                     on error
                         set beforeWinIDs to {}
@@ -486,15 +487,18 @@ enum PagesAppleScripts {
 
                     open inFile
 
+                    -- Match strictly by our unique staging filename stem (immune to macOS Window Restoration)
                     repeat 60 times
                         try
                             set curDocs to every document
                             repeat with cand in curDocs
-                                set cid to (id of cand) as text
-                                if beforeIDs does not contain cid then
-                                    set targetDocID to cid
-                                    exit repeat
-                                end if
+                                try
+                                    set cname to (name of cand) as text
+                                    if cname starts with expectedStem then
+                                        set targetDocID to (id of cand) as text
+                                        exit repeat
+                                    end if
+                                end try
                             end repeat
                         end try
                         if targetDocID is not "" then exit repeat
@@ -511,7 +515,7 @@ enum PagesAppleScripts {
                     error "Apple Pages opened the staged DOCX document, but it did not finish loading in time." number -1712
                 end if
 
-                my closeNewWarningWindows(beforeIDs, beforeWinIDs, targetDocID)
+                my closeNewWarningWindows(beforeWinIDs)
 
                 tell application id "\(bundleIdentifier)"
                     set targetDoc to first document whose id is targetDocID
@@ -519,13 +523,13 @@ enum PagesAppleScripts {
                 end tell
 
                 my waitForFileExists(outputPosix)
-                my cleanupOpenedArtifacts(beforeIDs, beforeWinIDs, targetDocID, true)
+                my cleanupOpenedArtifacts(beforeWinIDs, targetDocID, expectedStem, true)
                 set targetDocID to ""
             on error eMsg number eNum
                 set errText to eMsg
                 set errCode to eNum
                 try
-                    my cleanupOpenedArtifacts(beforeIDs, beforeWinIDs, targetDocID, true)
+                    my cleanupOpenedArtifacts(beforeWinIDs, targetDocID, expectedStem, true)
                 end try
             end try
 
@@ -549,7 +553,6 @@ enum PagesAppleScripts {
             set inCanonicalPosix to POSIX path of inFile
             set outFile to POSIX file outputPosix
             set wasRunning to (application id "\(bundleIdentifier)" is running)
-            set beforeIDs to {}
             set beforeWinIDs to {}
             set targetDocID to ""
             set openedByScript to false
@@ -563,11 +566,6 @@ enum PagesAppleScripts {
                         delay 0.5
                     end if
                     try
-                        set beforeIDs to (id of every document)
-                    on error
-                        set beforeIDs to {}
-                    end try
-                    try
                         set beforeWinIDs to (id of every window)
                     on error
                         set beforeWinIDs to {}
@@ -579,7 +577,13 @@ enum PagesAppleScripts {
                             try
                                 set candFile to file of cand
                                 if candFile is not missing value then
-                                    if (POSIX path of candFile) is inCanonicalPosix then
+                                    set candPosix to ""
+                                    try
+                                        set candPosix to POSIX path of (candFile as alias)
+                                    on error
+                                        set candPosix to POSIX path of candFile
+                                    end try
+                                    if candPosix is inCanonicalPosix then
                                         set targetDocID to (id of cand) as text
                                         exit repeat
                                     end if
@@ -592,15 +596,26 @@ enum PagesAppleScripts {
                         set openedByScript to true
                         open inFile
 
+                        -- Match strictly by canonical file path (immune to macOS Window Restoration)
                         repeat 60 times
                             try
                                 set curDocs to every document
                                 repeat with cand in curDocs
-                                    set cid to (id of cand) as text
-                                    if beforeIDs does not contain cid then
-                                        set targetDocID to cid
-                                        exit repeat
-                                    end if
+                                    try
+                                        set candFile to file of cand
+                                        if candFile is not missing value then
+                                            set candPosix to ""
+                                            try
+                                                set candPosix to POSIX path of (candFile as alias)
+                                            on error
+                                                set candPosix to POSIX path of candFile
+                                            end try
+                                            if candPosix is inCanonicalPosix then
+                                                set targetDocID to (id of cand) as text
+                                                exit repeat
+                                            end if
+                                        end if
+                                    end try
                                 end repeat
                             end try
                             if targetDocID is not "" then exit repeat
@@ -618,7 +633,7 @@ enum PagesAppleScripts {
                     error "Apple Pages opened the Pages document, but it did not finish loading in time." number -1712
                 end if
 
-                my closeNewWarningWindows(beforeIDs, beforeWinIDs, targetDocID)
+                my closeNewWarningWindows(beforeWinIDs)
 
                 tell application id "\(bundleIdentifier)"
                     set targetDoc to first document whose id is targetDocID
@@ -626,17 +641,13 @@ enum PagesAppleScripts {
                 end tell
 
                 my waitForFileExists(outputPosix)
-                if openedByScript then
-                    my cleanupOpenedArtifacts(beforeIDs, beforeWinIDs, targetDocID, true)
-                else
-                    my closeNewWarningWindows(beforeIDs, beforeWinIDs, targetDocID)
-                end if
+                my cleanupOpenedArtifacts(beforeWinIDs, targetDocID, "", openedByScript)
                 set targetDocID to ""
             on error eMsg number eNum
                 set errText to eMsg
                 set errCode to eNum
                 try
-                    my cleanupOpenedArtifacts(beforeIDs, beforeWinIDs, targetDocID, openedByScript)
+                    my cleanupOpenedArtifacts(beforeWinIDs, targetDocID, "", openedByScript)
                 end try
             end try
 
@@ -719,7 +730,9 @@ public struct PagesExportAdapter: DocumentExportAdapter {
         try fm.createDirectory(at: stagingDir, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: stagingDir) }
 
-        let tempDocxURL = stagingDir.appendingPathComponent("staging.docx")
+        let stagingToken = UUID().uuidString.prefix(8)
+        let stagingStem = "antimark-staging-\(stagingToken)"
+        let tempDocxURL = stagingDir.appendingPathComponent("\(stagingStem).docx")
         try pandocExporter.export(DocumentExportRequest(
             markdown: request.markdown,
             sourceDocumentURL: request.sourceDocumentURL,
@@ -743,7 +756,8 @@ public struct PagesExportAdapter: DocumentExportAdapter {
             arguments: [
                 installation.bundleIdentifier,
                 tempDocxURL.path,
-                request.destinationURL.path
+                request.destinationURL.path,
+                stagingStem
             ],
             targetAppName: installation.displayName
         )

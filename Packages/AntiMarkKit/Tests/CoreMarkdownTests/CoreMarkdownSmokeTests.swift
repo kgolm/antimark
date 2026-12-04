@@ -659,6 +659,35 @@ struct CoreMarkdownV13Tests {
         #expect(combinedMarkdown.contains("YAML"))
         #expect(combinedMarkdown.contains("<documents>"))
 
+        // Verify Markdown Regex Recipes table is present and every documented recipe executes accurately
+        let searchHelp = HelpContentCatalog.searchReplaceAndCleanup.markdown
+        #expect(searchHelp.contains(#"^(#{1,5})\s+(.+)$"#))
+        #expect(searchHelp.contains(#"^##(#*)\s+(.+)$"#))
+        #expect(searchHelp.contains("Common Markdown Regex Recipes"))
+
+        let regexRecipes: [(pattern: String, replacement: String, input: String, expected: String)] = [
+            (#"^(#{1,5})\s+(.+)$"#, "$1# $2", "# Title\n##### Sub\n###### Max", "## Title\n###### Sub\n###### Max"),
+            (#"^##(#*)\s+(.+)$"#, "#$1 $2", "# Title\n## H2\n### H3", "# Title\n# H2\n## H3"),
+            (#"^(\s*)\d+\.\s+(.+)$"#, "$1- $2", "1. First\n  2. Nested", "- First\n  - Nested"),
+            (#"^[-*]\s+(?!\[[ xX]\])(.+)$"#, "1. $1", "- Alpha\n* Beta\n- [ ] Keep task", "1. Alpha\n1. Beta\n- [ ] Keep task"),
+            (#"^(\s*)[-*]\s+(?!\[[ xX]\])(.+)$"#, "$1- [ ] $2", "- Alpha\n  * Beta\n- [x] Done", "- [ ] Alpha\n  - [ ] Beta\n- [x] Done"),
+            (#"^(\s*[-*])\s+\[ \]\s+"#, "$1 [x] ", "- [ ] Open\n- [x] Done", "- [x] Open\n- [x] Done"),
+            (#"^(\s*[-*])\s+\[[xX]\]\s+"#, "$1 [ ] ", "- [x] Done\n- [X] Also", "- [ ] Done\n- [ ] Also"),
+            (#"(?<!\*)\*(?!\*)([^*\n]+)\*(?!\*)"#, "**$1**", "*italic* and **bold**", "**italic** and **bold**"),
+            (#"\*\*([^*\n]+)\*\*"#, "*$1*", "**bold** text", "*bold* text"),
+            (#"\*\*([^*\n]+)\*\*"#, "`$1`", "**flag** value", "`flag` value")
+        ]
+        for recipe in regexRecipes {
+            #expect(searchHelp.contains(recipe.pattern), "Help must document pattern \(recipe.pattern)")
+            let res = engine.replaceAll(
+                in: recipe.input,
+                query: MarkdownSearchQuery(pattern: recipe.pattern, isRegex: true, isCaseSensitive: true),
+                replacement: recipe.replacement
+            )
+            #expect(res.regexError == nil)
+            #expect(res.text == recipe.expected)
+        }
+
         for topic in HelpContentCatalog.topics {
             #expect(!topic.title.isEmpty)
             #expect(!topic.markdown.isEmpty)
@@ -670,5 +699,10 @@ struct CoreMarkdownV13Tests {
             #expect(!html.contains("<img src=\"http"))
             #expect(!html.contains("url(http"))
         }
+
+        // Verify the Regex recipes table renders cleanly as an HTML <table> without broken pipes
+        let searchHelpHTML = engine.renderHTMLFragment(searchHelp)
+        #expect(searchHelpHTML.contains("<table>"))
+        #expect(searchHelpHTML.contains("<code>`$1`</code>"))
     }
 }

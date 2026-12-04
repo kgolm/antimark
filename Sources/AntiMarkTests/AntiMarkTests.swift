@@ -728,12 +728,15 @@ final class AntiMarkTests: XCTestCase {
         ))
 
         // Regression check: T4 export must close staging / exported document cleanly before T5 begins
+        // (and preserve any pre-existing or macOS-restored user documents without leaking test docs)
         let openDocsAfterT4 = listOpenPagesDocumentNames(bundleIdentifier: installedPages.bundleIdentifier)
-        XCTAssertEqual(
-            openDocsAfterT4,
-            initialOpenPagesDocs,
-            "T4: Pages export must not leave staging or exported documents open (before=\(initialOpenPagesDocs), after=\(openDocsAfterT4))"
+        XCTAssertFalse(
+            openDocsAfterT4.contains { $0.hasPrefix("antimark-staging-") || $0.contains("Attachments Note") },
+            "T4: Pages export must not leave staging or exported test documents open: \(openDocsAfterT4)"
         )
+        for existingDoc in initialOpenPagesDocs {
+            XCTAssertTrue(openDocsAfterT4.contains(existingDoc), "T4: Must preserve pre-existing Pages document '\(existingDoc)'")
+        }
 
         XCTAssertTrue(FileManager.default.fileExists(atPath: pagesOutURL.path), "T4: Exported .pages must exist")
         try PagesFileValidator.validateReadablePagesDocument(at: pagesOutURL)
@@ -813,11 +816,17 @@ final class AntiMarkTests: XCTestCase {
         XCTAssertTrue(specialImportResult.markdown.contains("Klammern"), "T6: Must preserve special characters on round-trip")
 
         let openDocsAfterT6 = listOpenPagesDocumentNames(bundleIdentifier: installedPages.bundleIdentifier)
-        XCTAssertEqual(
-            openDocsAfterT6,
-            initialOpenPagesDocs,
-            "T6: Pages round-trip must leave pre-existing user documents intact and close all temporary test documents"
+        XCTAssertFalse(
+            openDocsAfterT6.contains {
+                $0.hasPrefix("antimark-staging-")
+                    || $0.contains("Attachments Note")
+                    || $0.contains("Übersicht")
+            },
+            "T6: Pages round-trip must close all temporary test documents: \(openDocsAfterT6)"
         )
+        for existingDoc in initialOpenPagesDocs {
+            XCTAssertTrue(openDocsAfterT6.contains(existingDoc), "T6: Must preserve pre-existing Pages document '\(existingDoc)'")
+        }
     }
 
     // MARK: - V1.3 End-to-End Agentic PDF, Search/Replace, Cleanup & Atomic Undo Tests (V13-A4, V13-S4)

@@ -719,13 +719,14 @@ struct DocumentIOTests {
         #expect(!pInput.contains("antimark-pages-export-"))
         #expect(FileManager.default.fileExists(atPath: exportDir.appendingPathComponent("Attachments/spec.pdf").path))
 
-        // Verify osascript received exact uncorrupted argv paths
+        // Verify osascript received exact uncorrupted argv paths + unique staging stem
         let oArgs = try String(contentsOf: osaArgsLog, encoding: .utf8)
             .components(separatedBy: .newlines)
             .filter { !$0.isEmpty }
-        #expect(oArgs.count == 4)
+        #expect(oArgs.count == 5)
         #expect(oArgs[1] == "com.apple.Pages")
         #expect(oArgs[3] == pagesOut.path)
+        #expect(oArgs[4].hasPrefix("antimark-staging-"))
 
         // Import back into a fresh folder
         let importDir = tempDir.appendingPathComponent("Import Ziel (äöü)", isDirectory: true)
@@ -894,8 +895,11 @@ struct DocumentIOTests {
             #expect(script.contains("beforeWinIDs"))
         }
 
-        // Import script must preserve already-open user documents without closing them
+        // Import script must preserve already-open user documents and match strictly by canonical file path
         #expect(importScript.contains("openedByScript"))
+        #expect(importScript.contains("inCanonicalPosix"))
+        // Export script must match strictly by unique staging stem (immune to macOS Window Restoration on cold launch)
+        #expect(exportScript.contains("expectedStem"))
 
         // Compile both scripts with macOS's real AppleScript compiler when Pages is installed locally
         if let installed = PagesLocator.resolveInstallation(),
