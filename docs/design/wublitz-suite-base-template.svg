@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-label="Wublitz-Suite Base App Icon Template">
+  <defs>
+    <linearGradient id="squircleGrad" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#2F435E"/>
+      <stop offset="52%" stop-color="#24354C"/>
+      <stop offset="100%" stop-color="#1A2738"/>
+    </linearGradient>
+    <radialGradient id="sheenGrad" cx="38%" cy="29%" r="55%">
+      <stop offset="0%" stop-color="#8CB8EB" stop-opacity="0.11"/>
+      <stop offset="100%" stop-color="#8CB8EB" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="sheetGrad" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#F9F6F0"/>
+      <stop offset="100%" stop-color="#ECE8DF"/>
+    </linearGradient>
+    <linearGradient id="flapGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#DAE8F5"/>
+      <stop offset="100%" stop-color="#C3D9EE"/>
+    </linearGradient>
+    <linearGradient id="wublitzGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#4A96DA"/>
+      <stop offset="100%" stop-color="#3277BE"/>
+    </linearGradient>
+    <linearGradient id="agentGoldGrad" x1="12%" y1="0%" x2="92%" y2="100%">
+      <stop offset="0%" stop-color="#F2BA41"/>
+      <stop offset="100%" stop-color="#D38618"/>
+    </linearGradient>
+    <filter id="tileShadow" x="-12%" y="-10%" width="124%" height="128%">
+      <feDropShadow dx="0" dy="20" stdDeviation="17" flood-color="#080F1C" flood-opacity="0.36"/>
+    </filter>
+    <filter id="sheetShadow" x="-15%" y="-12%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="20" stdDeviation="18" flood-color="#080F1F" flood-opacity="0.40"/>
+    </filter>
+    <filter id="flapShadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="-8" dy="14" stdDeviation="11" flood-color="#1C385C" flood-opacity="0.20"/>
+    </filter>
+    <filter id="dotShadow" x="-40%" y="-40%" width="180%" height="180%">
+      <feDropShadow dx="0" dy="5" stdDeviation="6" flood-color="#C77A0F" flood-opacity="0.34"/>
+    </filter>
+    <clipPath id="sheetClip">
+      <path d="M 294 184 L 587.04 184 L 780 376.96 L 780 790 Q 780 840 730 840 L 294 840 Q 244 840 244 790 L 244 234 Q 244 184 294 184 Z"/>
+    </clipPath>
+  </defs>
+
+  <!-- 1. Slate-blue squircle tile -->
+  <rect x="100" y="100" width="824" height="824" rx="185.4" ry="185.4" fill="url(#squircleGrad)" filter="url(#tileShadow)"/>
+  <rect x="100" y="100" width="824" height="824" rx="185.4" ry="185.4" fill="url(#sheenGrad)" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="3"/>
+
+  <!-- 2. Warm ivory document card + 3. Wublitz-Signatur -->
+  <path d="M 294 184 L 587.04 184 L 780 376.96 L 780 790 Q 780 840 730 840 L 294 840 Q 244 840 244 790 L 244 234 Q 244 184 294 184 Z" fill="url(#sheetGrad)" filter="url(#sheetShadow)"/>
+  <g clip-path="url(#sheetClip)">
+    <path d="M 587.04 184 C 590.90 268.90, 621.77 315.21, 664.22 326.79 C 706.68 338.37, 745.27 357.66, 780 376.96 L 587.04 184 Z" fill="url(#flapGrad)" filter="url(#flapShadow)"/>
+    <path d="M 587.04 184 C 590.90 268.90, 621.77 315.21, 664.22 326.79 C 706.68 338.37, 745.27 357.66, 780 376.96" fill="none" stroke="url(#wublitzGrad)" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <path d="M 294 184 L 587.04 184 L 780 376.96 L 780 790 Q 780 840 730 840 L 294 840 Q 244 840 244 790 L 244 234 Q 244 184 294 184 Z" fill="none" stroke="#FFFFFF" stroke-opacity="0.65" stroke-width="2"/>
+
+  <!-- 4. App Motif Zone: place sibling-app foreground mark within x:312..672, y:390..620 -->
+  <g id="app-motif-slot"/>
+
+  <!-- 5. Optional Agenten-Dot (retain for AI-agentic suite apps, remove for non-agent utilities) -->
+  <circle id="agent-dot" cx="342" cy="756" r="24" fill="url(#agentGoldGrad)" filter="url(#dotShadow)" stroke="#FFF0C2" stroke-opacity="0.55" stroke-width="1.5"/>
+</svg>

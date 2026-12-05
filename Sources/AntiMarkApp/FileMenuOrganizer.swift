@@ -7,7 +7,7 @@ import AppKit
 @MainActor
 final class FileMenuOrganizer: NSObject, NSMenuDelegate {
     static let shared = FileMenuOrganizer()
-    static let customSaveAsTitle = "Save As…"
+    static var customSaveAsTitle: String { L10n.string("menu.file.saveAs") }
 
     private var isInstalled = false
     private weak var observedFileMenu: NSMenu?
@@ -161,7 +161,14 @@ final class FileMenuOrganizer: NSObject, NSMenuDelegate {
     }
 
     private static func isSaveAsTitle(_ title: String) -> Bool {
-        title == customSaveAsTitle || title == "Save As..."
+        let knownTitles: Set<String> = [
+            customSaveAsTitle,
+            "Save As…",
+            "Save As...",
+            "Sichern unter…",
+            "Sichern unter..."
+        ]
+        return knownTitles.contains(title)
     }
 
     private static func collapseDuplicateSeparators(in menu: NSMenu) {

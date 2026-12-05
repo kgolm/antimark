@@ -16,13 +16,16 @@ struct AgentContextBundlePreviewModel: Sendable, Equatable {
     var canExport: Bool { !result.documents.isEmpty }
 
     var headlineSummary: String {
-        let fileWord = includedFileCount == 1 ? "file" : "files"
-        var parts = ["\(includedFileCount) \(fileWord) included"]
+        var parts = [
+            includedFileCount == 1
+                ? L10n.string("bundle.summary.oneFile")
+                : L10n.format("bundle.summary.manyFiles.format", includedFileCount)
+        ]
         if skippedCount > 0 {
-            parts.append("\(skippedCount) skipped")
+            parts.append(L10n.format("bundle.summary.skipped.format", skippedCount))
         }
-        parts.append("\(totalCharacters.formatted()) chars")
-        parts.append("~\(estimatedTokens.formatted()) tokens")
+        parts.append(L10n.format("bundle.summary.chars.format", totalCharacters.formatted()))
+        parts.append(L10n.format("bundle.summary.tokens.format", estimatedTokens.formatted()))
         return parts.joined(separator: " · ")
     }
 }
@@ -31,7 +34,7 @@ struct AgentContextBundlePreviewModel: Sendable, Equatable {
 @MainActor
 final class AgentContextPreviewWindowController: NSObject {
     static let shared = AgentContextPreviewWindowController()
-    static let windowTitle = "Agent Context Bundle Preview"
+    static var windowTitle: String { L10n.string("bundle.window.title") }
 
     private var window: NSWindow?
 
@@ -94,12 +97,12 @@ struct AgentContextPreviewView: View {
                     .foregroundStyle(.tint)
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Agent Context Bundle (<documents>)")
+                    Text(L10n.string("bundle.header.title"))
                         .font(.headline)
                     Text(model.headlineSummary)
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                        .help("Token estimate uses ~4 characters per token heuristic.")
+                        .help(L10n.string("bundle.tokenHint.help"))
                         .accessibilityIdentifier("bundlePreviewSummary")
                 }
 
@@ -112,9 +115,9 @@ struct AgentContextPreviewView: View {
 
             // Included & skipped file breakdown
             List {
-                Section("Included Documents (\(model.includedFileCount))") {
+                Section(L10n.format("bundle.section.included.format", model.includedFileCount)) {
                     if model.documents.isEmpty {
-                        Text("No readable UTF-8 text files were found in the selected items.")
+                        Text(L10n.string("bundle.section.empty"))
                             .foregroundStyle(.secondary)
                             .italic()
                     } else {
@@ -127,7 +130,7 @@ struct AgentContextPreviewView: View {
                                     .lineLimit(1)
                                     .truncationMode(.middle)
                                 Spacer()
-                                Text("\(doc.characterCount.formatted()) chars · ~\(doc.estimatedTokens.formatted()) tok")
+                                Text(L10n.format("bundle.row.metrics.format", doc.characterCount.formatted(), doc.estimatedTokens.formatted()))
                                     .font(.caption.monospacedDigit())
                                     .foregroundStyle(.secondary)
                             }
@@ -138,7 +141,7 @@ struct AgentContextPreviewView: View {
                 if !model.skippedItems.isEmpty {
                     Section {
                         DisclosureGroup(
-                            "Skipped Hidden / Binary Items (\(model.skippedCount))",
+                            L10n.format("bundle.section.skipped.format", model.skippedCount),
                             isExpanded: $showSkippedItems
                         ) {
                             ForEach(model.skippedItems, id: \.self) { item in
@@ -161,24 +164,24 @@ struct AgentContextPreviewView: View {
 
             // Footer actions
             HStack(spacing: 10) {
-                Text("Estimate: ~4 chars/token · UTF-8 XML")
+                Text(L10n.string("bundle.footer.note"))
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
 
                 Spacer()
 
-                Button("Cancel") {
+                Button(L10n.string("bundle.button.cancel")) {
                     onCancel()
                 }
                 .keyboardShortcut(.cancelAction)
 
-                Button("Copy XML") {
+                Button(L10n.string("bundle.button.copy")) {
                     onCopyXML()
                 }
                 .disabled(!model.canExport)
                 .accessibilityIdentifier("bundlePreviewCopyButton")
 
-                Button("Save as XML…") {
+                Button(L10n.string("bundle.button.save")) {
                     onSaveXML()
                 }
                 .buttonStyle(.borderedProminent)

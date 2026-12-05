@@ -8,8 +8,8 @@ final class AntiMarkUITests: XCTestCase {
     @MainActor
     func testApplicationLaunchesTogglesPanesAndAppliesAppleNotesHotkeys() throws {
         let app = XCUIApplication()
-        // Prevent macOS from restoring windows left open from manual user sessions
-        app.launchArguments += ["-ApplePersistenceIgnoreState", "YES"]
+        // Force deterministic English locale for primary UI smoke test & ignore prior manual state
+        app.launchArguments += ["-ApplePersistenceIgnoreState", "YES", "-AppleLanguages", "(en)"]
         app.launch()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
 
@@ -136,5 +136,109 @@ final class AntiMarkUITests: XCTestCase {
         // Single ⌘Z undo restores exact prior content
         app.typeKey("z", modifierFlags: [.command])
         XCTAssertEqual((editor.value as? String) ?? "", editorBeforeHelp, "V14-H1: Single ⌘Z must undo YAML frontmatter insertion")
+
+        // Verify About AntiMark window in English
+        let appMenuBarItem = app.menuBars.menuBarItems["AntiMark"]
+        XCTAssertTrue(appMenuBarItem.waitForExistence(timeout: 3))
+        appMenuBarItem.click()
+        let aboutItem = appMenuBarItem.menus.firstMatch.menuItems["About AntiMark"]
+        XCTAssertTrue(aboutItem.waitForExistence(timeout: 3))
+        aboutItem.click()
+
+        let aboutWindow = app.windows["About AntiMark"]
+        XCTAssertTrue(aboutWindow.waitForExistence(timeout: 5), "V15-A1: About AntiMark window must open")
+        XCTAssertEqual(aboutWindow.staticTexts["aboutTagline"].value as? String, "A lean, native Markdown editor built for agentic workflows.")
+        XCTAssertEqual(aboutWindow.staticTexts["aboutCopyright"].value as? String, "© 2026 Kilian Golm")
+        aboutWindow.buttons[XCUIIdentifierCloseWindow].click()
+        XCTAssertEqual((editor.value as? String) ?? "", editorBeforeHelp)
+    }
+
+    @MainActor
+    func testGermanLocalizationMenusAboutAndHelpV15L3() throws {
+        let app = XCUIApplication()
+        app.launchArguments += ["-ApplePersistenceIgnoreState", "YES", "-AppleLanguages", "(de)"]
+        app.launch()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+
+        // Open fresh untitled document window
+        app.typeKey("n", modifierFlags: [.command])
+        let window = app.windows.firstMatch
+        XCTAssertTrue(window.waitForExistence(timeout: 5))
+
+        let editor = window.textViews["markdownEditor"].firstMatch
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        editor.click()
+        editor.typeText("Hallo Welt")
+        let originalText = (editor.value as? String) ?? ""
+
+        // 1. German pane mode label (`Geteilt`)
+        let paneModeText = window.staticTexts["statusBarPaneMode"].firstMatch
+        XCTAssertTrue(paneModeText.waitForExistence(timeout: 3))
+        XCTAssertEqual(paneModeText.value as? String, "Geteilt", "V15-L3: Split pane label must be localized to 'Geteilt'")
+
+        // 2. German Ablage menu: single `Sichern unter…` directly below `Sichern` (no English Save As…)
+        let fileMenu = app.menuBars.menuBarItems["Ablage"]
+        XCTAssertTrue(fileMenu.waitForExistence(timeout: 3), "V15-L3: German File menu must be titled 'Ablage'")
+        fileMenu.click()
+
+        let fileItems = fileMenu.menus.firstMatch.menuItems.allElementsBoundByIndex
+            .map(\.title)
+            .filter { !$0.isEmpty }
+        XCTAssertFalse(fileItems.contains("Save As…"), "V15-L3: English 'Save As…' must not appear in German Ablage menu")
+        let sichernUnterCount = fileItems.filter { $0 == "Sichern unter…" || $0 == "Sichern unter..." }.count
+        XCTAssertEqual(sichernUnterCount, 1, "V15-L3: Expected single 'Sichern unter…'; items: \(fileItems)")
+        if let saveIdx = fileItems.firstIndex(of: "Sichern"),
+           let saveAsIdx = fileItems.firstIndex(where: { $0 == "Sichern unter…" || $0 == "Sichern unter..." }) {
+            XCTAssertEqual(saveAsIdx, saveIdx + 1, "V15-L3: 'Sichern unter…' must sit directly below 'Sichern'")
+        } else {
+            XCTFail("V15-L3: Expected 'Sichern' and 'Sichern unter…' in Ablage menu; items: \(fileItems)")
+        }
+        app.typeKey(.escape, modifierFlags: [])
+
+        // 3. German Agent menu -> YAML-Frontmatter einfügen + atomic ⌘Z undo
+        let agentMenu = app.menuBars.menuBarItems["Agent"]
+        XCTAssertTrue(agentMenu.waitForExistence(timeout: 3))
+        agentMenu.click()
+        let insertFM = agentMenu.menus.firstMatch.menuItems["YAML-Frontmatter einfügen"]
+        XCTAssertTrue(insertFM.waitForExistence(timeout: 3), "V15-L3: Agent menu must expose German 'YAML-Frontmatter einfügen'")
+        insertFM.click()
+        XCTAssertTrue(((editor.value as? String) ?? "").hasPrefix("---\nname: untitled\n"))
+        app.typeKey("z", modifierFlags: [.command])
+        XCTAssertEqual((editor.value as? String) ?? "", originalText)
+
+        // 4. German Hilfe menu -> AntiMark-Hilfe window with German Best Practices & localized sidebar
+        let helpMenu = app.menuBars.menuBarItems["Hilfe"]
+        XCTAssertTrue(helpMenu.waitForExistence(timeout: 3), "V15-L3: German Help menu must be titled 'Hilfe'")
+        helpMenu.click()
+        let helpItem = helpMenu.menus.firstMatch.menuItems["AntiMark-Hilfe"]
+        XCTAssertTrue(helpItem.waitForExistence(timeout: 3))
+        helpItem.click()
+
+        let helpWindow = app.windows["AntiMark-Hilfe"]
+        XCTAssertTrue(helpWindow.waitForExistence(timeout: 5), "V15-L3: German Help window 'AntiMark-Hilfe' must open")
+        XCTAssertTrue(helpWindow.webViews.firstMatch.waitForExistence(timeout: 5))
+        let bestPracticesBtn = helpWindow.descendants(matching: .any)["helpTopic_best-practices"].firstMatch
+        let shortcutsBtn = helpWindow.descendants(matching: .any)["helpTopic_keyboard-shortcuts"].firstMatch
+        XCTAssertTrue(bestPracticesBtn.waitForExistence(timeout: 3), "V15-L3: Help sidebar must expose Best Practices topic")
+        XCTAssertTrue(shortcutsBtn.waitForExistence(timeout: 3), "V15-L3: Help sidebar must expose German Tastaturkürzel topic")
+        bestPracticesBtn.click()
+        helpWindow.buttons[XCUIIdentifierCloseWindow].click()
+
+        // 5. German About box (`Über AntiMark`) preserves © 2026 Kilian Golm AND English tagline
+        let appMenu = app.menuBars.menuBarItems["AntiMark"]
+        XCTAssertTrue(appMenu.waitForExistence(timeout: 3))
+        appMenu.click()
+        let aboutDeItem = appMenu.menus.firstMatch.menuItems["Über AntiMark"]
+        XCTAssertTrue(aboutDeItem.waitForExistence(timeout: 3))
+        aboutDeItem.click()
+
+        let aboutWindow = app.windows["Über AntiMark"]
+        XCTAssertTrue(aboutWindow.waitForExistence(timeout: 5), "V15-L3: German About window 'Über AntiMark' must open")
+        XCTAssertEqual(aboutWindow.staticTexts["aboutTagline"].value as? String, "A lean, native Markdown editor built for agentic workflows.")
+        XCTAssertEqual(aboutWindow.staticTexts["aboutCopyright"].value as? String, "© 2026 Kilian Golm")
+        aboutWindow.buttons[XCUIIdentifierCloseWindow].click()
+
+        // Document content remained completely untouched across Help & About interactions
+        XCTAssertEqual((editor.value as? String) ?? "", originalText)
     }
 }

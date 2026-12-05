@@ -30,6 +30,37 @@ public struct YAMLFrontmatterDiagnostic: Sendable, Equatable, Identifiable {
         self.severity = severity
         self.message = message
     }
+
+    /// Returns a human-readable diagnostic message localized for `locale` (keeping `message` in English).
+    public func localizedMessage(for locale: AppLocale = .current) -> String {
+        guard locale == .german else { return message }
+        if message.hasPrefix("Unclosed YAML frontmatter") {
+            return "Ungeschlossenes YAML-Frontmatter: abschließendes '---' fehlt."
+        }
+        if message.hasPrefix("YAML forbids tab characters") {
+            return "YAML erlaubt keine Tabulatoren zur Einrückung; bitte Leerzeichen verwenden."
+        }
+        if message.hasPrefix("Invalid YAML mapping syntax") {
+            return "Ungültige YAML-Syntax: 'Schlüssel: Wert' erwartet."
+        }
+        if message.hasPrefix("Empty YAML key") {
+            return "Leerer YAML-Schlüssel vor ':'."
+        }
+        if message.hasPrefix("Duplicate top-level YAML key '"), message.hasSuffix("'.") {
+            let key = String(message.dropFirst("Duplicate top-level YAML key '".count).dropLast(2))
+            return "Doppelter YAML-Schlüssel '\(key)'."
+        }
+        if message.hasPrefix("Unbalanced double quote") {
+            return "Ungeschlossenes doppeltes Anführungszeichen im YAML-Wert."
+        }
+        if message.hasPrefix("Unbalanced single quote") {
+            return "Ungeschlossenes einfaches Anführungszeichen im YAML-Wert."
+        }
+        if message.hasPrefix("Unexpected characters after closing single quote") {
+            return "Unerwartete Zeichen nach schließendem einfachen Anführungszeichen im YAML-Wert."
+        }
+        return message
+    }
 }
 
 /// Result of inspecting a Markdown/agentic source string for leading YAML frontmatter (`--- ... ---`).

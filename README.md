@@ -42,7 +42,7 @@ antimark/
   - **YAML-Frontmatter (`--- ... ---`) & Semantische XML-Tags:** Dediziertes Syntax-Highlighting, Metadaten-Karte in Vorschau & PDF, rein lesender Linter im Statusleisten-Popover sowie `.xml-prompt-block`-Container mit erhaltenem Innen-Markdown & HTML-Security-Denylist.
   - **Search & Replace (`⌘F` / `⌥⌘F`) + erweitertes Text-to-Markdown-Cleanup (`⌃⇧⌘M`):** Inline-Suchleiste mit Regex (`$1`-Capture-Groups), Case-Toggle und atomarem `⌘Z`-Undo; deterministische Bereinigung flacher Aufzählungen/Checklisten, harter Zeilenumbrüche, `>= 3` Leerzeilen-Kaskaden sowie sicherer Pandoc-DOCX/Pages-Backslash-Escapes unter striktem Schutz von YAML, Fenced Code, Inline-Code, Links, XML-Tags, Tabellen und Apple-Notes-Trailing-Spaces (`  \n`).
   - **Persistente Export-Voreinstellungen (`ExportPreferencesStore`):** Merkt sich *Copy Attachments folder* und `--reference-doc` getrennt pro Export-Format inkl. automatischem Fallback-Hinweis bei verschobener/gelöschter Vorlage.
-  - **Offline In-App-Hilfe (`⌘?`):** Nicht-modales Hilfefenster auf Basis von `CoreMarkdown` zu allen Workflows inkl. 10 getesteter Markdown-Regex-Rezepte und *Preview.app*-Sandbox-Hinweis.
+  - **Offline In-App-Hilfe (`⌘?`), Best Practices & Zweisprachigkeit (V1.5):** Vollständig auf **Deutsch** und **Englisch** lokalisierte App-UI (inkl. sprachneutralem *Sichern unter…*/*Save As…*, `de.lproj`/`en.lproj`), eigenes About-Fenster (`© 2026 Kilian Golm`, englische Tagline) sowie Offline-Hilfe mit praxisnahem **Best Practices**-Kapitel, 10 getesteten Regex-Rezepten und *Vorschau.app*-Sandbox-Hinweis.
 
 ### Export-Formate, Anhänge & macOS-Verhalten
 
@@ -110,6 +110,8 @@ xcodegen generate
 Weitere Projekt-Dokumentation:
 - [DECISIONS.md](DECISIONS.md) – Zentrale Architektur-Entscheidungen (ADRs)
 - [DESIGN.md](DESIGN.md) – Design-System der „Wublitz-Suite“ & wiederverwendbare Wublitz-Signatur
+- [docs/PORTABILITY.md](docs/PORTABILITY.md) – OS-unabhängige Kernformate vs. macOS-Adapter (Portierungs-Leitfaden)
+- [docs/design/BRAND_ASSETS_GUIDE.md](docs/design/BRAND_ASSETS_GUIDE.md) – Visuelle Marken-Leitplanken & SVG-Referenzbausteine (`docs/design/*.svg`)
 - [STATUS.md](STATUS.md) – Aktueller Projekt- & Handover-Stand
 
 ## Manuelle Abnahme-Checkliste (Apple Notizen Kompatibilität)

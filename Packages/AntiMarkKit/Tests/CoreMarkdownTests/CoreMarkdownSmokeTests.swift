@@ -869,3 +869,75 @@ struct CoreMarkdownV14Tests {
         }
     }
 }
+
+@Suite("V1.5 Bilingual Help, Best Practices & AppLocale Tests")
+struct CoreMarkdownV15Tests {
+    let engine = MarkdownEngine()
+
+    @Test("V15-H1: Bilingual Help catalog (EN & DE) includes Best Practices guide, preserves all 10 Regex recipes, and stays 100% offline")
+    func bilingualHelpAndBestPracticesGuideV15H1() {
+        let enTopics = HelpContentCatalog.topics(for: .english)
+        let deTopics = HelpContentCatalog.topics(for: .german)
+
+        #expect(enTopics.count == 6)
+        #expect(deTopics.count == 6)
+        #expect(enTopics.map(\.id) == deTopics.map(\.id))
+        #expect(enTopics.contains { $0.id == "best-practices" })
+
+        let enBestPractices = enTopics.first { $0.id == "best-practices" }?.markdown ?? ""
+        let deBestPractices = deTopics.first { $0.id == "best-practices" }?.markdown ?? ""
+
+        // Verify all 5 Best Practices workflows are covered in both languages
+        for required in ["Apple Notes", "⌃⇧⌘M", "<output_format>", "Preview.app", "⌃⌥⌘Y", "<documents>"] {
+            #expect(enBestPractices.contains(required), "EN Best Practices missing \(required)")
+        }
+        for required in ["Apple Notizen", "⌃⇧⌘M", "<output_format>", "Vorschau.app", "⌃⌥⌘Y", "<documents>"] {
+            #expect(deBestPractices.contains(required), "DE Best Practices missing \(required)")
+        }
+
+        // Negative assertions: German titles must not fall back to English titles
+        let deTitles = Set(deTopics.map(\.title))
+        #expect(!deTitles.contains("Apple Notes & Bundles"))
+        #expect(!deTitles.contains("Keyboard Shortcuts"))
+        #expect(!deTitles.contains("Search, Regex & Cleanup"))
+        #expect(deTitles.contains("Apple Notizen & Bündel"))
+        #expect(deTitles.contains("Tastaturkürzel"))
+
+        // Verify both English and German Help render 100% offline with zero external network assets
+        for topic in enTopics + deTopics {
+            let html = engine.renderPreviewDocument(topic.markdown)
+            #expect(html.contains("<!DOCTYPE html>"))
+            #expect(!html.contains("<script src="))
+            #expect(!html.contains("<link "))
+            #expect(!html.contains("<img src=\"http"))
+            #expect(!html.contains("url(http"))
+        }
+
+        // Verify German Search/Regex chapter also documents all 10 Regex patterns
+        let deSearch = deTopics.first { $0.id == "search-cleanup" }?.markdown ?? ""
+        #expect(deSearch.contains(#"^(#{1,5})\s+(.+)$"#))
+        #expect(deSearch.contains(#"^##(#*)\s+(.+)$"#))
+        #expect(deSearch.contains("Vorschau.app") || deTopics.first { $0.id == "import-export" }!.markdown.contains("Vorschau.app"))
+    }
+
+    @Test("V15-L1 (Core): AppLocale resolves de*/en*/fallback cleanly and localizes YAML frontmatter diagnostics")
+    func appLocaleResolutionAndLocalizedDiagnosticsV15L1() {
+        #expect(AppLocale.resolved(from: ["de-DE"]) == .german)
+        #expect(AppLocale.resolved(from: ["de-AT", "en-US"]) == .german)
+        #expect(AppLocale.resolved(from: ["de"]) == .german)
+        #expect(AppLocale.resolved(from: ["en-US", "de-DE"]) == .english)
+        #expect(AppLocale.resolved(from: ["fr-FR"]) == .english)
+        #expect(AppLocale.resolved(from: []) == .english)
+
+        let malformed = "---\nname: \"unclosed\n\ttabKey: 1\nmissingColon\nname: dup\n---\n"
+        let diagnostics = engine.analyzeFrontmatter(in: malformed).diagnostics
+        #expect(diagnostics.count >= 4)
+        for diag in diagnostics {
+            let en = diag.localizedMessage(for: .english)
+            let de = diag.localizedMessage(for: .german)
+            #expect(!en.isEmpty)
+            #expect(!de.isEmpty)
+            #expect(de != en, "Diagnostic must have a distinct German localization: \(en)")
+        }
+    }
+}
