@@ -6,12 +6,13 @@ import SwiftUI
 @MainActor
 final class HelpWindowController: NSObject {
     static let shared = HelpWindowController()
-    static let windowTitle = "AntiMark Help"
+    static var windowTitle: String { L10n.string("help.window.title") }
 
     private var window: NSWindow?
 
     func showHelpWindow() {
         if let existing = window {
+            existing.title = Self.windowTitle
             existing.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
             return
@@ -36,23 +37,24 @@ final class HelpWindowController: NSObject {
 }
 
 struct HelpWindowView: View {
-    @State private var selectedTopicID: String = HelpContentCatalog.topics.first?.id ?? "overview-apple-notes"
+    private let topics: [HelpTopic] = HelpContentCatalog.topics(for: .current)
+    @State private var selectedTopicID: String = HelpContentCatalog.topics(for: .current).first?.id ?? "overview-apple-notes"
 
     private var selectedTopic: HelpTopic {
-        HelpContentCatalog.topics.first { $0.id == selectedTopicID } ?? HelpContentCatalog.overviewAndAppleNotes
+        topics.first { $0.id == selectedTopicID } ?? topics[0]
     }
 
     var body: some View {
         HSplitView {
             VStack(alignment: .leading, spacing: 4) {
-                Text("TOPICS")
+                Text(L10n.string("help.sidebar.header"))
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 12)
                     .padding(.top, 12)
                     .padding(.bottom, 4)
 
-                ForEach(HelpContentCatalog.topics) { topic in
+                ForEach(topics) { topic in
                     Button {
                         selectedTopicID = topic.id
                     } label: {
@@ -72,6 +74,7 @@ struct HelpWindowView: View {
                         )
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(topic.title)
                     .accessibilityIdentifier("helpTopic_\(topic.id)")
                 }
 
@@ -80,7 +83,6 @@ struct HelpWindowView: View {
             .padding(.horizontal, 8)
             .frame(minWidth: 210, idealWidth: 225, maxWidth: 260, maxHeight: .infinity)
             .background(.regularMaterial)
-            .accessibilityIdentifier("helpTopicsSidebar")
 
             MarkdownPreviewView(
                 markdown: selectedTopic.markdown,

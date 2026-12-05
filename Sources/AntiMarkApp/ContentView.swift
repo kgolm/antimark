@@ -26,7 +26,7 @@ struct ContentView: View {
             ToolbarItemGroup(placement: .primaryAction) {
                 formattingToolbarButtons
                 Spacer()
-                Picker("View Mode", selection: $controller.paneMode) {
+                Picker(L10n.string("toolbar.viewMode"), selection: $controller.paneMode) {
                     ForEach(PaneMode.allCases) { mode in
                         Image(systemName: mode.systemImage)
                             .help(mode.label)
@@ -105,7 +105,7 @@ struct ContentView: View {
                 set: { if !$0 { controller.alertMessage = nil } }
             )
         ) {
-            Button("OK", role: .cancel) {}
+            Button(L10n.string("common.ok"), role: .cancel) {}
         } message: {
             Text(controller.alertMessage ?? "")
         }
@@ -167,42 +167,42 @@ struct ContentView: View {
         } label: {
             Image(systemName: "bold")
         }
-        .help("Bold (⌘B)")
+        .help(L10n.string("toolbar.bold.help"))
 
         Button {
             controller.applyFormatting(.italic, documentText: $document.text)
         } label: {
             Image(systemName: "italic")
         }
-        .help("Italic (⌘I)")
+        .help(L10n.string("toolbar.italic.help"))
 
         Button {
             controller.applyFormatting(.heading2, documentText: $document.text)
         } label: {
             Image(systemName: "textformat.size")
         }
-        .help("Heading (⇧⌘H)")
+        .help(L10n.string("toolbar.heading.help"))
 
         Button {
             controller.applyFormatting(.checklist, documentText: $document.text)
         } label: {
             Image(systemName: "checklist")
         }
-        .help("Checklist (⇧⌘L)")
+        .help(L10n.string("toolbar.checklist.help"))
 
         Button {
             controller.applyFormatting(.link(url: nil), documentText: $document.text)
         } label: {
             Image(systemName: "link")
         }
-        .help("Insert Link (⌘K)")
+        .help(L10n.string("toolbar.link.help"))
 
         Button {
             controller.presentSearchBar(withReplace: false)
         } label: {
             Image(systemName: "magnifyingglass")
         }
-        .help("Find & Replace (⌘F / ⌥⌘F)")
+        .help(L10n.string("toolbar.search.help"))
     }
 
     private var statusBar: some View {
@@ -218,7 +218,9 @@ struct ContentView: View {
                     isShowingFrontmatterPopover.toggle()
                 } label: {
                     Label(
-                        count == 1 ? "1 YAML Issue" : "\(count) YAML Issues",
+                        count == 1
+                            ? L10n.string("status.yaml.oneIssue")
+                            : L10n.format("status.yaml.manyIssues.format", count),
                         systemImage: "exclamationmark.triangle.fill"
                     )
                     .font(.caption.weight(.medium))
@@ -232,7 +234,7 @@ struct ContentView: View {
             }
 
             if controller.attachmentCount > 0 {
-                Label("\(controller.attachmentCount) Attachments", systemImage: "paperclip")
+                Label(L10n.format("status.attachments.format", controller.attachmentCount), systemImage: "paperclip")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier("statusBarAttachments")
@@ -269,7 +271,7 @@ struct ContentView: View {
 
     private var frontmatterDiagnosticsPopover: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("YAML Frontmatter Hints")
+            Text(L10n.string("status.yaml.popoverTitle"))
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
 
@@ -283,9 +285,9 @@ struct ContentView: View {
                             .foregroundStyle(diag.severity == .error ? .red : .orange)
                             .font(.caption)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Line \(diag.lineNumber)")
+                            Text(L10n.format("status.yaml.line.format", diag.lineNumber))
                                 .font(.caption.weight(.semibold).monospacedDigit())
-                            Text(diag.message)
+                            Text(diag.localizedMessage())
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)

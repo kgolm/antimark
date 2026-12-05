@@ -12,17 +12,21 @@
 		1A8B2068B2A1B0A857F077A8 /* EditorSessionController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1ABBC5841518DC3CF4BA31D /* EditorSessionController.swift */; };
 		1CEF93713432A1EA0CAA1CA3 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 697755711774344C9D43A7A9 /* Assets.xcassets */; };
 		30AFA5CE611DEEBD2DA8CA12 /* CoreMarkdown in Frameworks */ = {isa = PBXBuildFile; productRef = 1AB8DCD7AEA29B2E8E6DC440 /* CoreMarkdown */; };
+		33987A912A7C50C3ED66DFD8 /* L10n.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F4960CCAAE42A9ECED7E57A /* L10n.swift */; };
 		373E55B51DBD83259D3FD5B1 /* DocumentIO in Frameworks */ = {isa = PBXBuildFile; productRef = F7822CBFC1B4485326AA34CF /* DocumentIO */; };
 		3E2D83DBF3EB0CFE648FD9E7 /* ImportExportCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 686CF26263E7CCEF66E8B43F /* ImportExportCoordinator.swift */; };
 		500796A18305730B46784148 /* MarkdownPreviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECF666BB2D59713F25D08E74 /* MarkdownPreviewView.swift */; };
 		55FDD8C350AA1F9180B54196 /* CoreMarkdown in Frameworks */ = {isa = PBXBuildFile; productRef = 206B0C6CB155B474387E9C87 /* CoreMarkdown */; };
 		6BDB17E70CFEACA95724D190 /* AgentContextPreviewWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = D83D41C50C92AA1361167A3E /* AgentContextPreviewWindowController.swift */; };
 		7A0F569DF345B35FC54C72A3 /* HelpWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6A2281A228433076FCCC8C6 /* HelpWindowController.swift */; };
+		7A879502C59CF457EBA60E97 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 0C0AE696C5ED0926772F1606 /* InfoPlist.strings */; };
 		8A95BB5DAF4816BD3BA13C48 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8711F57F78596CF14B6FFFB /* ContentView.swift */; };
 		9A66D655E9125F0BCC65B8AF /* MarkdownDocument.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4BC129A19B3F5450AF6AD1A /* MarkdownDocument.swift */; };
 		9F1D8524A2FD686005A8B834 /* AntiMarkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F09E32A2CF52FF719CF9FDC3 /* AntiMarkTests.swift */; };
 		9F804FEABA4DE59443760006 /* GoldenMaster in Resources */ = {isa = PBXBuildFile; fileRef = C1CBB8B77FB481FB027D8F37 /* GoldenMaster */; };
+		AB3145A88323DFCAB44423C0 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 6263C7C02AC7BA81FD5C9650 /* Localizable.strings */; };
 		AD14BC59F86A5FA83610F0BD /* PasteboardBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2E06AE8383B831EEDBD461 /* PasteboardBridge.swift */; };
+		CA6BF8BF7EBBE48E91A0FBC5 /* AboutWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDC32CECB65C6BB3ACFAB572 /* AboutWindowController.swift */; };
 		D020EC60EAD651045E4FEBE7 /* DocumentIO in Frameworks */ = {isa = PBXBuildFile; productRef = B6C847D214BBB9ADE6250404 /* DocumentIO */; };
 		D2F554521B23704711FBA269 /* AntiMarkApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3814AB167FFC000B675E270E /* AntiMarkApp.swift */; };
 		EE76F55C6B75AA5B826D6345 /* SearchReplaceBarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67B2B863056C4A24A6E01D4A /* SearchReplaceBarView.swift */; };
@@ -48,15 +52,20 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		06743E6E08533261CADC2B9A /* de */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = de; path = de.lproj/Localizable.strings; sourceTree = "<group>"; };
+		0F4960CCAAE42A9ECED7E57A /* L10n.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = L10n.swift; sourceTree = "<group>"; };
 		11F0610FB09D3EF9354C48BC /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		150EC096B68082105CF901D0 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		15CD14D168F8FA61E2B7ACF3 /* AntiMark.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = AntiMark.entitlements; sourceTree = "<group>"; };
 		1C2E06AE8383B831EEDBD461 /* PasteboardBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PasteboardBridge.swift; sourceTree = "<group>"; };
 		3814AB167FFC000B675E270E /* AntiMarkApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AntiMarkApp.swift; sourceTree = "<group>"; };
 		43968D75E0EEDF8E240DAC2B /* AntiMarkUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AntiMarkUITests.swift; sourceTree = "<group>"; };
 		506D14726605C2DF8CA2F4AF /* AntiMarkUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AntiMarkUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		6668BBE23A87F2A70ABEAA5B /* de */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = de; path = de.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		67B2B863056C4A24A6E01D4A /* SearchReplaceBarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchReplaceBarView.swift; sourceTree = "<group>"; };
 		686CF26263E7CCEF66E8B43F /* ImportExportCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportExportCoordinator.swift; sourceTree = "<group>"; };
 		697755711774344C9D43A7A9 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		947E85FD01E919B507C195C1 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
 		A1D16C5924DA1264640A8EE3 /* AntiMark.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AntiMark.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		AFD15A3358DB8D027BFF0563 /* FileMenuOrganizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileMenuOrganizer.swift; sourceTree = "<group>"; };
 		B1ABBC5841518DC3CF4BA31D /* EditorSessionController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorSessionController.swift; sourceTree = "<group>"; };
@@ -71,6 +80,7 @@
 		ECF666BB2D59713F25D08E74 /* MarkdownPreviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownPreviewView.swift; sourceTree = "<group>"; };
 		F09E32A2CF52FF719CF9FDC3 /* AntiMarkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AntiMarkTests.swift; sourceTree = "<group>"; };
 		F8711F57F78596CF14B6FFFB /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		FDC32CECB65C6BB3ACFAB572 /* AboutWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AboutWindowController.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -115,6 +125,7 @@
 		55CAEF7CFF4BE598E0A08C89 /* AntiMarkApp */ = {
 			isa = PBXGroup;
 			children = (
+				FDC32CECB65C6BB3ACFAB572 /* AboutWindowController.swift */,
 				D83D41C50C92AA1361167A3E /* AgentContextPreviewWindowController.swift */,
 				15CD14D168F8FA61E2B7ACF3 /* AntiMark.entitlements */,
 				3814AB167FFC000B675E270E /* AntiMarkApp.swift */,
@@ -125,12 +136,15 @@
 				E6A2281A228433076FCCC8C6 /* HelpWindowController.swift */,
 				686CF26263E7CCEF66E8B43F /* ImportExportCoordinator.swift */,
 				11F0610FB09D3EF9354C48BC /* Info.plist */,
+				0F4960CCAAE42A9ECED7E57A /* L10n.swift */,
 				E4BC129A19B3F5450AF6AD1A /* MarkdownDocument.swift */,
 				D6A5324D8478157BE0292FD6 /* MarkdownEditorView.swift */,
 				ECF666BB2D59713F25D08E74 /* MarkdownPreviewView.swift */,
 				C788EF96E9F40EBD7E5231C0 /* NativePDFExporter.swift */,
 				1C2E06AE8383B831EEDBD461 /* PasteboardBridge.swift */,
 				67B2B863056C4A24A6E01D4A /* SearchReplaceBarView.swift */,
+				0C0AE696C5ED0926772F1606 /* InfoPlist.strings */,
+				6263C7C02AC7BA81FD5C9650 /* Localizable.strings */,
 			);
 			name = AntiMarkApp;
 			path = Sources/AntiMarkApp;
@@ -260,6 +274,7 @@
 			hasScannedForEncodings = 0;
 			knownRegions = (
 				Base,
+				de,
 				en,
 			);
 			mainGroup = 56F41EFEFA2EDE16A49A3C51;
@@ -285,6 +300,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				1CEF93713432A1EA0CAA1CA3 /* Assets.xcassets in Resources */,
+				7A879502C59CF457EBA60E97 /* InfoPlist.strings in Resources */,
+				AB3145A88323DFCAB44423C0 /* Localizable.strings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -319,6 +336,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				CA6BF8BF7EBBE48E91A0FBC5 /* AboutWindowController.swift in Sources */,
 				6BDB17E70CFEACA95724D190 /* AgentContextPreviewWindowController.swift in Sources */,
 				D2F554521B23704711FBA269 /* AntiMarkApp.swift in Sources */,
 				8A95BB5DAF4816BD3BA13C48 /* ContentView.swift in Sources */,
@@ -326,6 +344,7 @@
 				0EBA6C6C92E6E4220796E02F /* FileMenuOrganizer.swift in Sources */,
 				7A0F569DF345B35FC54C72A3 /* HelpWindowController.swift in Sources */,
 				3E2D83DBF3EB0CFE648FD9E7 /* ImportExportCoordinator.swift in Sources */,
+				33987A912A7C50C3ED66DFD8 /* L10n.swift in Sources */,
 				9A66D655E9125F0BCC65B8AF /* MarkdownDocument.swift in Sources */,
 				147B6A6632B083179B77BDD2 /* MarkdownEditorView.swift in Sources */,
 				500796A18305730B46784148 /* MarkdownPreviewView.swift in Sources */,
@@ -349,6 +368,27 @@
 			targetProxy = E013A360B12818DCDC233D1D /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
+
+/* Begin PBXVariantGroup section */
+		0C0AE696C5ED0926772F1606 /* InfoPlist.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				6668BBE23A87F2A70ABEAA5B /* de */,
+				150EC096B68082105CF901D0 /* en */,
+			);
+			name = InfoPlist.strings;
+			sourceTree = "<group>";
+		};
+		6263C7C02AC7BA81FD5C9650 /* Localizable.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				06743E6E08533261CADC2B9A /* de */,
+				947E85FD01E919B507C195C1 /* en */,
+			);
+			name = Localizable.strings;
+			sourceTree = "<group>";
+		};
+/* End PBXVariantGroup section */
 
 /* Begin XCBuildConfiguration section */
 		169CE2B5AF4C10EFDD59775B /* Debug */ = {

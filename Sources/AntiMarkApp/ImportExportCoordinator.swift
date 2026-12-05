@@ -62,8 +62,8 @@ final class ExportAccessoryController: NSObject {
 
         if showAttachments {
             let label = attachmentCount == 1
-                ? "Copy Attachments folder (1 item) when saving to another folder"
-                : "Copy Attachments folder (\(attachmentCount) items) when saving to another folder"
+                ? L10n.string("export.copyAttachments.one")
+                : L10n.format("export.copyAttachments.many.format", attachmentCount)
             let checkbox = NSButton(checkboxWithTitle: label, target: nil, action: nil)
             checkbox.state = initialCopyAttachments ? .on : .off
             checkbox.controlSize = .small
@@ -73,7 +73,7 @@ final class ExportAccessoryController: NSObject {
 
         if showPDFPreviewSandboxHint {
             let hintLabel = NSTextField(
-                wrappingLabelWithString: "Note: macOS Preview.app blocks local file:// attachment links (App Sandbox). Use HTML (Self-Contained), Skim, or Acrobat for clickable local files."
+                wrappingLabelWithString: L10n.string("export.pdfSandboxHint")
             )
             hintLabel.font = .systemFont(ofSize: 11)
             hintLabel.textColor = .secondaryLabelColor
@@ -87,20 +87,20 @@ final class ExportAccessoryController: NSObject {
             row.alignment = .centerY
             row.spacing = 8
 
-            let titleLabel = NSTextField(labelWithString: "Reference DOCX:")
+            let titleLabel = NSTextField(labelWithString: L10n.string("export.referenceDoc.label"))
             titleLabel.font = .systemFont(ofSize: 12, weight: .medium)
 
-            let valLabel = NSTextField(labelWithString: initialReferenceURL?.lastPathComponent ?? "None (Pandoc default)")
+            let valLabel = NSTextField(labelWithString: initialReferenceURL?.lastPathComponent ?? L10n.string("export.referenceDoc.none"))
             valLabel.font = .systemFont(ofSize: 12)
             valLabel.textColor = initialReferenceURL != nil ? .labelColor : .secondaryLabelColor
             valLabel.lineBreakMode = .byTruncatingMiddle
             valLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-            let chooseButton = NSButton(title: "Choose…", target: self, action: #selector(chooseReferenceDoc))
+            let chooseButton = NSButton(title: L10n.string("export.referenceDoc.choose"), target: self, action: #selector(chooseReferenceDoc))
             chooseButton.controlSize = .small
             chooseButton.bezelStyle = .rounded
 
-            let clrButton = NSButton(title: "Clear", target: self, action: #selector(clearReferenceDoc))
+            let clrButton = NSButton(title: L10n.string("export.referenceDoc.clear"), target: self, action: #selector(clearReferenceDoc))
             clrButton.controlSize = .small
             clrButton.bezelStyle = .rounded
             clrButton.isEnabled = (initialReferenceURL != nil)
@@ -117,7 +117,7 @@ final class ExportAccessoryController: NSObject {
 
             if let staleReferenceFilename {
                 let staleLabel = NSTextField(
-                    wrappingLabelWithString: "Previous template '\(staleReferenceFilename)' was not found — using Pandoc default."
+                    wrappingLabelWithString: L10n.format("export.referenceDoc.staleNotice.format", staleReferenceFilename)
                 )
                 staleLabel.font = .systemFont(ofSize: 11)
                 staleLabel.textColor = .systemOrange
@@ -129,7 +129,7 @@ final class ExportAccessoryController: NSObject {
 
     @objc private func chooseReferenceDoc() {
         let openPanel = NSOpenPanel()
-        openPanel.title = "Select Reference DOCX Template"
+        openPanel.title = L10n.string("export.referenceDoc.selectTitle")
         openPanel.allowedContentTypes = [.docxDocument]
         openPanel.allowsMultipleSelection = false
         openPanel.canChooseDirectories = false
@@ -143,7 +143,7 @@ final class ExportAccessoryController: NSObject {
 
     @objc private func clearReferenceDoc() {
         selectedReferenceURL = nil
-        valueLabel?.stringValue = "None (Pandoc default)"
+        valueLabel?.stringValue = L10n.string("export.referenceDoc.none")
         valueLabel?.textColor = .secondaryLabelColor
         clearButton?.isEnabled = false
     }
@@ -166,18 +166,18 @@ final class ImportExportCoordinator {
 
     func runImportFlow(
         onProgress: @escaping @MainActor (String?) -> Void = { _ in },
-        onError: @escaping @MainActor (String) -> Void = { ImportExportCoordinator.presentErrorAlert(title: "Import Failed", message: $0) }
+        onError: @escaping @MainActor (String) -> Void = { ImportExportCoordinator.presentErrorAlert(title: L10n.string("import.failed.title"), message: $0) }
     ) {
         let openPanel = NSOpenPanel()
-        openPanel.title = "Import Document to Markdown"
-        openPanel.message = "Choose a DOCX, Apple Pages, HTML, RTF, or PDF file to import into AntiMark."
+        openPanel.title = L10n.string("import.panel.title")
+        openPanel.message = L10n.string("import.panel.message")
         openPanel.allowedContentTypes = [.docxDocument, .pagesDocument, .html, .rtf, .pdf]
         openPanel.allowsMultipleSelection = false
         openPanel.canChooseDirectories = false
 
         guard openPanel.runModal() == .OK, let sourceURL = openPanel.url else { return }
         guard let format = DocumentFormat.fromFileExtension(sourceURL.pathExtension) else {
-            onError("Unsupported file type: .\(sourceURL.pathExtension)")
+            onError(L10n.format("import.unsupported.format", sourceURL.pathExtension))
             return
         }
 
@@ -192,10 +192,10 @@ final class ImportExportCoordinator {
         }
 
         let savePanel = NSSavePanel()
-        savePanel.title = "Save Imported Markdown"
+        savePanel.title = L10n.string("import.save.title")
         savePanel.message = requiresPandoc
-            ? "Choose where to save the Markdown file. Extracted images will be stored in an adjacent Attachments folder."
-            : "Choose where to save the extracted Markdown text."
+            ? L10n.string("import.save.message.pandoc")
+            : L10n.string("import.save.message.pdf")
         savePanel.allowedContentTypes = [.markdownDocument, .plainText]
         savePanel.canCreateDirectories = true
         savePanel.directoryURL = sourceURL.deletingLastPathComponent()
@@ -209,7 +209,7 @@ final class ImportExportCoordinator {
             extractMediaToAttachments: requiresPandoc
         )
 
-        onProgress("Importing \(sourceURL.lastPathComponent)…")
+        onProgress(L10n.format("import.progress.format", sourceURL.lastPathComponent))
         Task { @MainActor in
             defer { onProgress(nil) }
             do {
@@ -256,7 +256,7 @@ final class ImportExportCoordinator {
         }
 
         let panel = NSSavePanel()
-        panel.title = "Export as \(format.displayName)"
+        panel.title = L10n.format("export.panel.title.format", format.displayName)
         panel.canCreateDirectories = true
         let baseName = sourceDocumentURL?.deletingPathExtension().lastPathComponent ?? "Untitled"
         panel.nameFieldStringValue = "\(baseName).\(format.fileExtension)"
@@ -315,7 +315,7 @@ final class ImportExportCoordinator {
             for: format
         )
 
-        onProgress("Exporting \(format.displayName)…")
+        onProgress(L10n.format("export.progress.format", format.displayName))
         Task { @MainActor in
             defer { onProgress(nil) }
             do {
@@ -355,7 +355,7 @@ final class ImportExportCoordinator {
             } catch AdapterError.automationPermissionDenied(let appName) {
                 Self.presentAutomationPermissionAlert(appName: appName)
             } catch {
-                onError("Export failed: \(error.localizedDescription)")
+                onError(L10n.format("export.failed.format", error.localizedDescription))
             }
         }
     }
@@ -366,11 +366,11 @@ final class ImportExportCoordinator {
         initialDirectoryURL: URL?,
         onProgress: @escaping @MainActor (String?) -> Void = { _ in },
         onStatusFeedback: @escaping @MainActor (String) -> Void = { _ in },
-        onError: @escaping @MainActor (String) -> Void = { ImportExportCoordinator.presentErrorAlert(title: "Bundle Export Failed", message: $0) }
+        onError: @escaping @MainActor (String) -> Void = { ImportExportCoordinator.presentErrorAlert(title: L10n.string("bundle.failed.title"), message: $0) }
     ) {
         let openPanel = NSOpenPanel()
-        openPanel.title = "Select Files or Folders for Agent Context Bundle"
-        openPanel.message = "Choose one or more Markdown/text files or folders to inspect and bundle into structured <documents> XML."
+        openPanel.title = L10n.string("bundle.open.title")
+        openPanel.message = L10n.string("bundle.open.message")
         openPanel.allowsMultipleSelection = true
         openPanel.canChooseFiles = true
         openPanel.canChooseDirectories = true
@@ -382,7 +382,7 @@ final class ImportExportCoordinator {
         let selectedURLs = openPanel.urls
         let defaultSaveDir = selectedURLs.first?.deletingLastPathComponent() ?? initialDirectoryURL
 
-        onProgress("Analyzing Agent Context Bundle…")
+        onProgress(L10n.string("bundle.progress.analyzing"))
         Task { @MainActor [weak self] in
             defer { onProgress(nil) }
             do {
@@ -395,12 +395,13 @@ final class ImportExportCoordinator {
                     onCopyXML: {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(result.xml, forType: .string)
-                        onStatusFeedback("Copied XML (\(result.stats.includedFileCount) files · \(result.stats.compactStatusSummary))")
+                        let metrics = L10n.compactBundleMetrics(chars: result.stats.totalCharacters, tokens: result.stats.estimatedTokens)
+                        onStatusFeedback(L10n.format("status.copiedXMLBundle.format", result.stats.includedFileCount, metrics))
                     },
                     onSaveXML: {
                         guard let self else { return }
                         let savePanel = NSSavePanel()
-                        savePanel.title = "Save Agent Context Bundle"
+                        savePanel.title = L10n.string("bundle.save.title")
                         savePanel.allowedContentTypes = [.xml]
                         savePanel.canCreateDirectories = true
                         savePanel.directoryURL = defaultSaveDir
@@ -409,14 +410,15 @@ final class ImportExportCoordinator {
                         guard savePanel.runModal() == .OK, let destinationURL = savePanel.url else { return }
                         do {
                             try self.store.writeText(result.xml, to: destinationURL)
-                            onStatusFeedback("Saved XML (\(result.stats.includedFileCount) files · \(result.stats.compactStatusSummary))")
+                            let metrics = L10n.compactBundleMetrics(chars: result.stats.totalCharacters, tokens: result.stats.estimatedTokens)
+                            onStatusFeedback(L10n.format("status.savedXMLBundle.format", result.stats.includedFileCount, metrics))
                         } catch {
-                            onError("Agent Context Bundle save failed: \(error.localizedDescription)")
+                            onError(L10n.format("bundle.failed.save.format", error.localizedDescription))
                         }
                     }
                 )
             } catch {
-                onError("Agent Context Bundle analysis failed: \(error.localizedDescription)")
+                onError(L10n.format("bundle.failed.analyze.format", error.localizedDescription))
             }
         }
     }
@@ -434,15 +436,10 @@ final class ImportExportCoordinator {
     static func presentMissingPandocAlert() {
         let alert = NSAlert()
         alert.alertStyle = .informational
-        alert.messageText = "Pandoc is not installed"
-        alert.informativeText = """
-        AntiMark uses Pandoc to convert DOCX, Apple Pages, HTML, and RTF documents.
-
-        Install Pandoc via Homebrew in Terminal:
-        \(PandocLocator.installCommand)
-        """
-        alert.addButton(withTitle: "Copy Install Command")
-        alert.addButton(withTitle: "OK")
+        alert.messageText = L10n.string("alert.missingPandoc.title")
+        alert.informativeText = L10n.format("alert.missingPandoc.message.format", PandocLocator.installCommand)
+        alert.addButton(withTitle: L10n.string("alert.missingPandoc.copyButton"))
+        alert.addButton(withTitle: L10n.string("common.ok"))
 
         if alert.runModal() == .alertFirstButtonReturn {
             NSPasteboard.general.clearContents()
@@ -453,27 +450,19 @@ final class ImportExportCoordinator {
     static func presentMissingPagesAlert() {
         let alert = NSAlert()
         alert.alertStyle = .informational
-        alert.messageText = "Apple Pages is not installed"
-        alert.informativeText = """
-        AntiMark uses Apple Pages to convert .pages documents during import and export.
-
-        Please install Apple Pages from the Mac App Store and try again.
-        """
-        alert.addButton(withTitle: "OK")
+        alert.messageText = L10n.string("alert.missingPages.title")
+        alert.informativeText = L10n.string("alert.missingPages.message")
+        alert.addButton(withTitle: L10n.string("common.ok"))
         alert.runModal()
     }
 
     static func presentAutomationPermissionAlert(appName: String) {
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "Automation Permission Required"
-        alert.informativeText = """
-        macOS blocked AntiMark from controlling \(appName) (TCC error -1743).
-
-        Open System Settings → Privacy & Security → Automation and allow AntiMark to control \(appName).
-        """
-        alert.addButton(withTitle: "Open Automation Settings")
-        alert.addButton(withTitle: "OK")
+        alert.messageText = L10n.string("alert.automation.title")
+        alert.informativeText = L10n.format("alert.automation.message.format", appName, appName)
+        alert.addButton(withTitle: L10n.string("alert.automation.openSettings"))
+        alert.addButton(withTitle: L10n.string("common.ok"))
 
         if alert.runModal() == .alertFirstButtonReturn,
            let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation") {
@@ -486,7 +475,7 @@ final class ImportExportCoordinator {
         alert.alertStyle = .warning
         alert.messageText = title
         alert.informativeText = message
-        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: L10n.string("common.ok"))
         alert.runModal()
     }
 }

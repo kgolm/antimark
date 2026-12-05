@@ -388,9 +388,11 @@ final class AntiMarkTests: XCTestCase {
         FileMenuOrganizer.shared.install()
         let mainMenu = NSApp.mainMenu
         let fileMenu = mainMenu?.items.compactMap(\.submenu).first { submenu in
-            submenu.title == "File" || submenu.items.contains { $0.title == "Save" || $0.title == "New" }
+            FileMenuOrganizer.isFileMenu(submenu)
+                || submenu.title == "File"
+                || submenu.title == "Ablage"
         }
-        XCTAssertNotNil(fileMenu, "Live host app must expose File menu; top menus: \(mainMenu?.items.map(\.title) ?? [])")
+        XCTAssertNotNil(fileMenu, "Live host app must expose File/Ablage menu; top menus: \(mainMenu?.items.map(\.title) ?? [])")
         if let fileMenu {
             // Simulate AppKit opening the File menu (triggers delegate menuNeedsUpdate + menuWillOpen + update)
             fileMenu.delegate?.menuNeedsUpdate?(fileMenu)
@@ -401,11 +403,18 @@ final class AntiMarkTests: XCTestCase {
                 "[\(idx)] title='\(item.title)' action=\(item.action.map(NSStringFromSelector) ?? "nil") key='\(item.keyEquivalent)' mods=\(item.keyEquivalentModifierMask.rawValue) alt=\(item.isAlternate) hidden=\(item.isHidden)"
             }.joined(separator: "\n")
 
-            let saveAsItems = fileMenu.items.filter { $0.title == "Save As…" || $0.title == "Save As..." }
-            XCTAssertEqual(saveAsItems.count, 1, "Expected exactly one Save As… item:\n\(dump)")
+            let validSaveAsTitles: Set<String> = [
+                FileMenuOrganizer.customSaveAsTitle,
+                "Save As…",
+                "Save As...",
+                "Sichern unter…",
+                "Sichern unter..."
+            ]
+            let saveAsItems = fileMenu.items.filter { validSaveAsTitles.contains($0.title) }
+            XCTAssertEqual(saveAsItems.count, 1, "Expected exactly one Save As… / Sichern unter… item:\n\(dump)")
 
             let saveIdx = fileMenu.items.firstIndex { $0.action == #selector(NSDocument.save(_:)) }
-            let saveAsIdx = fileMenu.items.firstIndex { $0.title == "Save As…" || $0.title == "Save As..." }
+            let saveAsIdx = fileMenu.items.firstIndex { validSaveAsTitles.contains($0.title) }
             let duplicateIdx = fileMenu.items.firstIndex { $0.action == #selector(NSDocument.duplicate(_:)) }
 
             XCTAssertNotNil(saveIdx, "No Save item:\n\(dump)")
@@ -900,8 +909,8 @@ final class AntiMarkTests: XCTestCase {
         )
         let labels = collectLabelStrings(in: pdfAccessory.containerView)
         XCTAssertTrue(
-            labels.contains { $0.contains("Preview.app") && $0.contains("file://") },
-            "V13-A4: PDF export dialog with attachments must show Preview.app sandbox hint; found: \(labels)"
+            labels.contains { ($0.contains("Preview.app") || $0.contains("Vorschau.app")) && $0.contains("file://") },
+            "V13-A4: PDF export dialog with attachments must show Preview.app/Vorschau.app sandbox hint; found: \(labels)"
         )
     }
 
@@ -1020,9 +1029,9 @@ final class AntiMarkTests: XCTestCase {
         XCTAssertTrue(previewModel.canExport)
         XCTAssertEqual(previewModel.includedFileCount, 2)
         XCTAssertEqual(previewModel.skippedCount, 1)
-        XCTAssertTrue(previewModel.headlineSummary.contains("2 files included"))
-        XCTAssertTrue(previewModel.headlineSummary.contains("1 skipped"))
-        XCTAssertTrue(previewModel.headlineSummary.contains("tokens"))
+        XCTAssertTrue(previewModel.headlineSummary.contains(L10n.format("bundle.summary.manyFiles.format", 2)))
+        XCTAssertTrue(previewModel.headlineSummary.contains(L10n.format("bundle.summary.skipped.format", 1)))
+        XCTAssertTrue(previewModel.headlineSummary.localizedCaseInsensitiveContains("token"))
 
         // Write real XML file to disk and verify exact 1:1 agreement via Foundation.XMLParser
         let outXML = workspace.appendingPathComponent("context-bundle.xml")
@@ -1040,8 +1049,11 @@ final class AntiMarkTests: XCTestCase {
         let fakeURL = URL(fileURLWithPath: "/Users/privateuser/Work/Review.mdc")
         controller.copyAsAgentXMLContext(documentText: docB, fileURL: fakeURL)
         let statusMsg = try XCTUnwrap(controller.transientStatusMessage)
-        XCTAssertTrue(statusMsg.contains("Copied XML"), "V14-B2: Status feedback must confirm XML copy: \(statusMsg)")
-        XCTAssertTrue(statusMsg.contains("chars") && statusMsg.contains("tokens"), "V14-B2: Status feedback must include chars & tokens: \(statusMsg)")
+        XCTAssertTrue(statusMsg.contains("XML"), "V14-B2: Status feedback must confirm XML copy: \(statusMsg)")
+        XCTAssertTrue(
+            (statusMsg.contains("chars") || statusMsg.contains("Zeichen")) && statusMsg.localizedCaseInsensitiveContains("token"),
+            "V14-B2: Status feedback must include chars & tokens: \(statusMsg)"
+        )
         let clipboardXML = try XCTUnwrap(NSPasteboard.general.string(forType: .string))
         XCTAssertFalse(clipboardXML.contains("privateuser"))
     }
@@ -1069,7 +1081,7 @@ final class AntiMarkTests: XCTestCase {
         XCTAssertEqual(validAccessory.selectedReferenceURL, templateURL)
         let validLabels = collectLabelStrings(in: validAccessory.containerView)
         XCTAssertTrue(validLabels.contains("Corporate.docx"))
-        let validClearButton = findButton(titled: "Clear", in: validAccessory.containerView)
+        let validClearButton = findButton(titled: L10n.string("export.referenceDoc.clear"), in: validAccessory.containerView)
         XCTAssertEqual(validClearButton?.isEnabled, true)
 
         // (b) Stale / deleted reference template fallback
@@ -1084,12 +1096,12 @@ final class AntiMarkTests: XCTestCase {
         XCTAssertTrue(staleAccessory.shouldCopyAttachments)
         XCTAssertNil(staleAccessory.selectedReferenceURL)
         let staleLabels = collectLabelStrings(in: staleAccessory.containerView)
-        XCTAssertTrue(staleLabels.contains("None (Pandoc default)"))
+        XCTAssertTrue(staleLabels.contains(L10n.string("export.referenceDoc.none")))
         XCTAssertTrue(
-            staleLabels.contains { $0.contains("OldCorp.docx") && $0.contains("Pandoc default") },
+            staleLabels.contains { $0.contains("OldCorp.docx") && $0.contains("Pandoc") },
             "V14-E2: Missing template must display non-blocking fallback notice; labels=\(staleLabels)"
         )
-        let staleClearButton = findButton(titled: "Clear", in: staleAccessory.containerView)
+        let staleClearButton = findButton(titled: L10n.string("export.referenceDoc.clear"), in: staleAccessory.containerView)
         XCTAssertEqual(staleClearButton?.isEnabled, false)
     }
 
@@ -1128,11 +1140,152 @@ final class AntiMarkTests: XCTestCase {
         let afterFirst = textView.string
         controller.insertYAMLFrontmatter(documentText: binding, fileURL: docURL)
         XCTAssertEqual(textView.string, afterFirst)
-        XCTAssertEqual(controller.transientStatusMessage, "YAML frontmatter already present")
+        XCTAssertEqual(controller.transientStatusMessage, L10n.string("status.frontmatter.exists"))
 
         // Single Undo reverts insertion cleanly
         undoManager.undo()
         XCTAssertEqual(textView.string, initial)
+    }
+
+    // MARK: - V1.5 Localization Parity, Bilingual Menu Organizer, About Box & Brand SVG E2E Tests (V15-L1, V15-L2, V15-A1, V15-D1)
+
+    func testLocalizationStringsParityBetweenEnglishAndGermanV15L1() throws {
+        let repoRoot = repositoryRootURL()
+        let enStringsURL = repoRoot.appendingPathComponent("Sources/AntiMarkApp/en.lproj/Localizable.strings")
+        let deStringsURL = repoRoot.appendingPathComponent("Sources/AntiMarkApp/de.lproj/Localizable.strings")
+
+        let enDict = try loadStringsDictionary(at: enStringsURL)
+        let deDict = try loadStringsDictionary(at: deStringsURL)
+
+        XCTAssertGreaterThan(enDict.count, 80, "V15-L1: Expected comprehensive Localizable.strings catalog")
+        XCTAssertEqual(Set(enDict.keys), Set(deDict.keys), "V15-L1: en.lproj and de.lproj must have identical key sets")
+
+        let specifierRegex = try NSRegularExpression(pattern: #"%[@d]"#)
+        for (key, enVal) in enDict {
+            let deVal = try XCTUnwrap(deDict[key], "V15-L1: Missing German value for key '\(key)'")
+            XCTAssertFalse(enVal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, "Empty EN value for '\(key)'")
+            XCTAssertFalse(deVal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, "Empty DE value for '\(key)'")
+
+            let enSpecs = extractFormatSpecifiers(in: enVal, regex: specifierRegex)
+            let deSpecs = extractFormatSpecifiers(in: deVal, regex: specifierRegex)
+            XCTAssertEqual(enSpecs, deSpecs, "V15-L1: Format specifiers mismatch for key '\(key)': EN=\(enSpecs) DE=\(deSpecs)")
+        }
+
+        // Also verify InfoPlist.strings parity
+        let enPlist = try loadStringsDictionary(at: repoRoot.appendingPathComponent("Sources/AntiMarkApp/en.lproj/InfoPlist.strings"))
+        let dePlist = try loadStringsDictionary(at: repoRoot.appendingPathComponent("Sources/AntiMarkApp/de.lproj/InfoPlist.strings"))
+        XCTAssertEqual(Set(enPlist.keys), Set(dePlist.keys))
+        XCTAssertEqual(enPlist["NSHumanReadableCopyright"], "© 2026 Kilian Golm")
+        XCTAssertEqual(dePlist["NSHumanReadableCopyright"], "© 2026 Kilian Golm")
+    }
+
+    @MainActor
+    func testBilingualFileMenuOrganizerAndLocalizedAdapterErrorsV15L2() {
+        // 1. German Ablage menu: Sichern -> Sichern unter… -> Duplizieren
+        let deMenu = NSMenu(title: "Ablage")
+        deMenu.addItem(withTitle: "Sichern", action: #selector(NSDocument.save(_:)), keyEquivalent: "s")
+        deMenu.addItem(withTitle: "Duplizieren", action: #selector(NSDocument.duplicate(_:)), keyEquivalent: "s")
+        let builtInDeSaveAs = NSMenuItem(title: "Sichern unter…", action: #selector(NSDocument.saveAs(_:)), keyEquivalent: "s")
+        builtInDeSaveAs.isAlternate = true
+        deMenu.addItem(builtInDeSaveAs)
+        deMenu.addItem(NSMenuItem.separator())
+        deMenu.addItem(withTitle: "Sichern unter…", action: #selector(NSObject.description), keyEquivalent: "S")
+
+        FileMenuOrganizer.organize(fileMenu: deMenu)
+
+        let deTitles = deMenu.items.filter { !$0.isSeparatorItem }.map(\.title)
+        XCTAssertEqual(deTitles.filter { $0 == "Sichern unter…" }.count, 1, "V15-L2: German Ablage menu must have exactly one Sichern unter…")
+        XCTAssertEqual(deTitles.prefix(3), ["Sichern", "Sichern unter…", "Duplizieren"])
+
+        // 2. AdapterError & DocumentFormat localized descriptions in EN and DE
+        let sampleURL = URL(fileURLWithPath: "/tmp/secret.pages")
+        let pwdErr = AdapterError.passwordProtected(sampleURL)
+        let enErr = pwdErr.localizedDescription(isGerman: false)
+        let deErr = pwdErr.localizedDescription(isGerman: true)
+        XCTAssertTrue(enErr.contains("password-protected"))
+        XCTAssertTrue(deErr.contains("passwortgeschützt"))
+        XCTAssertEqual(DocumentFormat.html.localizedDisplayName(isGerman: true), "HTML (eigenständig)")
+        XCTAssertEqual(DocumentFormat.html.localizedDisplayName(isGerman: false), "HTML (Self-Contained)")
+
+        // Negative assertion: L10n must never leak raw dot-separated key names
+        let aboutTitle = L10n.string("menu.about")
+        XCTAssertFalse(aboutTitle.hasPrefix("menu."))
+    }
+
+    func testAboutBoxMetadataCopyrightAndEnglishTaglineV15A1() {
+        let model = AboutPanelModel.fromBundle(.main)
+        XCTAssertEqual(model.appName, "AntiMark")
+        XCTAssertEqual(model.version, "1.5.0")
+        XCTAssertEqual(model.build, "6")
+        XCTAssertEqual(model.copyright, "© 2026 Kilian Golm")
+        XCTAssertEqual(model.tagline, "A lean, native Markdown editor built for agentic workflows.")
+        XCTAssertFalse(model.copyright.contains("All rights reserved"), "V15-A1: Legacy placeholder copyright must be replaced")
+    }
+
+    func testPortabilityGuideAndBrandSVGAssetsXMLValidityV15D1() throws {
+        let repoRoot = repositoryRootURL()
+
+        // 1. Portability documentation
+        let portabilityURL = repoRoot.appendingPathComponent("docs/PORTABILITY.md")
+        let portabilityText = try String(contentsOf: portabilityURL, encoding: .utf8)
+        XCTAssertTrue(portabilityText.contains("YAMLFrontmatterParser"))
+        XCTAssertTrue(portabilityText.contains("TextToMarkdownCleaner"))
+        XCTAssertTrue(portabilityText.contains("<documents>"))
+        XCTAssertTrue(portabilityText.contains("Windows") && portabilityText.contains("Linux"))
+
+        // 2. Brand assets guide
+        let brandGuideURL = repoRoot.appendingPathComponent("docs/design/BRAND_ASSETS_GUIDE.md")
+        let brandGuideText = try String(contentsOf: brandGuideURL, encoding: .utf8)
+        XCTAssertTrue(brandGuideText.contains("Wublitz-Linie"))
+        XCTAssertTrue(brandGuideText.contains("Agenten-Dot"))
+        XCTAssertTrue(brandGuideText.contains("#4A96DA"))
+        XCTAssertTrue(brandGuideText.contains("#F2BA41"))
+
+        // 3. Parse all 4 SVG reference assets on disk via Foundation.XMLParser + negative security assertions
+        let expectedSVGs: [(name: String, requiredToken: String)] = [
+            ("wublitz-signature.svg", "#4A96DA"),
+            ("agent-dot.svg", "#F2BA41"),
+            ("wublitz-suite-base-template.svg", "#4A96DA"),
+            ("antimark-icon-master.svg", "#304663")
+        ]
+
+        for entry in expectedSVGs {
+            let svgURL = repoRoot.appendingPathComponent("docs/design/\(entry.name)")
+            let svgData = try Data(contentsOf: svgURL)
+            let svgText = try XCTUnwrap(String(data: svgData, encoding: .utf8))
+
+            let validator = SVGXMLValidator()
+            let parser = XMLParser(data: svgData)
+            parser.delegate = validator
+            XCTAssertTrue(parser.parse(), "V15-D1: SVG \(entry.name) must be well-formed XML: \(String(describing: parser.parserError))")
+            XCTAssertEqual(validator.rootElement, "svg", "V15-D1: Root element of \(entry.name) must be <svg>")
+            XCTAssertNotNil(validator.rootViewBox, "V15-D1: \(entry.name) must declare viewBox")
+            XCTAssertTrue(svgText.contains(entry.requiredToken), "V15-D1: \(entry.name) must include canonical color token \(entry.requiredToken)")
+
+            // Negative security assertions: no embedded scripts or remote external hrefs
+            XCTAssertFalse(svgText.lowercased().contains("<script"), "V15-D1: SVG must not contain <script>")
+            XCTAssertFalse(svgText.lowercased().contains("href=\"http"), "V15-D1: SVG must not reference external URLs")
+        }
+    }
+
+    private func repositoryRootURL() -> URL {
+        // Sources/AntiMarkTests/AntiMarkTests.swift -> repo root
+        URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+    }
+
+    private func loadStringsDictionary(at url: URL) throws -> [String: String] {
+        let data = try Data(contentsOf: url)
+        let plist = try PropertyListSerialization.propertyList(from: data, format: nil)
+        return try XCTUnwrap(plist as? [String: String])
+    }
+
+    private func extractFormatSpecifiers(in text: String, regex: NSRegularExpression) -> [String] {
+        let ns = text as NSString
+        return regex.matches(in: text, range: NSRange(location: 0, length: ns.length))
+            .map { ns.substring(with: $0.range) }
     }
 
     @MainActor
@@ -1219,5 +1372,23 @@ final class AntiMarkTests: XCTestCase {
         return (String(data: data, encoding: .utf8) ?? "")
             .components(separatedBy: .newlines)
             .filter { !$0.isEmpty }
+    }
+}
+
+private final class SVGXMLValidator: NSObject, XMLParserDelegate {
+    var rootElement: String?
+    var rootViewBox: String?
+
+    func parser(
+        _ parser: XMLParser,
+        didStartElement elementName: String,
+        namespaceURI: String?,
+        qualifiedName qName: String?,
+        attributes attributeDict: [String: String] = [:]
+    ) {
+        if rootElement == nil {
+            rootElement = elementName
+            rootViewBox = attributeDict["viewBox"]
+        }
     }
 }

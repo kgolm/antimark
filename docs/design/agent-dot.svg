@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96" role="img" aria-label="Wublitz-Suite Agenten-Dot">
+  <defs>
+    <linearGradient id="agentGoldGrad" x1="12%" y1="0%" x2="92%" y2="100%">
+      <stop offset="0%" stop-color="#F2BA41"/>
+      <stop offset="100%" stop-color="#D38618"/>
+    </linearGradient>
+    <filter id="agentDotShadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="5" stdDeviation="6" flood-color="#C77A0F" flood-opacity="0.34"/>
+    </filter>
+  </defs>
+  <circle cx="48" cy="48" r="24" fill="url(#agentGoldGrad)" filter="url(#agentDotShadow)" stroke="#FFF0C2" stroke-opacity="0.55" stroke-width="1.5"/>
+</svg>

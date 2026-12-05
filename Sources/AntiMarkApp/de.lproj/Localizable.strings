@@ -1,0 +1,176 @@
+/* App & About */
+"menu.about" = "Über AntiMark";
+"about.window.title" = "Über AntiMark";
+"about.version.format" = "Version %@ (Build %@)";
+
+/* File Menu */
+"menu.file.saveAs" = "Sichern unter…";
+"menu.file.import" = "Importieren…";
+"menu.file.export" = "Exportieren";
+"menu.file.export.pdf" = "PDF…";
+"menu.file.export.docx" = "Word-Dokument (DOCX)…";
+"menu.file.export.pages" = "Apple Pages (.pages)…";
+"menu.file.export.html" = "HTML (eigenständig)…";
+"menu.file.export.rtf" = "Rich Text (RTF)…";
+"menu.file.export.agentBundle" = "Agent-Kontext-Bundle (.xml)…";
+"menu.file.revealAttachments" = "Attachments im Finder zeigen";
+
+/* Edit & Find Menu */
+"menu.edit.copyMarkdown" = "Als Markdown kopieren";
+"menu.edit.copyRichText" = "Als Rich Text kopieren (HTML/RTF)";
+"menu.edit.pasteMarkdown" = "Als Markdown einsetzen";
+"menu.find" = "Suchen";
+"menu.find.find" = "Suchen…";
+"menu.find.findAndReplace" = "Suchen & Ersetzen…";
+"menu.find.next" = "Weitersuchen (vorwärts)";
+"menu.find.previous" = "Weitersuchen (rückwärts)";
+
+/* Format Menu */
+"menu.format" = "Format";
+"menu.format.titleH1" = "Titel (H1)";
+"menu.format.headingH2" = "Überschrift (H2)";
+"menu.format.subheadingH3" = "Unterüberschrift (H3)";
+"menu.format.body" = "Fließtext (Body)";
+"menu.format.bold" = "Fett";
+"menu.format.italic" = "Kursiv";
+"menu.format.strikethrough" = "Durchgestrichen";
+"menu.format.monospace" = "Monospace / Code";
+"menu.format.checklist" = "Checkliste";
+"menu.format.toggleChecklist" = "Checklisten-Punkt abhaken";
+"menu.format.bulletedList" = "Aufzählungsliste";
+"menu.format.numberedList" = "Nummerierte Liste";
+"menu.format.blockquote" = "Zitatblock";
+"menu.format.addLink" = "Link einfügen";
+"menu.format.cleanUpMarkdown" = "Text zu Markdown bereinigen";
+
+/* Agent Menu */
+"menu.agent" = "Agent";
+"menu.agent.insertFrontmatter" = "YAML-Frontmatter einfügen";
+"menu.agent.insertTemplate" = "Vorlage einfügen";
+"menu.agent.template.structuredPrompt" = "Strukturierter Agent-Prompt";
+"menu.agent.template.preCodeTestMatrix" = "Vorab-Testmatrix";
+"menu.agent.template.agentSkillSkeleton" = "Agent-Skill- / Regel-Gerüst";
+"menu.agent.wrapXMLTag" = "In XML-Tag einschließen";
+"menu.agent.customXMLTag" = "Eigenes XML-Tag…";
+"menu.agent.copyXMLContext" = "Als Agent-XML-Kontext kopieren";
+"menu.agent.exportBundle" = "Agent-Kontext-Bundle (.xml)…";
+
+/* View & Help Menu */
+"menu.view.editorOnly" = "Nur Editor";
+"menu.view.splitView" = "Geteilte Ansicht";
+"menu.view.previewOnly" = "Nur Vorschau";
+"menu.view.togglePreview" = "Vorschau ein-/ausblenden";
+"menu.help.antiMarkHelp" = "AntiMark-Hilfe";
+
+/* Pane Modes & Toolbar */
+"pane.editor" = "Editor";
+"pane.split" = "Geteilt";
+"pane.preview" = "Vorschau";
+"toolbar.viewMode" = "Ansicht";
+"toolbar.bold.help" = "Fett (⌘B)";
+"toolbar.italic.help" = "Kursiv (⌘I)";
+"toolbar.heading.help" = "Überschrift (⇧⌘H)";
+"toolbar.checklist.help" = "Checkliste (⇧⌘L)";
+"toolbar.link.help" = "Link einfügen (⌘K)";
+"toolbar.search.help" = "Suchen & Ersetzen (⌘F / ⌥⌘F)";
+
+/* Status Bar & Popovers */
+"status.summary.format" = "%d Wörter · %d Zeichen · %d Zeilen";
+"status.attachments.format" = "%d Anhänge";
+"status.yaml.oneIssue" = "1 YAML-Hinweis";
+"status.yaml.manyIssues.format" = "%d YAML-Hinweise";
+"status.yaml.popoverTitle" = "YAML-Frontmatter-Hinweise";
+"status.yaml.line.format" = "Zeile %d";
+"status.frontmatter.exists" = "YAML-Frontmatter bereits vorhanden";
+"status.copiedXML.format" = "XML kopiert · %@";
+"status.copiedXMLBundle.format" = "XML kopiert (%d Dateien · %@)";
+"status.savedXMLBundle.format" = "XML gesichert (%d Dateien · %@)";
+
+/* Search & Replace Bar */
+"search.placeholder" = "In Markdown suchen…";
+"search.regex.help" = "Regulärer Ausdruck (ICU-Syntax, unterstützt $1-Capture-Groups)";
+"search.case.help" = "Groß-/Kleinschreibung beachten";
+"search.invalidRegex" = "Ungültige Regex";
+"search.zeroMatches" = "0 Treffer";
+"search.matchIndex.format" = "%d von %d";
+"search.matchCount.format" = "%d Treffer";
+"search.prev.help" = "Vorheriger Treffer (⇧⌘G)";
+"search.next.help" = "Nächster Treffer (⌘G)";
+"search.toggleReplace.help" = "Ersetzen-Zeile ein-/ausblenden (⌥⌘F)";
+"search.close.help" = "Suchleiste schließen (Esc)";
+"search.replace.placeholder" = "Ersetzen durch…";
+"search.replaceRegex.placeholder" = "Ersetzen durch (z. B. $1)…";
+"search.replace.button" = "Ersetzen";
+"search.replaceAll.button" = "Alle ersetzen";
+
+/* Help Window */
+"help.window.title" = "AntiMark-Hilfe";
+"help.sidebar.header" = "THEMEN";
+
+/* Bundle Preview Window */
+"bundle.window.title" = "Agent-Kontext-Bundle – Vorschau";
+"bundle.header.title" = "Agent-Kontext-Bundle (<documents>)";
+"bundle.tokenHint.help" = "Token-Schätzung basiert auf ~4 Zeichen pro Token.";
+"bundle.section.included.format" = "Enthaltene Dokumente (%d)";
+"bundle.section.empty" = "Keine lesbaren UTF-8-Textdateien in der Auswahl gefunden.";
+"bundle.section.skipped.format" = "Übersprungene versteckte / binäre Einträge (%d)";
+"bundle.footer.note" = "Schätzung: ~4 Zeichen/Token · UTF-8 XML";
+"bundle.summary.oneFile" = "1 Datei enthalten";
+"bundle.summary.manyFiles.format" = "%d Dateien enthalten";
+"bundle.summary.skipped.format" = "%d übersprungen";
+"bundle.summary.chars.format" = "%@ Zeichen";
+"bundle.summary.tokens.format" = "~%@ Tokens";
+"bundle.row.metrics.format" = "%@ Zeichen · ~%@ Tok";
+"bundle.button.cancel" = "Abbrechen";
+"bundle.button.copy" = "XML kopieren";
+"bundle.button.save" = "Als XML sichern…";
+
+/* Dialogs, Alerts & Panels */
+"common.ok" = "OK";
+"common.cancel" = "Abbrechen";
+"xmlPrompt.title" = "In XML-Prompt-Tag einschließen";
+"xmlPrompt.message" = "Gib einen semantischen XML-Tag-Namen ein (z. B. context, instructions, constraints, system_prompt):";
+"xmlPrompt.wrapButton" = "Einschließen";
+"xmlPrompt.invalidTag.format" = "Ungültiger oder nicht erlaubter XML-Tag-Name '%@'. Verwende Buchstaben, Ziffern, '_', '-' oder '.' (Standard-/ausführbare HTML-Tags sind gesperrt).";
+"saveAs.title" = "Sichern unter";
+"saveAs.copyAttachments.one" = "Attachments-Ordner mitkopieren (1 Eintrag)";
+"saveAs.copyAttachments.many.format" = "Attachments-Ordner mitkopieren (%d Einträge)";
+"saveAs.error.format" = "Dokument konnte nicht gesichert werden: %@";
+"attachments.saveFirst" = "Sichere dieses Dokument zuerst, um den lokalen Attachments-Ordner anzulegen oder anzuzeigen.";
+"paste.saveFirstForImage" = "Bitte sichere dieses Dokument zuerst, damit eingefügte Bilder im lokalen Attachments-Ordner gespeichert werden können.";
+"paste.error.format" = "Zwischenablage konnte nicht eingefügt werden: %@";
+"export.copyAttachments.one" = "Attachments-Ordner (1 Eintrag) beim Sichern in einen anderen Ordner mitkopieren";
+"export.copyAttachments.many.format" = "Attachments-Ordner (%d Einträge) beim Sichern in einen anderen Ordner mitkopieren";
+"export.pdfSandboxHint" = "Hinweis: Apple Vorschau.app blockiert lokale file://-Anhangslinks (App-Sandbox). Nutze HTML (eigenständig), Skim oder Acrobat für klickbare lokale Dateien.";
+"export.referenceDoc.label" = "Referenz-DOCX:";
+"export.referenceDoc.none" = "Keine (Pandoc-Standard)";
+"export.referenceDoc.choose" = "Auswählen…";
+"export.referenceDoc.clear" = "Entfernen";
+"export.referenceDoc.selectTitle" = "Referenz-DOCX-Vorlage auswählen";
+"export.referenceDoc.staleNotice.format" = "Bisherige Vorlage '%@' wurde nicht gefunden – Pandoc-Standard wird verwendet.";
+"import.panel.title" = "Dokument nach Markdown importieren";
+"import.panel.message" = "Wähle eine DOCX-, Apple-Pages-, HTML-, RTF- oder PDF-Datei für den Import in AntiMark.";
+"import.save.title" = "Importiertes Markdown sichern";
+"import.save.message.pandoc" = "Wähle den Speicherort für die Markdown-Datei. Extrahierte Bilder werden im nebenstehenden Attachments-Ordner abgelegt.";
+"import.save.message.pdf" = "Wähle den Speicherort für den extrahierten Markdown-Text.";
+"import.unsupported.format" = "Nicht unterstützter Dateityp: .%@";
+"import.progress.format" = "Importiere %@…";
+"import.failed.title" = "Import fehlgeschlagen";
+"export.panel.title.format" = "Exportieren als %@";
+"export.progress.format" = "Exportiere %@…";
+"export.failed.format" = "Export fehlgeschlagen: %@";
+"bundle.open.title" = "Dateien oder Ordner für Agent-Kontext-Bundle auswählen";
+"bundle.open.message" = "Wähle eine oder mehrere Markdown-/Textdateien oder Ordner zur Prüfung und Bündelung als <documents>-XML.";
+"bundle.save.title" = "Agent-Kontext-Bundle sichern";
+"bundle.progress.analyzing" = "Analysiere Agent-Kontext-Bundle…";
+"bundle.failed.title" = "Bundle-Export fehlgeschlagen";
+"bundle.failed.analyze.format" = "Analyse des Agent-Kontext-Bundles fehlgeschlagen: %@";
+"bundle.failed.save.format" = "Sichern des Agent-Kontext-Bundles fehlgeschlagen: %@";
+"alert.missingPandoc.title" = "Pandoc ist nicht installiert";
+"alert.missingPandoc.message.format" = "AntiMark nutzt Pandoc zur Konvertierung von DOCX-, Apple-Pages-, HTML- und RTF-Dokumenten.\n\nInstalliere Pandoc per Homebrew im Terminal:\n%@";
+"alert.missingPandoc.copyButton" = "Installationsbefehl kopieren";
+"alert.missingPages.title" = "Apple Pages ist nicht installiert";
+"alert.missingPages.message" = "AntiMark nutzt Apple Pages zum Im- und Exportieren von .pages-Dokumenten.\n\nBitte installiere Apple Pages aus dem Mac App Store und versuche es erneut.";
+"alert.automation.title" = "Automation-Berechtigung erforderlich";
+"alert.automation.message.format" = "macOS hat den Zugriff von AntiMark auf %@ blockiert (TCC-Fehler -1743).\n\nÖffne Systemeinstellungen → Datenschutz & Sicherheit → Automation und erlaube AntiMark die Steuerung von %@.";
+"alert.automation.openSettings" = "Automation-Einstellungen öffnen";

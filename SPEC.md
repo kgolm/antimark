@@ -77,5 +77,21 @@ Entwicklung einer nativen, produktionstauglichen macOS-Anwendung namens **AntiMa
   - Englische Aktualisierung von `HelpContentCatalog` um alle V1.4-Funktionen und Shortcuts.
   - Komplette Vorab-Testmatrix **V14-P1–P2**, **V14-B1–B2**, **V14-E1–E2**, **V14-C1–C2** und **V14-H1** in `./scripts/verify.sh`.
 
-## 7. Architektur-Anforderungen
+## 7. Erweiterungen Version 1.5 (Best Practices Guide, About-Box, Deutsche Lokalisierung, Portabilität & Marken-Leitplanken)
+- **Best Practices Guide in der In-App-Hilfe:**
+  - Neues praxisnahes Hilfe-Kapitel (*Best Practices* / *Best Practices & Workflows*) in Englisch und Deutsch mit 5 konkreten Playbooks: Prompt-Snippets in Apple Notes verwalten, Web-/PDF-/Office-Prompts übernehmen & bereinigen (`⌃⇧⌘M` + Regex), Prompts iterativ mit KI verfeinern (`<role>/<context>/<task>/<constraints>/<output_format>`), Format-Auswahl für Im-/Export (HTML self-contained vs. PDF/*Vorschau.app* vs. DOCX vs. Pages) sowie Steuerung von KI-Agenten (YAML-Frontmatter `⌃⌥⌘Y`, `.mdc`/`.prompt`, Vorab-Testmatrix, `<documents>`-Bundles mit Token-Vorschau).
+- **About-Box:**
+  - Eigenes kompaktes macOS-About-Fenster (*About AntiMark* / *Über AntiMark*) mit App-Icon, Version & Build (`1.5.0 (Build 6)`), der unverändert englischen Tagline *„A lean, native Markdown editor built for agentic workflows.“* sowie `© 2026 Kilian Golm` (ebenso in `Info.plist` `NSHumanReadableCopyright`).
+- **Vollständige zweisprachige Lokalisierung (Englisch & Deutsch):**
+  - `en.lproj/Localizable.strings`, `de.lproj/Localizable.strings` und `de.lproj/InfoPlist.strings` plus `CFBundleLocalizations = ["en", "de"]` für alle Menüs, Dialoge, Statusleisten-Meldungen, Warnungen und die About-Box.
+  - Sprachneutraler `FileMenuOrganizer` (erkennt sowohl *Save As…* als auch *Sichern unter…* exakt unterhalb von *Save* / *Sichern*).
+  - Deterministisches `AppLocale` (`.english` / `.german`) in `CoreMarkdown` und `DocumentIO` für lokalisierte In-App-Hilfe, YAML-Frontmatter-Diagnostics und `AdapterError`-Meldungen; eingefügte Agentic-Vorlagentexte bleiben bewusst auf Englisch.
+- **Portabilitäts-Dokumentation (`docs/PORTABILITY.md`):**
+  - Klare Abgrenzung zwischen OS-unabhängigen Kernformaten/-regeln (Markdown, YAML-Frontmatter, XML-Prompt-Tags, `<documents>`-Bundles, `TextToMarkdownCleaner`) und macOS-spezifischen Adaptern (`AppKit`, `WKWebView`, `PDFKit`, `osascript`/Pages, `UserDefaults`) inkl. Portierungs-Referenz für Windows/Linux/Cross-Platform.
+- **Visuelle Marken- & Icon-Leitplanken (`docs/design/`):**
+  - `docs/design/BRAND_ASSETS_GUIDE.md` sowie 4 `XMLParser`-validierte SVG-Referenzbausteine (`wublitz-signature.svg`, `agent-dot.svg`, `wublitz-suite-base-template.svg`, `antimark-icon-master.svg`), maßgenau abgeleitet aus `DESIGN.md` und `scripts/generate_app_icon.swift`.
+- **Qualitätssicherung (Vorab-Testmatrix V15-H1, V15-L1–L3, V15-A1, V15-D1):**
+  - Unit-, Parity-, SVG-XMLParser- sowie Dual-Locale-UI-E2E-Tests (`-AppleLanguages (en)` und `(de)`), standardmäßig aktiv in `./scripts/verify.sh`.
+
+## 8. Architektur-Anforderungen
 - **Erweiterbarkeit:** Saubere Trennung von Core-Logik (`CoreMarkdown`), Dateisystem/Adaptern (`DocumentIO`) und UI (`AntiMarkApp`), sodass Im-/Export-Formate als austauschbare Adapter gepflegt und erweitert werden können, ohne den Editor-Kern zu verändern.

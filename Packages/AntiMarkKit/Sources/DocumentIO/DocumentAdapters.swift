@@ -23,6 +23,21 @@ public enum DocumentFormat: Sendable, Equatable, Hashable {
     }
 
     public var displayName: String {
+        localizedDisplayName(isGerman: Self.prefersGermanLocale)
+    }
+
+    public func localizedDisplayName(isGerman: Bool) -> String {
+        if isGerman {
+            switch self {
+            case .markdown: return "Markdown"
+            case .html: return "HTML (eigenständig)"
+            case .pdf: return "PDF"
+            case .docx: return "Word-Dokument (DOCX)"
+            case .rtf: return "Rich Text (RTF)"
+            case .pages: return "Apple Pages (.pages)"
+            case .custom(let name, _): return name
+            }
+        }
         switch self {
         case .markdown: return "Markdown"
         case .html: return "HTML (Self-Contained)"
@@ -32,6 +47,15 @@ public enum DocumentFormat: Sendable, Equatable, Hashable {
         case .pages: return "Apple Pages (.pages)"
         case .custom(let name, _): return name
         }
+    }
+
+    private static var prefersGermanLocale: Bool {
+        for raw in Locale.preferredLanguages {
+            let lower = raw.lowercased()
+            if lower == "de" || lower.hasPrefix("de-") || lower.hasPrefix("de_") { return true }
+            if lower == "en" || lower.hasPrefix("en-") || lower.hasPrefix("en_") { return false }
+        }
+        return false
     }
 
     public static func fromFileExtension(_ ext: String) -> DocumentFormat? {
@@ -124,9 +148,35 @@ public enum AdapterError: Error, Sendable, Equatable, LocalizedError {
     case processFailed(tool: String, exitCode: Int32, stderr: String)
 
     public var errorDescription: String? {
+        localizedDescription(isGerman: Self.prefersGermanLocale)
+    }
+
+    public func localizedDescription(isGerman: Bool) -> String {
+        if isGerman {
+            switch self {
+            case .unsupportedFormat(let format):
+                return "Nicht unterstütztes Dokumentformat: \(format.localizedDisplayName(isGerman: true))"
+            case .toolUnavailable(let tool):
+                if tool.lowercased().contains("pages") {
+                    return "Apple Pages ist nicht installiert. Bitte installiere Pages aus dem Mac App Store, um .pages-Dokumente zu importieren oder zu exportieren."
+                }
+                return "Erforderlicher Konverter '\(tool)' ist nicht installiert. Installation per Homebrew: brew install \(tool)"
+            case .unreadableFile(let url):
+                return "Die Datei '\(url.lastPathComponent)' konnte nicht gelesen oder validiert werden."
+            case .passwordProtected(let url):
+                return "Die Datei '\(url.lastPathComponent)' ist passwortgeschützt und kann nicht automatisch importiert werden. Bitte entferne das Passwort zuerst in Apple Pages."
+            case .automationPermissionDenied(let app):
+                return "macOS hat die Automation-Berechtigung für \(app) verweigert. Aktiviere AntiMark unter Systemeinstellungen → Datenschutz & Sicherheit → Automation."
+            case .timedOut(let tool, let seconds):
+                return "Zeitüberschreitung bei '\(tool)' nach \(seconds) Sekunden. Prüfe, ob ein Dialog (z. B. Passwortabfrage) das Programm blockiert."
+            case .processFailed(let tool, let code, let stderr):
+                let detail = stderr.isEmpty ? "Keine Fehlerausgabe." : stderr
+                return "Konverter '\(tool)' wurde mit Status \(code) beendet: \(detail)"
+            }
+        }
         switch self {
         case .unsupportedFormat(let format):
-            return "Unsupported document format: \(format.displayName)"
+            return "Unsupported document format: \(format.localizedDisplayName(isGerman: false))"
         case .toolUnavailable(let tool):
             if tool.lowercased().contains("pages") {
                 return "Apple Pages is not installed. Please install Pages from the Mac App Store to import or export .pages documents."
@@ -144,6 +194,15 @@ public enum AdapterError: Error, Sendable, Equatable, LocalizedError {
             let detail = stderr.isEmpty ? "No error output." : stderr
             return "Converter '\(tool)' exited with status \(code): \(detail)"
         }
+    }
+
+    private static var prefersGermanLocale: Bool {
+        for raw in Locale.preferredLanguages {
+            let lower = raw.lowercased()
+            if lower == "de" || lower.hasPrefix("de-") || lower.hasPrefix("de_") { return true }
+            if lower == "en" || lower.hasPrefix("en-") || lower.hasPrefix("en_") { return false }
+        }
+        return false
     }
 }
 

@@ -19,7 +19,7 @@ struct SearchReplaceBarView: View {
                     .foregroundStyle(.secondary)
                     .font(.system(size: 12, weight: .medium))
 
-                TextField("Find in Markdown…", text: $controller.searchPattern)
+                TextField(L10n.string("search.placeholder"), text: $controller.searchPattern)
                     .textFieldStyle(.roundedBorder)
                     .font(.system(size: 12.5, design: .monospaced))
                     .focused($focusedField, equals: .search)
@@ -36,14 +36,14 @@ struct SearchReplaceBarView: View {
                     .toggleStyle(.button)
                     .controlSize(.small)
                     .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
-                    .help("Regular Expression (ICU syntax, supports $1 capture groups)")
+                    .help(L10n.string("search.regex.help"))
                     .accessibilityIdentifier("searchRegexToggle")
 
                 Toggle("Aa", isOn: $controller.isCaseSensitiveSearch)
                     .toggleStyle(.button)
                     .controlSize(.small)
                     .font(.system(size: 11.5, weight: .semibold))
-                    .help("Case Sensitive")
+                    .help(L10n.string("search.case.help"))
                     .accessibilityIdentifier("searchCaseToggle")
 
                 Text(controller.searchStatusLabel)
@@ -63,7 +63,7 @@ struct SearchReplaceBarView: View {
                     .buttonStyle(.bordered)
                     .controlSize(.small)
                     .disabled(controller.searchMatches.isEmpty)
-                    .help("Previous Match (⇧⌘G)")
+                    .help(L10n.string("search.prev.help"))
 
                     Button {
                         controller.findNextMatch()
@@ -73,7 +73,7 @@ struct SearchReplaceBarView: View {
                     .buttonStyle(.bordered)
                     .controlSize(.small)
                     .disabled(controller.searchMatches.isEmpty)
-                    .help("Next Match (⌘G)")
+                    .help(L10n.string("search.next.help"))
                 }
 
                 Button {
@@ -82,7 +82,7 @@ struct SearchReplaceBarView: View {
                     Image(systemName: controller.isReplaceRowVisible ? "arrow.up.arrow.down.circle.fill" : "arrow.up.arrow.down.circle")
                 }
                 .buttonStyle(.borderless)
-                .help("Toggle Replace Row (⌥⌘F)")
+                .help(L10n.string("search.toggleReplace.help"))
                 .accessibilityIdentifier("toggleReplaceRowButton")
 
                 Button {
@@ -93,7 +93,7 @@ struct SearchReplaceBarView: View {
                 }
                 .buttonStyle(.borderless)
                 .keyboardShortcut(.cancelAction)
-                .help("Close Find Bar (Esc)")
+                .help(L10n.string("search.close.help"))
                 .accessibilityIdentifier("closeSearchBarButton")
             }
 
@@ -104,7 +104,9 @@ struct SearchReplaceBarView: View {
                         .font(.system(size: 12, weight: .medium))
 
                     TextField(
-                        controller.isRegexSearch ? "Replace with (e.g. $1)…" : "Replace with…",
+                        controller.isRegexSearch
+                            ? L10n.string("search.replaceRegex.placeholder")
+                            : L10n.string("search.replace.placeholder"),
                         text: $controller.replaceTemplate
                     )
                     .textFieldStyle(.roundedBorder)
@@ -115,14 +117,14 @@ struct SearchReplaceBarView: View {
                     }
                     .accessibilityIdentifier("replaceTemplateField")
 
-                    Button("Replace") {
+                    Button(L10n.string("search.replace.button")) {
                         controller.performReplaceSingle(documentText: $documentText)
                     }
                     .controlSize(.small)
                     .disabled(controller.searchMatches.isEmpty || controller.searchRegexError != nil)
                     .accessibilityIdentifier("replaceSingleButton")
 
-                    Button("Replace All") {
+                    Button(L10n.string("search.replaceAll.button")) {
                         controller.performReplaceAll(documentText: $documentText)
                     }
                     .controlSize(.small)

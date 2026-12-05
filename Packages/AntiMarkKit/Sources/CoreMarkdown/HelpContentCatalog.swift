@@ -15,15 +15,38 @@ public struct HelpTopic: Sendable, Equatable, Identifiable {
     }
 }
 
-/// Built-in, 100% offline English user documentation rendered through AntiMark's own Markdown engine.
+/// Built-in, 100% offline bilingual (English & German) user documentation rendered through AntiMark's own Markdown engine.
 public enum HelpContentCatalog {
-    public static let topics: [HelpTopic] = [
-        overviewAndAppleNotes,
-        importExportAndPortability,
-        searchReplaceAndCleanup,
-        agenticFormatsAndBundles,
-        keyboardShortcuts
-    ]
+    /// Default English topics (preserved for backwards-compatible direct access).
+    public static var topics: [HelpTopic] {
+        topics(for: .english)
+    }
+
+    /// Returns all Help chapters localized for `locale` (matching identical topic IDs across languages).
+    public static func topics(for locale: AppLocale) -> [HelpTopic] {
+        switch locale {
+        case .english:
+            return [
+                overviewAndAppleNotes,
+                bestPractices,
+                importExportAndPortability,
+                searchReplaceAndCleanup,
+                agenticFormatsAndBundles,
+                keyboardShortcuts
+            ]
+        case .german:
+            return [
+                overviewAndAppleNotesDE,
+                bestPracticesDE,
+                importExportAndPortabilityDE,
+                searchReplaceAndCleanupDE,
+                agenticFormatsAndBundlesDE,
+                keyboardShortcutsDE
+            ]
+        }
+    }
+
+    // MARK: - English Topics
 
     public static let overviewAndAppleNotes = HelpTopic(
         id: "overview-apple-notes",
@@ -46,6 +69,42 @@ public enum HelpContentCatalog {
         - **Save As… (`⇧⌘S`):** Offers a **Copy Attachments folder** option whenever you save into a new folder.
 
         > **macOS 26+ Apple Notes Limitation:** Apple Notes' own *File → Import Markdown* currently ignores local attachment folders system-wide. For rich content transfer into Apple Notes, use **Copy as Markdown (`⇧⌥⌘C`)** or **Copy as Rich Text (`⌥⌘C`)**.
+        """
+    )
+
+    public static let bestPractices = HelpTopic(
+        id: "best-practices",
+        title: "Best Practices",
+        systemImage: "sparkles",
+        markdown: """
+        # Best Practices & Recommended Workflows
+
+        ## 1. Manage Prompt Snippets in Apple Notes
+        Keep reusable prompt building blocks, checklists, and reference screenshots in Apple Notes (synced across your Apple devices) and edit them cleanly in AntiMark:
+        - Copy a note in Apple Notes via *Copy as Markdown* and insert it in AntiMark with **Paste as Markdown (`⇧⌥⌘V`)**.
+        - Return polished Markdown to Apple Notes via **Copy as Markdown (`⇧⌥⌘C`)** or **Copy as Rich Text (`⌥⌘C`)** (YAML frontmatter is automatically omitted on Rich Text copy).
+        - For full archival folders with `Attachments/`, export from Apple Notes, open the `.md` file directly in AntiMark, and use **Save As… (`⇧⌘S`)** when cloning bundles.
+
+        ## 2. Capture & Clean Up Prompts from the Web, PDFs or Office
+        Web pages, PDFs, Word documents, and Apple Pages exports frequently introduce flattened bullets (`•`, `–`), broken hard wraps, blank-line cascades, or unnecessary backslash-escapes (`E\\-Mail`, `\\'quote\\'`):
+        1. Paste via **Paste as Markdown (`⇧⌥⌘V`)** or import via **File → Import… (`⇧⌘I`)**.
+        2. Run **Format → Clean Up Text to Markdown (`⌃⇧⌘M`)** on the selection or whole document. Protected zones (YAML frontmatter, fenced code blocks, XML tags, tables, links, and Apple Notes `  ` line breaks) remain untouched.
+        3. Use **Find & Replace (`⌥⌘F`)** with `.*` Regex recipes (see *Search, Regex & Cleanup*) to shift heading levels or convert bullet lists into checklists in one atomic `⌘Z`-undoable step.
+
+        ## 3. Iteratively Refine Prompts with AI
+        - Start from **Agent → Insert Template → Structured Agent Prompt** (`<role>`, `<context>`, `<task>`, `<constraints>`, `<output_format>`) so your instructions stay clearly delimited.
+        - Select any existing paragraph or list and wrap it with **Agent → Wrap in XML Tag** (or **`⌃⌘X`** for custom tags) while keeping live Markdown preview and scroll sync active.
+        - Because AntiMark stores raw UTF-8 without hidden reformatting, every refinement produces clean Git diffs.
+
+        ## 4. Choose the Right Import / Export Format
+        - **Sharing notes with local `Attachments/`:** Prefer **HTML (Self-Contained)** — images are embedded as Base64 and relative `Attachments/` links stay clickable after moving folders.
+        - **Review & print handoff:** Use **Native PDF (`⇧⌘E`)** for 1:1 preview typography (note that Apple **Preview.app** blocks local `file://` links via App Sandbox; Skim/Acrobat open them normally).
+        - **Office / Word / Pages collaboration:** Export to **DOCX** or **Apple Pages (`.pages`)** with a remembered `--reference-doc` corporate template (per-format defaults are saved automatically).
+
+        ## 5. Steer Coding & Research Agents Reliably
+        - Add valid metadata to `.md`, `.mdc`, and `.prompt` files in one keystroke via **Agent → Insert YAML Frontmatter (`⌃⌥⌘Y`)** and watch the status bar for non-destructive YAML syntax hints.
+        - Insert a **Pre-Code Test Matrix** (*Agent → Insert Template*) before delegating complex coding tasks so invariants and negative assertions are agreed upfront.
+        - Package one file quickly via **Copy as Agent XML Context (`⌃⌥⌘C`)** (with live char/token feedback in the status bar) or bundle an entire folder into a structured `<documents>` XML bundle via **Agent → Export Agent Context Bundle (.xml)…** to review included files, skipped `.git`/binary items, and `~tokens` before handing context to an LLM.
         """
     )
 
@@ -187,6 +246,209 @@ public enum HelpContentCatalog {
         | **Toggle Preview Pane** | `⌃⌘P` |
         | **Save As… / Import… / Export PDF…** | `⇧⌘S` / `⇧⌘I` / `⇧⌘E` |
         | **AntiMark Help** | `⌘?` |
+        """
+    )
+
+    // MARK: - German Topics (de)
+
+    public static let overviewAndAppleNotesDE = HelpTopic(
+        id: "overview-apple-notes",
+        title: "Apple Notizen & Bündel",
+        systemImage: "note.text",
+        markdown: """
+        # Apple Notizen & Markdown-Bündel
+
+        AntiMark ist ein nativer macOS-Markdown-Editor für **verlustfreie Round-Trips** mit **Apple Notizen** sowie für KI-Agenten-Steuerungsdateien (`.md`, `.mdc`, `.prompt`).
+
+        ## Exakte Byte-Treue
+        - AntiMark formatiert Dateien beim Öffnen oder Sichern niemals ungefragt um.
+        - Zwei Leerzeichen am Zeilenende (`  `) aus Apple Notizen, `#Tags`, `*`- vs. `-`-Listenmarker, H1–H6-Überschriften und YAML-Frontmatter bleiben byte-identisch erhalten.
+
+        ## Arbeiten mit `Attachments/`-Ordnern
+        Beim Markdown-Export aus Apple Notizen liegen alle Anhänge im nebenstehenden Ordner `Attachments/`:
+        - **Inline-Bilder** (`.png`, `.jpg`, `.webp`, `.svg`) werden über AntiMarks Offline-`WKURLSchemeHandler` direkt in der Live-Vorschau gerendert.
+        - **PDFs, Audio & Office-Dateien** (`![PDF](Attachments/...)`, `.m4a`, `.pages`, `.docx`) erscheinen als interaktive Anhangs-Karten und öffnen per Klick in der jeweiligen Standard-App.
+        - **Bilder einfügen (`⌘V` oder `⇧⌥⌘V`):** Sobald das Dokument gesichert ist, speichert AntiMark eingefügte Bilder automatisch als `Attachments/<UUID>.png` und verlinkt sie relativ.
+        - **Sichern unter… (`⇧⌘S`):** Bietet beim Wechsel in einen anderen Ordner optional das Mitkopieren des `Attachments/`-Ordners.
+
+        > **Systemgrenze macOS 26+ (Apple Notizen):** Apple Notizen ignoriert beim eigenen *Markdown importieren* systemseitig lokale `Attachments/`-Ordner. Für den Transfer in Apple Notizen nutze **Als Markdown kopieren (`⇧⌥⌘C`)** oder **Als Rich Text kopieren (`⌥⌘C`)**.
+        """
+    )
+
+    public static let bestPracticesDE = HelpTopic(
+        id: "best-practices",
+        title: "Best Practices",
+        systemImage: "sparkles",
+        markdown: """
+        # Best Practices & bewährte Workflows
+
+        ## 1. Prompt-Snippets in Apple Notizen verwalten
+        Pflege wiederverwendbare Prompt-Bausteine, Checklisten und Referenz-Screenshots bequem in Apple Notizen (über iCloud synchronisiert) und verfeinere sie in AntiMark:
+        - Kopiere eine Notiz in Apple Notizen via *Als Markdown kopieren* und füge sie in AntiMark mit **Als Markdown einsetzen (`⇧⌥⌘V`)** ein.
+        - Übernimm das bereinigte Ergebnis zurück nach Apple Notizen per **Als Markdown kopieren (`⇧⌥⌘C`)** oder **Als Rich Text kopieren (`⌥⌘C`)** (YAML-Frontmatter wird beim Rich-Text-Copy automatisch ausgeblendet).
+        - Für ganze Notiz-Bündel mit `Attachments/` öffnest du die exportierte `.md`-Datei direkt in AntiMark und klonst Ordner bei Bedarf über **Sichern unter… (`⇧⌘S`)**.
+
+        ## 2. Prompts aus dem Netz, PDFs oder Office bereinigen
+        Webseiten, PDFs, Word- oder Pages-Exporte enthalten oft flache Aufzählungszeichen (`•`, `–`), kaputte Zeilenumbrüche, Leerzeilen-Kaskaden oder überflüssige Backslash-Escapes (`E\\-Mail`, `\\'Zitat\\'`):
+        1. Füge den Inhalt über **Als Markdown einsetzen (`⇧⌥⌘V`)** ein oder nutze **Ablage → Importieren… (`⇧⌘I`)**.
+        2. Starte **Format → Text zu Markdown bereinigen (`⌃⇧⌘M`)** auf der Auswahl oder dem gesamten Dokument. Geschützte Zonen (YAML-Frontmatter, Fenced Code Blocks, XML-Tags, Tabellen, Links und Apple-Notizen-`  `-Umbrüche) bleiben unberührt.
+        3. Nutze **Suchen & Ersetzen (`⌥⌘F`)** mit aktivem Regex-Schalter (`.*`) aus den *Regex-Rezepten*, um z. B. alle Überschriften-Ebenen zu verschieben oder Aufzählungen atomar (`⌘Z`-fähig) in Checklisten zu wandeln.
+
+        ## 3. Prompts iterativ mit KI verfeinern
+        - Starte mit **Agent → Vorlage einfügen → Strukturierter Agent-Prompt** (`<role>`, `<context>`, `<task>`, `<constraints>`, `<output_format>`), damit Rollen, Kontext und Grenzen klar getrennt sind.
+        - Markiere bestehende Absätze oder Listen und umschließe sie mit **Agent → In XML-Tag einschließen** (oder **`⌃⌘X`** für eigene Tag-Namen) – das Innen-Markdown bleibt in der Live-Vorschau vollständig gerendert.
+        - Da AntiMark reines UTF-8 ohne heimliches Umformatieren speichert, entstehen bei jeder Iteration saubere Git-Diffs.
+
+        ## 4. Den passenden Im-/Export-Pfad wählen
+        - **Dokumente mit lokalen `Attachments/` teilen:** Bevorzuge **HTML (eigenständig)** – Bilder sind als Base64 eingebettet und relative `Attachments/`-Links funktionieren auch nach dem Verschieben.
+        - **Druck & Review:** Nutze **PDF (`⇧⌘E`)** für 1:1-Vorschau-Typografie *(Hinweis: Apple **Vorschau.app** blockiert lokale `file://`-Links sandbox-bedingt; Skim oder Acrobat öffnen sie regulär)*.
+        - **Office- / Pages-Austausch:** Exportiere als **DOCX** oder **Apple Pages (`.pages`)** mit gemerkter `--reference-doc`-Vorlage (Voreinstellungen werden pro Format automatisch gespeichert).
+
+        ## 5. KI-Agenten zuverlässig steuern
+        - Ergänze `.md`-, `.mdc`- und `.prompt`-Dateien per **Agent → YAML-Frontmatter einfügen (`⌃⌥⌘Y`)** um valides Frontmatter; der lesende Linter warnt bei Syntaxfehlern dezent in der Statusleiste.
+        - Füge vor größeren Entwicklungsaufträgen eine **Vorab-Testmatrix** (*Agent → Vorlage einfügen*) ein, um Ziel-Artefakte und Negative Assertions vorab abzustimmen.
+        - Kopiere das aktuelle Dokument latenzfrei per **Als Agent-XML-Kontext kopieren (`⌃⌥⌘C`)** (mit Zeichen-/Token-Anzeige in der Statusleiste) oder bündle ganze Ordner als strukturiertes `<documents>`-XML-Bundle über **Agent → Agent-Kontext-Bundle (.xml)…** inklusive Vorschau aller enthaltenen/übersprungenen Dateien und `~Tokens`.
+        """
+    )
+
+    public static let importExportAndPortabilityDE = HelpTopic(
+        id: "import-export",
+        title: "Import, Export & PDF-Sandbox",
+        systemImage: "arrow.up.arrow.down.square",
+        markdown: """
+        # Import, Export & Format-Portabilität
+
+        AntiMark entkoppelt alle externen Format-Adapter sauber vom Markdown-Kerneditor.
+
+        ## Export-Formate (*Ablage → Exportieren*)
+
+        | Format | Eingebettete Bilder | Lokale `Attachments/`-Links | Portabel beim Verschieben? | Hinweis |
+        | :--- | :--- | :--- | :--- | :--- |
+        | **HTML (eigenständig)** | Ja (Base64) | Relativ (`Attachments/...`) | **Ja** | Beste Wahl für portable Weitergabe mit klickbaren lokalen Anhängen. |
+        | **PDF (`⇧⌘E`)** | Ja (1:1-Vorschau) | `file://`-URLs am Export-Ort | Nein (ortsgebunden) | Natives Offline-`WKWebView`-Druck-Rendering im hellen Stil. |
+        | **Word (`.docx`)** | Ja (`word/media/`) | `file://`-URLs am Export-Ort | Nein (ortsgebunden) | Unterstützt `--reference-doc`-Vorlagen & native macOS-Schriften. |
+        | **Apple Pages (`.pages`)** | Ja (`Data/`) | Werden von Pages beim DOCX-Import entfernt | Nein | Nutzt Pandoc + Apple Pages (`com.apple.Pages` / `com.apple.iWork.Pages`). |
+        | **Rich Text (`.rtf`)** | Nein | `file://`-URLs am Export-Ort | Nein (ortsgebunden) | Schlanker Textaustausch über Pandoc. |
+
+        ## Wichtig: Apple Vorschau.app-Sandbox & PDF-Links
+        Beim PDF-Export erzeugt AntiMark standardkonforme `file://`-Annotationen für lokale `Attachments/`. **Apple Vorschau.app (`Preview.app`) blockiert jedoch lokale `file://`-Links** aufgrund seiner App-Sandbox (*fehlende Zugriffsrechte*).
+        - Reguläre Web-Links (`https://...`) funktionieren in Vorschau.app normal.
+        - Für klickbare lokale Dateilinks wähle entweder **HTML (eigenständig)** oder öffne das PDF in **Skim** bzw. **Adobe Acrobat Reader**.
+
+        ## Dokumente importieren (*Ablage → Importieren…* `⇧⌘I`)
+        - **DOCX, Apple Pages (`.pages`), HTML & RTF:** Werden über `pandoc` (`--extract-media`) nach GitHub Flavored Markdown konvertiert. Eingebettete Bilder landen normalisiert im nebenstehenden `Attachments/`-Ordner; rohe HTML-`<img>`-Tags werden in natives Markdown umgewandelt.
+        - **PDF:** Seitenweise Rohtext-Extraktion über natives `PDFKit` mit `---`-Seitentrennern. Anschließend stellt **Text zu Markdown bereinigen (`⌃⇧⌘M`)** Listen und Absätze bequem wieder her.
+        - **Externe Werkzeuge:** Pandoc per Homebrew installieren (`brew install pandoc`). Für `.pages` ist lokal installiertes Apple Pages plus einmalige Freigabe unter *Systemeinstellungen → Datenschutz & Sicherheit → Automation* erforderlich.
+        - **Gemerkte Export-Voreinstellungen:** AntiMark merkt sich *Attachments-Ordner mitkopieren* und *Referenz-DOCX* (`--reference-doc`) getrennt pro Export-Format. Wurde eine gemerkte Vorlage verschoben oder gelöscht, greift automatisch Pandocs Standard-Stil mit einem dezenten Hinweis im Dialog.
+        """
+    )
+
+    public static let searchReplaceAndCleanupDE = HelpTopic(
+        id: "search-cleanup",
+        title: "Suchen, Regex & Bereinigung",
+        systemImage: "magnifyingglass",
+        markdown: """
+        # Suchen, Ersetzen & Text-zu-Markdown-Bereinigung
+
+        ## Suchen & Ersetzen (`⌘F` / `⌥⌘F`)
+        Drücke **`⌘F`** für die Inline-Suchleiste oder **`⌥⌘F`** für Suchen & Ersetzen:
+        - **Navigation:** `Enter` / **`⌘G`** springt zum nächsten Treffer, **`⇧⌘G`** zum vorherigen Treffer, **`Esc`** schließt die Leiste und fokussiert den Editor.
+        - **Reguläre Ausdrücke (`.*`):** Basiert auf `NSRegularExpression` (ICU-Syntax). Capture-Groups wie `$1`, `$2` funktionieren im Ersetzen-Feld (z. B. Suche `\\[TODO: ([^\\]]+)\\]` → Ersetzen `- [ ] $1`). Fehlerhafte Muster markieren das Feld dezent ohne störende Dialoge.
+        - **Groß-/Kleinschreibung (`Aa`):** Exakte Schreibweise jederzeit umschaltbar.
+        - **Atomares Widerrufen (`⌘Z`):** Sowohl **Ersetzen** als auch **Alle ersetzen** legen genau einen sauberen Undo-Schritt an.
+
+        ### Häufige Markdown-Regex-Rezepte (`.*` aktivieren)
+
+        | Umwandlung | Suchen (Regex) | Ersetzen |
+        | :--- | :--- | :--- |
+        | **Überschriften eine Ebene tiefer (H1–H5 → H2–H6)** | `^(#{1,5})\\s+(.+)$` | `$1# $2` |
+        | **Überschriften eine Ebene höher (H2–H6 → H1–H5)** | `^##(#*)\\s+(.+)$` | `#$1 $2` |
+        | **Nummerierte Liste → Aufzählungsliste** | `^(\\s*)\\d+\\.\\s+(.+)$` | `$1- $2` |
+        | **Aufzählungsliste → Nummerierte Liste** | `^[-*]\\s+(?!\\[[ xX]\\])(.+)$` | `1. $1` |
+        | **Aufzählungsliste → Checkliste** | `^(\\s*)[-*]\\s+(?!\\[[ xX]\\])(.+)$` | `$1- [ ] $2` |
+        | **Alle offenen Checkboxen abhaken** | `^(\\s*[-*])\\s+\\[ \\]\\s+` | `$1 [x] ` |
+        | **Alle erledigten Checkboxen öffnen** | `^(\\s*[-*])\\s+\\[[xX]\\]\\s+` | `$1 [ ] ` |
+        | **Kursiv → Fett** | `(?<!\\*)\\*(?!\\*)([^*\\n]+)\\*(?!\\*)` | `**$1**` |
+        | **Fett → Kursiv** | `\\*\\*([^*\\n]+)\\*\\*` | `*$1*` |
+        | **Fett → Inline-Code** | `\\*\\*([^*\\n]+)\\*\\*` | `` `$1` `` |
+
+        > **Tipp:** Markdown nummeriert aufeinanderfolgende `1.`-Einträge beim Rendern und Exportieren automatisch als `1, 2, 3…`.
+
+        ## Text zu Markdown bereinigen (`⌃⇧⌘M`)
+        Re-Imports aus PDF, Word, Apple Pages oder der Zwischenablage enthalten oft flache Aufzählungszeichen und harte Zeilenumbrüche. Wähle *Format → Text zu Markdown bereinigen* (**`⌃⇧⌘M`**):
+        - **Wirkungsbereich:** Bereinigt bei aktiver Markierung nur die **Auswahl**, sonst das **gesamte Dokument** (einzelner `⌘Z`-Schritt und idempotent).
+        - **Wiederhergestellte Strukturen:**
+          - Unicode-Bullets (`• `, `◦ `, `▪ `, `– `, `— `) → `- `
+          - Aufeinanderfolgende `-zeile`-Listen (ab 2 Zeilen) → `- zeile` (einzelne Flags wie `-v` oder `-42` bleiben unberührt)
+          - Unicode-Checkboxen (`☐ `, `☑ `) → `- [ ] ` / `- [x] `
+          - Klammer-Nummerierungen (`1) `, `(1) `) → `1. `
+          - Fehlende Leerzeilen um Listen, kaputte Fließtext-Umbrüche sowie 3+ Leerzeilen-Kaskaden auf 1 Leerzeile reduziert
+          - Sicheres Glätten überflüssiger Pandoc-DOCX/Pages-Backslash-Escapes (`\\'`, `\\"`, zeileninterne `\\-`, wortinterne `\\_`, `C\\#`, `2026\\.`) ohne Zeilenanfangs-Syntax oder paarige `*`-Ausdrücke zu verfälschen
+        - **Geschützte Zonen (niemals verändert):** YAML-Frontmatter (`--- ... ---`), Fenced Code Blocks, Inline-Code, Link-URLs, semantische XML-Tag-Zeilen, Überschriften, Tabellen, Zitate, Bild-/Anhangslinks und Apple-Notizen-Zeilenumbrüche (`  ` zwei Leerzeichen am Zeilenende).
+        """
+    )
+
+    public static let agenticFormatsAndBundlesDE = HelpTopic(
+        id: "agentic-formats",
+        title: "Agentic-Formate & XML",
+        systemImage: "cpu",
+        markdown: """
+        # KI-Agenten-Steuerungsformate
+
+        AntiMark unterstützt nativ `.md`-, `.mdc`- und `.prompt`-Dateien für KI-Programmierassistenten und LLM-Workflows. Alle Agent-Befehle liegen gebündelt im eigenen Menü **`Agent`**.
+
+        ## YAML-Frontmatter (`--- ... ---`) & Schnell-Einfügen (`⌃⌥⌘Y`)
+        - Führende YAML-Metadaten ab Zeile 1 werden im Editor hervorgehoben und in Vorschau & PDF als kompakte **YAML-Frontmatter**-Karte gerendert (beim Rich-Text-Copy für Apple Notizen ausgeblendet, beim Pandoc-Export unverändert durchgereicht).
+        - **Schnell-Einfügen (`⌃⌥⌘Y`):** *Agent → YAML-Frontmatter einfügen* ergänzt am Dokumentanfang ein valides `--- ... ---`-Gerüst mit dem Dateinamen (idempotent – erzeugt niemals Duplikate).
+        - **Rein lesender Linter:** Bei ungeschlossenem `---`, Tab-Einrückung, unbalancierten Anführungszeichen oder doppelten Keys erscheint ein dezentes Warn-Badge in der Statusleiste mit Direkt-Sprung zur Zeile.
+
+        ## Prompt-Vorlagen & Semantische XML-Prompt-Tags (`⌃⌘X`)
+        - **Prompt-Snippets (*Agent → Vorlage einfügen*):** Fügt am Cursor fertige Gerüste ein – **Strukturierter Agent-Prompt** (`<role>`, `<context>`, `<task>`, `<constraints>`, `<output_format>`), **Vorab-Testmatrix** (GFM-Tabelle) oder **Agent-Skill- / Regel-Gerüst**.
+        - **Live-Vorschau:** Gepaarte XML-Blöcke außerhalb von Codeblöcken werden als optische Container dargestellt, **während das Innen-Markdown normal gerendert wird** (Listen, Checklisten, Tabellen, Code, Scroll-Sync). Ausführbare HTML-Tags (`<script>`, `<iframe>`, `<style>`, Event-Handler) bleiben strikt gesperrt.
+        - **In XML-Tag einschließen:** Text markieren (oder Cursor auf Zeile setzen) und *Agent → In XML-Tag einschließen* wählen (5 Presets oder **`⌃⌘X`** für eigene Tags).
+
+        ## Agent-Kontext-Bundles (`<documents>`) & Token-Schätzung
+        Bündle eine oder mehrere Projektdateien als strukturiertes XML für KI-Agenten:
+        - **Aktuelles Dokument kopieren (`⌃⌥⌘C`):** *Agent → Als Agent-XML-Kontext kopieren* legt `<documents><document path="Datei.md">...</document></documents>` direkt in die Zwischenablage und zeigt Zeichenzahl und grobe Token-Schätzung (`~Zeichen / 4`) in der Statusleiste.
+        - **Multi-Datei-Bundle mit Vorschau:** *Agent → Agent-Kontext-Bundle (.xml)…* (auch unter *Ablage → Exportieren*) erlaubt die Mehrfachauswahl von Dateien und Ordnern, berechnet relative Pfade (ohne `/Users/...`-Leak), filtert `.git` und Binärdateien heraus und zeigt vor dem Sichern oder Kopieren eine **Bundle-Vorschau** mit Dateiliste, übersprungenen Einträgen, Zeichenzahl und geschätzten Tokens.
+        """
+    )
+
+    public static let keyboardShortcutsDE = HelpTopic(
+        id: "keyboard-shortcuts",
+        title: "Tastaturkürzel",
+        systemImage: "keyboard",
+        markdown: """
+        # Tastaturkürzel-Übersicht
+
+        ## Formatierung & Struktur (Apple-Notizen-Layout)
+
+        | Aktion | Tastaturkürzel |
+        | :--- | :--- |
+        | **Titel (H1) / Überschrift (H2) / Unterüberschrift (H3)** | `⇧⌘T` / `⇧⌘H` / `⇧⌘J` |
+        | **Fließtext / Body (Präfix entfernen)** | `⇧⌘B` |
+        | **Fett / Kursiv / Durchgestrichen** | `⌘B` / `⌘I` / `⇧⌘X` |
+        | **Monospace / Code-Block** | `⇧⌘M` |
+        | **Checkliste / Punkt abhaken** | `⇧⌘L` / `⇧⌘U` |
+        | **Aufzählungsliste / Nummerierte Liste** | `⌥⌘7` / `⌥⌘8` |
+        | **Zitatblock / Link einfügen** | `⌘'` / `⌘K` |
+        | **YAML-Frontmatter einfügen** | `⌃⌥⌘Y` |
+        | **In eigenes XML-Tag einschließen…** | `⌃⌘X` |
+        | **Text zu Markdown bereinigen** | `⌃⇧⌘M` |
+
+        ## Suchen, Zwischenablage, Ansicht & Ablage
+
+        | Aktion | Tastaturkürzel |
+        | :--- | :--- |
+        | **Suchen… / Suchen & Ersetzen…** | `⌘F` / `⌥⌘F` |
+        | **Nächster / Vorheriger Treffer** | `⌘G` / `⇧⌘G` |
+        | **Als Markdown kopieren / einsetzen** | `⇧⌥⌘C` / `⇧⌥⌘V` |
+        | **Als Rich Text (HTML/RTF) kopieren** | `⌥⌘C` |
+        | **Als Agent-XML-Kontext kopieren** | `⌃⌥⌘C` |
+        | **Nur Editor / Split / Nur Vorschau** | `⌃⌘1` / `⌃⌘2` / `⌃⌘3` |
+        | **Vorschau ein-/ausblenden** | `⌃⌘P` |
+        | **Sichern unter… / Importieren… / Als PDF exportieren…** | `⇧⌘S` / `⇧⌘I` / `⇧⌘E` |
+        | **AntiMark-Hilfe** | `⌘?` |
         """
     )
 }

@@ -16,9 +16,9 @@ public enum PaneMode: String, CaseIterable, Identifiable, Sendable {
 
     public var label: String {
         switch self {
-        case .editorOnly: return "Editor"
-        case .split: return "Split"
-        case .previewOnly: return "Preview"
+        case .editorOnly: return L10n.string("pane.editor")
+        case .split: return L10n.string("pane.split")
+        case .previewOnly: return L10n.string("pane.preview")
         }
     }
 
@@ -78,25 +78,25 @@ final class EditorSessionController {
 
     var searchStatusLabel: String {
         if searchRegexError != nil {
-            return "Invalid Regex"
+            return L10n.string("search.invalidRegex")
         }
         guard !searchPattern.isEmpty else {
             return ""
         }
         guard !searchMatches.isEmpty else {
-            return "0 matches"
+            return L10n.string("search.zeroMatches")
         }
         if let idx = activeSearchMatchIndex, idx >= 0, idx < searchMatches.count {
-            return "\(idx + 1) of \(searchMatches.count)"
+            return L10n.format("search.matchIndex.format", idx + 1, searchMatches.count)
         }
-        return "\(searchMatches.count) matches"
+        return L10n.format("search.matchCount.format", searchMatches.count)
     }
 
     func updateMetadata(text: String, fileURL: URL?) {
         let lines = text.isEmpty ? 0 : text.components(separatedBy: "\n").count
         let words = text.split { $0.isWhitespace || $0.isNewline }.count
         let chars = text.count
-        statusSummary = "\(words) words · \(chars) chars · \(lines) lines"
+        statusSummary = L10n.format("status.summary.format", words, chars, lines)
         frontmatterDiagnostics = engine.analyzeFrontmatter(in: text).diagnostics
 
         if let fileURL {
@@ -203,7 +203,8 @@ final class EditorSessionController {
         let result = bundleBuilder.buildSingleDocumentBundle(content: documentText, sourceURL: fileURL)
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(result.xml, forType: .string)
-        showTransientStatus("Copied XML · \(result.stats.compactStatusSummary)")
+        let metrics = L10n.compactBundleMetrics(chars: result.stats.totalCharacters, tokens: result.stats.estimatedTokens)
+        showTransientStatus(L10n.format("status.copiedXML.format", metrics))
     }
 
     func exportAgentContextBundle(fileURL: URL?) {
@@ -227,7 +228,7 @@ final class EditorSessionController {
         applyFormatting(.insertYAMLFrontmatter(suggestedName: suggested), documentText: documentText)
         let after = textView?.string ?? documentText.wrappedValue
         if after == before {
-            showTransientStatus("YAML frontmatter already present")
+            showTransientStatus(L10n.string("status.frontmatter.exists"))
         }
     }
 
@@ -400,10 +401,10 @@ final class EditorSessionController {
     func promptAndWrapCustomXMLTag(documentText: Binding<String>) {
         let alert = NSAlert()
         alert.alertStyle = .informational
-        alert.messageText = "Wrap in XML Prompt Tag"
-        alert.informativeText = "Enter a semantic XML tag name (for example: context, instructions, constraints, system_prompt):"
-        alert.addButton(withTitle: "Wrap")
-        alert.addButton(withTitle: "Cancel")
+        alert.messageText = L10n.string("xmlPrompt.title")
+        alert.informativeText = L10n.string("xmlPrompt.message")
+        alert.addButton(withTitle: L10n.string("xmlPrompt.wrapButton"))
+        alert.addButton(withTitle: L10n.string("common.cancel"))
 
         let inputField = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
         inputField.stringValue = lastCustomXMLTagName
@@ -413,7 +414,7 @@ final class EditorSessionController {
 
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         guard let validTag = XMLPromptBlockSupport.sanitizeTagName(inputField.stringValue) else {
-            alertMessage = "Invalid or disallowed XML prompt tag name '\(inputField.stringValue)'. Use letters, digits, '_', '-', or '.' (standard/executable HTML tags are not permitted)."
+            alertMessage = L10n.format("xmlPrompt.invalidTag.format", inputField.stringValue)
             return
         }
         lastCustomXMLTagName = validTag
@@ -452,7 +453,7 @@ final class EditorSessionController {
 
     func saveAs(documentText: String, fileURL: URL?) {
         let panel = NSSavePanel()
-        panel.title = "Save As"
+        panel.title = L10n.string("saveAs.title")
         panel.allowedContentTypes = [.markdownDocument, .plainText]
         panel.canCreateDirectories = true
 
@@ -471,8 +472,8 @@ final class EditorSessionController {
             if bundle.hasAttachmentsDirectory && !bundle.attachmentFiles.isEmpty {
                 let count = bundle.attachmentFiles.count
                 let label = count == 1
-                    ? "Copy Attachments folder (1 item)"
-                    : "Copy Attachments folder (\(count) items)"
+                    ? L10n.string("saveAs.copyAttachments.one")
+                    : L10n.format("saveAs.copyAttachments.many.format", count)
                 let checkbox = NSButton(checkboxWithTitle: label, target: nil, action: nil)
                 checkbox.state = .on
                 checkbox.translatesAutoresizingMaskIntoConstraints = false
@@ -506,7 +507,7 @@ final class EditorSessionController {
                 ) { _, _, _ in }
             }
         } catch {
-            alertMessage = "Could not save document: \(error.localizedDescription)"
+            alertMessage = L10n.format("saveAs.error.format", error.localizedDescription)
         }
     }
 
@@ -537,7 +538,7 @@ final class EditorSessionController {
 
     func revealAttachmentsFolder(fileURL: URL?) {
         guard let fileURL else {
-            alertMessage = "Save this document first to create or inspect its local Attachments folder."
+            alertMessage = L10n.string("attachments.saveFirst")
             return
         }
         let info = store.inspectBundle(markdownFileURL: fileURL)
@@ -555,12 +556,12 @@ final class EditorSessionController {
             case .markdown(let snippet):
                 insertTextAtSelection(snippet, documentText: documentText)
             case .requiresSavedDocumentForImage:
-                alertMessage = "Please save this document first so pasted images can be stored in its local Attachments folder."
+                alertMessage = L10n.string("paste.saveFirstForImage")
             case .empty:
                 break
             }
         } catch {
-            alertMessage = "Could not paste clipboard contents: \(error.localizedDescription)"
+            alertMessage = L10n.format("paste.error.format", error.localizedDescription)
         }
     }
 
