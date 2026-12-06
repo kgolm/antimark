@@ -20,15 +20,24 @@ public struct HTMLRenderOptions: Sendable {
     /// Falls back to `assetURLResolver` when `nil`. Separating this from `assetURLResolver` ensures
     /// native PDF export embeds images via `antimark-asset://` while emitting real `file://` hyperlinks.
     public var linkURLResolver: (@Sendable (String) -> String)?
+    /// 1-based start lines of collapsed headings or multi-line XML prompt blocks (honored ONLY in `.preview` mode;
+    /// `.printPDF` and `.clipboard` always render 100% of the document).
+    public var collapsedStartLines: Set<Int>
+    /// Whether interactive fold chevrons are emitted on headings & XML headers in `.preview` mode.
+    public var enableFoldingControls: Bool
 
     public init(
         mode: Mode = .preview,
         assetURLResolver: (@Sendable (String) -> String)? = nil,
-        linkURLResolver: (@Sendable (String) -> String)? = nil
+        linkURLResolver: (@Sendable (String) -> String)? = nil,
+        collapsedStartLines: Set<Int> = [],
+        enableFoldingControls: Bool = true
     ) {
         self.mode = mode
         self.assetURLResolver = assetURLResolver
         self.linkURLResolver = linkURLResolver
+        self.collapsedStartLines = collapsedStartLines
+        self.enableFoldingControls = enableFoldingControls
     }
 }
 
@@ -36,6 +45,8 @@ public struct HTMLRenderOptions: Sendable {
 public struct MarkdownHTMLRenderer {
     private let options: HTMLRenderOptions
     private var checkboxCounter: Int = 0
+    private var foldableHeadingLines: Set<Int> = []
+    private var hiddenLineRanges: [ClosedRange<Int>] = []
 
     public init(options: HTMLRenderOptions = .init()) {
         self.options = options
@@ -43,11 +54,30 @@ public struct MarkdownHTMLRenderer {
 
     public mutating func renderFragment(_ document: Document) -> String {
         checkboxCounter = 0
+        foldableHeadingLines = []
+        hiddenLineRanges = []
         return document.children.map { render($0) }.joined()
     }
 
     public mutating func renderFragment(source: String) -> String {
         checkboxCounter = 0
+        if options.mode == .preview {
+            let regions = MarkdownFoldAnalyzer.regions(in: source)
+            foldableHeadingLines = Set(
+                regions.compactMap { region in
+                    if case .heading = region.kind { return region.startLine }
+                    return nil
+                }
+            )
+            hiddenLineRanges = MarkdownFoldAnalyzer.hiddenLineRanges(
+                in: regions,
+                collapsedStartLines: options.collapsedStartLines
+            )
+        } else {
+            foldableHeadingLines = []
+            hiddenLineRanges = []
+        }
+
         let frontmatter = YAMLFrontmatterParser.analyze(source)
         var html = ""
 
@@ -102,17 +132,34 @@ public struct MarkdownHTMLRenderer {
             case .markdown(let slice):
                 let doc = Document(parsing: slice, options: [.parseBlockDirectives])
                 out += doc.children.map { render($0) }.joined()
-            case .xmlBlock(let openLine, let tagName, let rawAttributes, let children):
+            case .xmlBlock(let openLine, let closeLine, let tagName, let rawAttributes, let children):
                 let innerHTML = renderSegments(children)
                 let labelText = rawAttributes.isEmpty ? tagName : "\(tagName) \(rawAttributes)"
                 if options.mode == .clipboard {
                     out += "<p><code>&lt;\(Self.escapeHTML(labelText))&gt;</code></p>\n\(innerHTML)<p><code>&lt;/\(Self.escapeHTML(tagName))&gt;</code></p>\n"
                 } else {
+                    let isMultiLine = closeLine > openLine
+                    let isCollapsed = options.mode == .preview && isMultiLine && options.collapsedStartLines.contains(openLine)
+                    let isHidden = options.mode == .preview && isLineHidden(openLine)
                     let lineAttribute = options.mode == .preview ? " data-line=\"\(openLine)\"" : ""
+                    let sectionClass = isCollapsed ? "xml-prompt-block is-collapsed" : "xml-prompt-block"
+                    let sectionHidden = isHidden ? " data-fold-hidden=\"true\" hidden" : ""
+                    let bodyHidden = isCollapsed ? " data-fold-hidden=\"true\" hidden" : ""
+                    let toggleButton: String
+                    let ellipsisSpan: String
+                    if options.mode == .preview && options.enableFoldingControls && isMultiLine {
+                        let glyph = isCollapsed ? "&#9656;" : "&#9662;"
+                        let expanded = isCollapsed ? "false" : "true"
+                        toggleButton = "<button type=\"button\" class=\"fold-toggle xml-fold-toggle\" data-fold-line=\"\(openLine)\" aria-expanded=\"\(expanded)\">\(glyph)</button>"
+                        ellipsisSpan = isCollapsed ? "<span class=\"fold-ellipsis\" aria-hidden=\"true\">&ctdot;</span>" : ""
+                    } else {
+                        toggleButton = ""
+                        ellipsisSpan = ""
+                    }
                     out += """
-                    <section class="xml-prompt-block"\(lineAttribute) data-xml-tag="\(Self.escapeAttribute(tagName))">
-                    <div class="xml-prompt-header"><span class="xml-prompt-badge">&lt;\(Self.escapeHTML(labelText))&gt;</span></div>
-                    <div class="xml-prompt-body">
+                    <section class="\(sectionClass)"\(lineAttribute)\(sectionHidden) data-xml-tag="\(Self.escapeAttribute(tagName))">
+                    <div class="xml-prompt-header">\(toggleButton)<span class="xml-prompt-badge">&lt;\(Self.escapeHTML(labelText))&gt;</span>\(ellipsisSpan)</div>
+                    <div class="xml-prompt-body"\(bodyHidden)>
                     \(innerHTML)</div>
                     </section>
                     """
@@ -164,14 +211,14 @@ public struct MarkdownHTMLRenderer {
         case let codeBlock as CodeBlock:
             return renderCodeBlock(codeBlock)
         case let blockQuote as BlockQuote:
-            return "<blockquote\(lineAttr(blockQuote))>\(renderChildren(blockQuote))</blockquote>\n"
+            return "<blockquote\(blockAttrs(blockQuote))>\(renderChildren(blockQuote))</blockquote>\n"
         case let unorderedList as UnorderedList:
             let hasTasks = unorderedList.listItems.contains { $0.checkbox != nil }
             let cls = hasTasks ? " class=\"task-list\"" : ""
-            return "<ul\(cls)\(lineAttr(unorderedList))>\n\(renderChildren(unorderedList))</ul>\n"
+            return "<ul\(cls)\(blockAttrs(unorderedList))>\n\(renderChildren(unorderedList))</ul>\n"
         case let orderedList as OrderedList:
             let start = orderedList.startIndex != 1 ? " start=\"\(orderedList.startIndex)\"" : ""
-            return "<ol\(start)\(lineAttr(orderedList))>\n\(renderChildren(orderedList))</ol>\n"
+            return "<ol\(start)\(blockAttrs(orderedList))>\n\(renderChildren(orderedList))</ol>\n"
         case let listItem as ListItem:
             return renderListItem(listItem)
         case let table as Table:
@@ -181,7 +228,7 @@ public struct MarkdownHTMLRenderer {
         case let link as Link:
             return renderLink(link)
         case let thematicBreak as ThematicBreak:
-            return "<hr\(lineAttr(thematicBreak))>\n"
+            return "<hr\(blockAttrs(thematicBreak))>\n"
         case is LineBreak:
             return "<br>\n"
         case is SoftBreak:
@@ -193,9 +240,9 @@ public struct MarkdownHTMLRenderer {
             return Self.escapeHTML(inlineHTML.rawHTML)
         case let htmlBlock as HTMLBlock:
             if let sanitizedImg = renderSafeHTMLImageTag(htmlBlock.rawHTML, markup: htmlBlock) {
-                return "<p\(lineAttr(htmlBlock))>\(sanitizedImg)</p>\n"
+                return "<p\(blockAttrs(htmlBlock))>\(sanitizedImg)</p>\n"
             }
-            return "<pre class=\"raw-html\"><code>\(Self.escapeHTML(htmlBlock.rawHTML))</code></pre>\n"
+            return "<pre class=\"raw-html\"\(blockAttrs(htmlBlock))><code>\(Self.escapeHTML(htmlBlock.rawHTML))</code></pre>\n"
         default:
             return renderChildren(markup)
         }
@@ -207,11 +254,20 @@ public struct MarkdownHTMLRenderer {
 
     private mutating func renderHeading(_ heading: Heading) -> String {
         let level = min(max(heading.level, 1), 6)
-        return "<h\(level)\(lineAttr(heading))>\(renderChildren(heading))</h\(level)>\n"
+        let inner = renderChildren(heading)
+        if options.mode == .preview, options.enableFoldingControls, let startLine = heading.range?.lowerBound.line, foldableHeadingLines.contains(startLine) {
+            let isCollapsed = options.collapsedStartLines.contains(startLine)
+            let cls = isCollapsed ? "foldable-heading is-collapsed" : "foldable-heading"
+            let glyph = isCollapsed ? "&#9656;" : "&#9662;"
+            let expanded = isCollapsed ? "false" : "true"
+            let ellipsis = isCollapsed ? "<span class=\"fold-ellipsis\" aria-hidden=\"true\">&ctdot;</span>" : ""
+            return "<h\(level) class=\"\(cls)\"\(blockAttrs(heading))><button type=\"button\" class=\"fold-toggle\" data-fold-line=\"\(startLine)\" aria-expanded=\"\(expanded)\">\(glyph)</button><span class=\"heading-title\">\(inner)</span>\(ellipsis)</h\(level)>\n"
+        }
+        return "<h\(level)\(blockAttrs(heading))>\(inner)</h\(level)>\n"
     }
 
     private mutating func renderParagraph(_ paragraph: Paragraph) -> String {
-        "<p\(lineAttr(paragraph))>\(renderChildren(paragraph))</p>\n"
+        "<p\(blockAttrs(paragraph))>\(renderChildren(paragraph))</p>\n"
     }
 
     private func renderCodeBlock(_ codeBlock: CodeBlock) -> String {
@@ -223,7 +279,7 @@ public struct MarkdownHTMLRenderer {
         } else {
             langClass = ""
         }
-        return "<pre\(lineAttr(codeBlock))><code\(langClass)>\(Self.escapeHTML(codeBlock.code))</code></pre>\n"
+        return "<pre\(blockAttrs(codeBlock))><code\(langClass)>\(Self.escapeHTML(codeBlock.code))</code></pre>\n"
     }
 
     private mutating func renderListItem(_ item: ListItem) -> String {
@@ -259,7 +315,7 @@ public struct MarkdownHTMLRenderer {
 
     private mutating func renderTable(_ table: Table) -> String {
         let alignments = table.columnAlignments
-        var html = "<div class=\"table-wrapper\"\(lineAttr(table))><table>\n"
+        var html = "<div class=\"table-wrapper\"\(blockAttrs(table))><table>\n"
 
         // Head
         html += "<thead>\n<tr>\n"
@@ -422,6 +478,20 @@ public struct MarkdownHTMLRenderer {
     private func lineAttr(_ markup: any Markup) -> String {
         guard options.mode == .preview, let line = markup.range?.lowerBound.line else {
             return ""
+        }
+        return " data-line=\"\(line)\""
+    }
+
+    private func isLineHidden(_ line: Int) -> Bool {
+        MarkdownFoldAnalyzer.isLineHidden(line, in: hiddenLineRanges)
+    }
+
+    private func blockAttrs(_ markup: any Markup) -> String {
+        guard options.mode == .preview, let line = markup.range?.lowerBound.line else {
+            return ""
+        }
+        if isLineHidden(line) {
+            return " data-line=\"\(line)\" data-fold-hidden=\"true\" hidden"
         }
         return " data-line=\"\(line)\""
     }
@@ -733,6 +803,76 @@ public struct MarkdownHTMLRenderer {
     .xml-prompt-body > :last-child {
         margin-bottom: 0.2em;
     }
+    [data-fold-hidden="true"] {
+        display: none !important;
+    }
+    .foldable-heading {
+        position: relative;
+        display: flex;
+        align-items: baseline;
+        gap: 6px;
+    }
+    .fold-toggle {
+        appearance: none;
+        -webkit-appearance: none;
+        border: none;
+        background: transparent;
+        color: var(--fg-secondary);
+        font-size: 0.72em;
+        line-height: 1;
+        padding: 2px 3px;
+        margin-left: -20px;
+        width: 16px;
+        cursor: pointer;
+        opacity: 0;
+        transition: opacity 0.14s ease, color 0.14s ease;
+        flex-shrink: 0;
+    }
+    .foldable-heading:hover .fold-toggle,
+    .foldable-heading.is-collapsed .fold-toggle,
+    .fold-toggle:focus-visible {
+        opacity: 0.92;
+    }
+    .foldable-heading.is-collapsed .fold-toggle,
+    .xml-prompt-block.is-collapsed .xml-fold-toggle {
+        color: var(--accent);
+        opacity: 1;
+    }
+    .xml-prompt-header {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+    }
+    .xml-fold-toggle {
+        margin-left: 0;
+        width: auto;
+        font-size: 11px;
+        padding: 0 2px;
+        opacity: 0.45;
+    }
+    .xml-prompt-header:hover .xml-fold-toggle {
+        opacity: 1;
+    }
+    .xml-prompt-block.is-collapsed {
+        padding-bottom: 0;
+    }
+    .xml-prompt-block.is-collapsed .xml-prompt-header {
+        border-bottom: none;
+    }
+    .fold-ellipsis {
+        display: inline-flex;
+        align-items: center;
+        font-size: 0.68em;
+        font-weight: 600;
+        color: var(--fg-secondary);
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        padding: 0 6px;
+        margin-left: 4px;
+        line-height: 1.45;
+        vertical-align: middle;
+    }
     """
 
     private static let printOverridesStylesheet = """
@@ -787,6 +927,17 @@ public struct MarkdownHTMLRenderer {
             const index = parseInt(target.getAttribute('data-checkbox-index'), 10);
             if (!isNaN(index) && window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.antimark) {
                 window.webkit.messageHandlers.antimark.postMessage({ type: 'toggleCheckbox', index: index });
+            }
+        }
+    });
+    document.addEventListener('click', function(event) {
+        const btn = event.target && event.target.closest ? event.target.closest('.fold-toggle') : null;
+        if (btn) {
+            const line = parseInt(btn.getAttribute('data-fold-line'), 10);
+            if (!isNaN(line) && window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.antimark) {
+                event.preventDefault();
+                event.stopPropagation();
+                window.webkit.messageHandlers.antimark.postMessage({ type: 'toggleFold', line: line });
             }
         }
     });

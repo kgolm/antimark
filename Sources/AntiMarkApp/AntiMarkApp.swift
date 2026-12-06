@@ -318,6 +318,44 @@ struct AntiMarkApp: App {
                 }
                 .keyboardShortcut("p", modifiers: [.control, .command])
                 .disabled(editorActions == nil)
+
+                Divider()
+
+                Menu(L10n.string("menu.view.folding")) {
+                    Button(L10n.string("menu.view.folding.toggle")) {
+                        editorActions?.toggleFoldAtCursor()
+                    }
+                    .keyboardShortcut("f", modifiers: [.control, .option])
+                    .disabled(editorActions == nil)
+
+                    Divider()
+
+                    Button(L10n.string("menu.view.folding.fold")) {
+                        editorActions?.foldSectionAtCursor()
+                    }
+                    .keyboardShortcut(.leftArrow, modifiers: [.option, .command])
+                    .disabled(editorActions == nil)
+
+                    Button(L10n.string("menu.view.folding.unfold")) {
+                        editorActions?.unfoldSectionAtCursor()
+                    }
+                    .keyboardShortcut(.rightArrow, modifiers: [.option, .command])
+                    .disabled(editorActions == nil)
+
+                    Divider()
+
+                    Button(L10n.string("menu.view.folding.foldAll")) {
+                        editorActions?.foldAllSections()
+                    }
+                    .keyboardShortcut(.leftArrow, modifiers: [.option, .shift, .command])
+                    .disabled(editorActions == nil)
+
+                    Button(L10n.string("menu.view.folding.unfoldAll")) {
+                        editorActions?.unfoldAllSections()
+                    }
+                    .keyboardShortcut(.rightArrow, modifiers: [.option, .shift, .command])
+                    .disabled(editorActions == nil)
+                }
             }
 
             // Offline In-App Help

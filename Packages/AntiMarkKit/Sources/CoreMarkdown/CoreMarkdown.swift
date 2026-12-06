@@ -99,6 +99,11 @@ public struct MarkdownEngine: Sendable {
         YAMLFrontmatterParser.analyze(source)
     }
 
+    /// Computes collapsible heading (`#`–`######`) and multi-line semantic XML prompt block regions.
+    public func foldRegions(in source: String) -> [FoldRegion] {
+        MarkdownFoldAnalyzer.regions(in: source)
+    }
+
     /// Evaluates a plain-text or regular-expression search query against `source`.
     public func search(in source: String, query: MarkdownSearchQuery) -> MarkdownSearchEvaluation {
         MarkdownSearchEngine.findAll(in: source, query: query)

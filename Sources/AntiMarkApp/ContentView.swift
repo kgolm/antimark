@@ -48,6 +48,21 @@ struct ContentView: View {
                 togglePreviewPane: {
                     controller.togglePreviewPane()
                 },
+                toggleFoldAtCursor: {
+                    controller.toggleFoldAtCursor()
+                },
+                foldSectionAtCursor: {
+                    controller.foldSectionAtCursor()
+                },
+                unfoldSectionAtCursor: {
+                    controller.unfoldSectionAtCursor()
+                },
+                foldAllSections: {
+                    controller.foldAllSections()
+                },
+                unfoldAllSections: {
+                    controller.unfoldAllSections()
+                },
                 applyFormatting: { command in
                     controller.applyFormatting(command, documentText: $document.text)
                 },
@@ -153,8 +168,12 @@ struct ContentView: View {
             markdown: document.text,
             documentURL: fileURL,
             scrollPosition: controller.editorScrollPosition,
+            collapsedStartLines: controller.collapsedFoldLines,
             onToggleCheckbox: { index in
                 controller.toggleCheckbox(at: index, documentText: $document.text)
+            },
+            onToggleFold: { line in
+                controller.toggleFold(atStartLine: line)
             }
         )
         .accessibilityIdentifier("markdownPreviewPane")
@@ -231,6 +250,25 @@ struct ContentView: View {
                 .popover(isPresented: $isShowingFrontmatterPopover, arrowEdge: .top) {
                     frontmatterDiagnosticsPopover
                 }
+            }
+
+            if !controller.collapsedFoldLines.isEmpty {
+                let count = controller.collapsedFoldLines.count
+                Button {
+                    controller.unfoldAllSections()
+                } label: {
+                    Label(
+                        count == 1
+                            ? L10n.string("status.folded.one")
+                            : L10n.format("status.folded.many.format", count),
+                        systemImage: "chevron.right.circle"
+                    )
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help(L10n.string("menu.view.folding.unfoldAll"))
+                .accessibilityIdentifier("statusBarFoldedCount")
             }
 
             if controller.attachmentCount > 0 {

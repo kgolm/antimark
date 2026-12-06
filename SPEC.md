@@ -93,5 +93,20 @@ Entwicklung einer nativen, produktionstauglichen macOS-Anwendung namens **AntiMa
 - **Qualitätssicherung (Vorab-Testmatrix V15-H1, V15-L1–L3, V15-A1, V15-D1):**
   - Unit-, Parity-, SVG-XMLParser- sowie Dual-Locale-UI-E2E-Tests (`-AppleLanguages (en)` und `(de)`), standardmäßig aktiv in `./scripts/verify.sh`.
 
-## 8. Architektur-Anforderungen
+## 8. Erweiterungen Version 1.6 (Collapse / Expand für Überschriften & XML-Prompt-Tags)
+- **Strukturerkennung & Faltregionen (`CoreMarkdown`):**
+  - **Überschriften (`#`–`######`):** Jede Überschrift mit mindestens einer Folgezeile faltet bis unmittelbar vor die nächste Überschrift gleicher oder höherer Ebene (inkl. sauberer Behandlung verschachtelter Unterüberschriften). Überschriften innerhalb eines gepaarten XML-Prompt-Blocks falten höchstens bis vor das zugehörige schließende XML-Tag.
+  - **Gepaarte XML-Prompt-Tags (`<tag>...</tag>`):** Mehrzeilige, wohlgeformte semantische XML-Prompt-Blöcke außerhalb von Codeblöcken falten ihren gesamten Körper bis einschließlich des schließenden Tags (die öffnende `<tag>`-Zeile bleibt als Kopfzeile sichtbar).
+  - **Geschützte Bereiche:** YAML-Frontmatter (`--- ... ---`), `#`-Kommentare oder XML-Tags in Fenced Code Blocks (` ``` ` / `~~~`), einzeilige XML-Tags (`<tag>Inhalt</tag>`), ungeschlossene Tags sowie ausgeschlossene HTML-/Gefahren-Tags (`<script>`, `<iframe>`, `<div>` u. a.) erzeugen niemals Faltregionen.
+- **Verlustfreier Editor- & Session-Zustand (`AntiMarkApp`):**
+  - **Reiner View-Zustand (AppKit TextKit 1 `NSLayoutManagerDelegate`):** Eingeklappte Zeilen werden rein im Layout ausgeblendet, ohne `textView.string` oder `MarkdownDocument.text` jemals zu verändern – **0 Bytes Textänderung, kein Dirty-State, keine Undo-Einträge**. Alle Exporte (PDF, DOCX, Pages, HTML, RTF) und `<documents>`-Agent-Bundles bleiben stets zu 100 % vollständig.
+  - **Apple-Notizen-inspirierte Gutter-UX:** Ein dezenter Klapp-Pfeil links der Kopfzeile zeigt bei eingeklappten Abschnitten dauerhaft `▸` (inkl. gezeichnetem `⋯`-Indikator am Zeilenende) und blendet bei ausgeklappten klappbaren Zeilen `▾` bei Cursor-Fokus oder Maus-Hover ein.
+  - **Menü & Tastaturkürzel (*Darstellung → Einklappen* / *View → Folding*):** *Abschnitt ein-/ausklappen* (`⌃⌥F`), *Abschnitt einklappen* (`⌥⌘←`), *Abschnitt ausklappen* (`⌥⌘→`), *Alle einklappen* (`⌥⇧⌘←`), *Alle ausklappen* (`⌥⇧⌘→`).
+  - **Auto-Reveal & Editier-Sicherheit:** Suchen (`⌘G`/`⇧⌘G`), einzelnes Ersetzen, YAML-Diagnose-Sprung sowie Cursor-Bewegung/Bearbeitung innerhalb eines eingeklappten Bereichs klappen den betroffenen Bereich automatisch auf; *Alle ersetzen* (*Replace All*) bearbeitet das gesamte Dokument atomar (`⌘Z`-fähig).
+- **Bidirektionale Live-Vorschau & `data-line`-Scroll-Sync:**
+  - Eingeklappte Überschriften und XML-Prompt-Blöcke werden in der Live-Vorschau konsistent eingeklappt dargestellt (inkl. klickbarem Klapp-Pfeil, bidirektional synchronisiert mit dem Editor über `WKScriptMessageHandler`), während `data-line`-Scroll-Sync und Checkbox-Indizes der sichtbaren Blöcke konsistent bleiben.
+- **Zweisprachige Hilfe, Lokalisierung & Qualitätssicherung:**
+  - Vollständige EN-/DE-Lokalisierung aller neuen Menüpunkte, Hilfetexte und Tastaturkürzel; Vorab-Testmatrix **V16-F1–F2**, **V16-E1**, **V16-P1**, **V16-U1** und **V16-H1** standardmäßig aktiv in `./scripts/verify.sh`.
+
+## 9. Architektur-Anforderungen
 - **Erweiterbarkeit:** Saubere Trennung von Core-Logik (`CoreMarkdown`), Dateisystem/Adaptern (`DocumentIO`) und UI (`AntiMarkApp`), sodass Im-/Export-Formate als austauschbare Adapter gepflegt und erweitert werden können, ohne den Editor-Kern zu verändern.

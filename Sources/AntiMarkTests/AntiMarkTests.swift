@@ -1215,8 +1215,8 @@ final class AntiMarkTests: XCTestCase {
     func testAboutBoxMetadataCopyrightAndEnglishTaglineV15A1() {
         let model = AboutPanelModel.fromBundle(.main)
         XCTAssertEqual(model.appName, "AntiMark")
-        XCTAssertEqual(model.version, "1.5.0")
-        XCTAssertEqual(model.build, "6")
+        XCTAssertEqual(model.version, "1.6.0")
+        XCTAssertEqual(model.build, "7")
         XCTAssertEqual(model.copyright, "© 2026 Kilian Golm")
         XCTAssertEqual(model.tagline, "A lean, native Markdown editor built for agentic workflows.")
         XCTAssertFalse(model.copyright.contains("All rights reserved"), "V15-A1: Legacy placeholder copyright must be replaced")
@@ -1265,6 +1265,224 @@ final class AntiMarkTests: XCTestCase {
             // Negative security assertions: no embedded scripts or remote external hrefs
             XCTAssertFalse(svgText.lowercased().contains("<script"), "V15-D1: SVG must not contain <script>")
             XCTAssertFalse(svgText.lowercased().contains("href=\"http"), "V15-D1: SVG must not reference external URLs")
+        }
+    }
+
+    // MARK: - V1.6 Section & XML Folding Integration & Real-Artifact E2E Tests (V16-E1, V16-P1)
+
+    @MainActor
+    func testEditorFoldingViewOnlyInvariantAndAutoRevealV16E1() throws {
+        let initialText = """
+        # Main Title
+        Intro line.
+        ## Collapsible Section
+        Hidden targetAlpha line 1
+        Hidden line 2
+        Hidden line 3
+        <context>
+        XML hidden targetAlpha line
+        Second XML line
+        </context>
+        ## Tail Section
+        Visible footer line.
+        """
+
+        var boundText = initialText
+        let docBinding = Binding(get: { boundText }, set: { boundText = $0 })
+
+        let hostWindow = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        let scrollView = NSScrollView(frame: NSRect(x: 0, y: 0, width: 640, height: 480))
+        let textView = AntiMarkTextView(frame: NSRect(x: 0, y: 0, width: 640, height: 480))
+        textView.isVerticallyResizable = true
+        textView.textContainer?.widthTracksTextView = true
+        textView.textContainerInset = NSSize(width: 28, height: 20)
+        textView.isRichText = false
+        textView.allowsUndo = true
+        textView.font = MarkdownEditorView.Coordinator.baseFont
+        scrollView.documentView = textView
+        hostWindow.contentView = scrollView
+
+        let controller = EditorSessionController()
+        let editorView = MarkdownEditorView(
+            text: docBinding,
+            fileURL: nil,
+            controller: controller,
+            onScrollPositionChange: { _ in }
+        )
+        let coordinator = editorView.makeCoordinator()
+        coordinator.textView = textView
+        coordinator.scrollView = scrollView
+        textView.delegate = coordinator
+        textView.layoutManager?.delegate = coordinator.foldLayoutDelegate
+        controller.textView = textView
+        controller.onRefreshFoldingLayout = {
+            coordinator.applyFoldState(to: textView)
+        }
+
+        textView.string = initialText
+        controller.updateMetadata(text: initialText, fileURL: nil)
+        let undoManager = try XCTUnwrap(textView.undoManager)
+        undoManager.removeAllActions()
+
+        let layoutManager = try XCTUnwrap(textView.layoutManager)
+        let textContainer = try XCTUnwrap(textView.textContainer)
+        layoutManager.ensureLayout(for: textContainer)
+        let expandedHeight = layoutManager.usedRect(for: textContainer).height
+
+        // 1. Fold `## Collapsible Section` (line 3) and `<context>` (line 7)
+        controller.toggleFold(atStartLine: 3)
+        controller.toggleFold(atStartLine: 7)
+        XCTAssertEqual(controller.collapsedFoldLines, [3, 7])
+
+        // View-only negative assertions: 0 byte mutation, 0 undo entries!
+        XCTAssertEqual(textView.string, initialText, "V16-E1: Folding must NEVER mutate NSTextView string")
+        XCTAssertEqual(boundText, initialText, "V16-E1: Folding must NEVER mutate document binding")
+        XCTAssertFalse(undoManager.canUndo, "V16-E1: Folding must NEVER push Undo entries")
+
+        // Real TextKit 1 layout shrinks vertically when body lines are folded to `.null` glyphs
+        layoutManager.ensureLayout(for: textContainer)
+        let collapsedHeight = layoutManager.usedRect(for: textContainer).height
+        XCTAssertLessThan(collapsedHeight, expandedHeight - 20.0, "V16-E1: Folded body lines must collapse layout height (expanded=\(expandedHeight), collapsed=\(collapsedHeight))")
+
+        // Verify left gutter hit-test resolves the collapsed header line (line 3)
+        let lineRanges = MarkdownFoldAnalyzer.utf16LineRanges(in: initialText)
+        let line3Glyph = layoutManager.glyphIndexForCharacter(at: lineRanges[2].location)
+        let line3Rect = layoutManager.lineFragmentUsedRect(forGlyphAt: line3Glyph, effectiveRange: nil)
+        let gutterPoint = NSPoint(x: 12, y: textView.textContainerOrigin.y + line3Rect.midY)
+        XCTAssertEqual(textView.hitTestFoldControl(at: gutterPoint), 3, "V16-E1: Clicking left fold gutter must target line 3")
+
+        // 2. Search (`⌘G`) into hidden `targetAlpha` inside line 4 must auto-reveal line 3
+        textView.setSelectedRange(NSRange(location: 0, length: 0))
+        controller.searchPattern = "targetAlpha"
+        controller.presentSearchBar(withReplace: true)
+        XCTAssertFalse(controller.collapsedFoldLines.contains(3), "V16-E1: Finding match inside collapsed section must auto-reveal line 3")
+        XCTAssertTrue(controller.collapsedFoldLines.contains(7), "V16-E1: Unrelated collapsed XML block on line 7 stays collapsed")
+
+        // Jump to next match inside `<context>` (line 8) -> must auto-reveal line 7
+        controller.findNextMatch()
+        XCTAssertFalse(controller.collapsedFoldLines.contains(7), "V16-E1: Next match inside collapsed XML block must auto-reveal line 7")
+
+        // 3. Re-collapse both sections, run Replace All, verify both hidden matches are replaced & 1× ⌘Z restores all
+        controller.toggleFold(atStartLine: 3)
+        controller.toggleFold(atStartLine: 7)
+        XCTAssertEqual(controller.collapsedFoldLines, [3, 7])
+
+        controller.replaceTemplate = "targetBeta"
+        undoManager.beginUndoGrouping()
+        controller.performReplaceAll(documentText: docBinding)
+        undoManager.endUndoGrouping()
+
+        XCTAssertFalse(textView.string.contains("targetAlpha"), "V16-E1: Replace All must replace matches even inside folded sections")
+        XCTAssertEqual(textView.string.components(separatedBy: "targetBeta").count - 1, 2)
+        XCTAssertEqual(boundText, textView.string)
+
+        undoManager.undo()
+        boundText = textView.string
+        XCTAssertEqual(textView.string, initialText, "V16-E1: Single Undo must atomically revert Replace All")
+    }
+
+    @MainActor
+    func testPreviewFoldingScrollSyncAndFullExportsWithCollapsedSectionsV16P1() async throws {
+        let workspace = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AntiMarkV16P1-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: workspace) }
+
+        let markdown = """
+        # Release Brief
+        - [ ] First visible task
+        ## Architecture Notes
+        - [ ] Hidden folded task
+        Secret folded paragraph FoldedHeadingSentinel.
+        <context>
+        XML folded content FoldedXmlSentinel.
+        </context>
+        ## Delivery Checklist
+        - [ ] Final visible task
+        """
+
+        let engine = MarkdownEngine()
+        let regions = engine.foldRegions(in: markdown)
+        XCTAssertTrue(regions.contains { $0.startLine == 3 })
+        XCTAssertTrue(regions.contains { $0.startLine == 6 })
+
+        // 1. Preview HTML with line 3 (`## Architecture Notes`) collapsed:
+        let previewHTML = engine.renderPreviewDocument(
+            markdown,
+            options: HTMLRenderOptions(mode: .preview, collapsedStartLines: [3])
+        )
+        XCTAssertTrue(previewHTML.contains("class=\"foldable-heading is-collapsed\" data-line=\"3\""))
+        XCTAssertTrue(previewHTML.contains("data-fold-line=\"3\" aria-expanded=\"false\""))
+        XCTAssertTrue(previewHTML.contains("data-fold-hidden=\"true\" hidden"))
+        // Checkbox index invariant: hidden task is index 1, so final visible task MUST retain index 2!
+        XCTAssertTrue(previewHTML.contains("data-checkbox-index=\"0\""))
+        XCTAssertTrue(previewHTML.contains("data-checkbox-index=\"2\""))
+        // Visible heading after folded section retains exact 1-based data-line="9"
+        XCTAssertTrue(previewHTML.contains("data-line=\"9\""))
+
+        // 2. Preview HTML with ONLY XML block (line 6) collapsed:
+        let xmlCollapsedHTML = engine.renderHTMLFragment(
+            markdown,
+            options: HTMLRenderOptions(mode: .preview, collapsedStartLines: [6])
+        )
+        XCTAssertTrue(xmlCollapsedHTML.contains("class=\"xml-prompt-block is-collapsed\" data-line=\"6\""))
+        XCTAssertTrue(xmlCollapsedHTML.contains("<div class=\"xml-prompt-body\" data-fold-hidden=\"true\" hidden>"))
+
+        // 3. Negative Assertion (Real Native PDF Export): `.printPDF` MUST ignore collapsedStartLines and export 100%
+        let pdfBodyHTML = engine.renderHTMLFragment(
+            markdown,
+            options: HTMLRenderOptions(mode: .printPDF, collapsedStartLines: [3, 6])
+        )
+        XCTAssertFalse(pdfBodyHTML.contains("data-fold-hidden"), "V16-P1: printPDF body must NEVER hide folded sections")
+        XCTAssertFalse(pdfBodyHTML.contains("class=\"fold-toggle\""), "V16-P1: printPDF must NEVER emit interactive fold buttons")
+
+        let pdfURL = workspace.appendingPathComponent("folded-export.pdf")
+        try await NativePDFExporter().exportPDF(
+            markdown: markdown,
+            sourceDocumentURL: nil,
+            to: pdfURL,
+            copyAttachments: false
+        )
+        let pdfDoc = try XCTUnwrap(PDFDocument(url: pdfURL))
+        let pdfText = (0..<pdfDoc.pageCount)
+            .compactMap { pdfDoc.page(at: $0)?.string }
+            .joined(separator: "\n")
+        XCTAssertTrue(
+            pdfText.contains("FoldedHeadingSentinel"),
+            "V16-P1: Real PDF export must include collapsed heading content; extracted=\(pdfText)"
+        )
+        XCTAssertTrue(
+            pdfText.contains("FoldedXmlSentinel"),
+            "V16-P1: Real PDF export must include collapsed XML block content; extracted=\(pdfText)"
+        )
+
+        // 4. Negative Assertion (Real Agent Context Bundle XML): always 100% complete
+        let mdURL = workspace.appendingPathComponent("Brief.md")
+        try DocumentStore().writeText(markdown, to: mdURL)
+        let bundleResult = try AgentContextBundleBuilder().buildBundle(from: [mdURL])
+        let parsed = try AgentContextBundleParser.parse(Data(bundleResult.xml.utf8))
+        XCTAssertEqual(parsed.first?.content, markdown)
+
+        // 5. Negative Assertion (Real Pandoc HTML export when installed): always 100% complete
+        if PandocLocator.resolveExecutableURL() != nil {
+            let htmlOut = workspace.appendingPathComponent("Brief.html")
+            let pandoc = PandocExportAdapter()
+            try await pandoc.exportAsync(DocumentExportRequest(
+                markdown: markdown,
+                sourceDocumentURL: mdURL,
+                destinationURL: htmlOut,
+                format: .html,
+                embedResources: true,
+                copyAttachments: false
+            ))
+            let exportedHTML = try String(contentsOf: htmlOut, encoding: .utf8)
+            XCTAssertTrue(exportedHTML.contains("FoldedHeadingSentinel"))
+            XCTAssertTrue(exportedHTML.contains("FoldedXmlSentinel"))
         }
     }
 

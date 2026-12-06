@@ -43,6 +43,7 @@ antimark/
   - **Search & Replace (`⌘F` / `⌥⌘F`) + erweitertes Text-to-Markdown-Cleanup (`⌃⇧⌘M`):** Inline-Suchleiste mit Regex (`$1`-Capture-Groups), Case-Toggle und atomarem `⌘Z`-Undo; deterministische Bereinigung flacher Aufzählungen/Checklisten, harter Zeilenumbrüche, `>= 3` Leerzeilen-Kaskaden sowie sicherer Pandoc-DOCX/Pages-Backslash-Escapes unter striktem Schutz von YAML, Fenced Code, Inline-Code, Links, XML-Tags, Tabellen und Apple-Notes-Trailing-Spaces (`  \n`).
   - **Persistente Export-Voreinstellungen (`ExportPreferencesStore`):** Merkt sich *Copy Attachments folder* und `--reference-doc` getrennt pro Export-Format inkl. automatischem Fallback-Hinweis bei verschobener/gelöschter Vorlage.
   - **Offline In-App-Hilfe (`⌘?`), Best Practices & Zweisprachigkeit (V1.5):** Vollständig auf **Deutsch** und **Englisch** lokalisierte App-UI (inkl. sprachneutralem *Sichern unter…*/*Save As…*, `de.lproj`/`en.lproj`), eigenes About-Fenster (`© 2026 Kilian Golm`, englische Tagline) sowie Offline-Hilfe mit praxisnahem **Best Practices**-Kapitel, 10 getesteten Regex-Rezepten und *Vorschau.app*-Sandbox-Hinweis.
+  - **Collapse / Expand für Überschriften & XML-Prompt-Tags (V1.6):** Verlustfreies, Apple-Notizen-inspiriertes Ein-/Ausklappen von Überschriften (`#`–`######`) und mehrzeiligen gepaarten XML-Prompt-Blöcken (`<tag>...</tag>`) über linke Klapp-Pfeile (`▸`/`▾`), *Darstellung → Einklappen* (`⌃⌥F`, `⌥⌘←`, `⌥⌘→`, `⌥⇧⌘←`, `⌥⇧⌘→`) sowie bidirektionale Klick-Synchronisation in der Live-Vorschau – als reiner Session-Zustand ohne Textänderung, Dirty-State oder Undo-Einträge (mit Auto-Reveal bei Suche/Diagnose-Sprung und 100 % vollständigen Exporten & `<documents>`-Bundles).
 
 ### Export-Formate, Anhänge & macOS-Verhalten
 
@@ -84,6 +85,9 @@ antimark/
 | **Als Markdown einsetzen (HTML/RTF/Bild)** | `⇧⌥⌘V` |
 | **Nur Editor / Split / Nur Vorschau** | `⌃⌘1` / `⌃⌘2` / `⌃⌘3` |
 | **Vorschau ein-/ausblenden** | `⌃⌘P` |
+| **Abschnitt ein-/ausklappen** | `⌃⌥F` |
+| **Abschnitt einklappen / ausklappen** | `⌥⌘←` / `⌥⌘→` |
+| **Alle einklappen / Alle ausklappen** | `⌥⇧⌘←` / `⌥⇧⌘→` |
 | **Speichern unter… (inkl. optionalem `Attachments/`-Copy)** | `⇧⌘S` |
 | **Duplizieren** | `⌥⇧⌘S` |
 | **Dokument importieren (DOCX, Pages, HTML, RTF, PDF)** | `⇧⌘I` |
