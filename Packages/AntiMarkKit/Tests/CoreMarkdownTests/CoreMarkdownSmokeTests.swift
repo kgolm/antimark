@@ -395,7 +395,8 @@ struct CoreMarkdownV13Tests {
         #expect(previewHTML.contains("<dt>name</dt><dd>code-reviewer</dd>"))
         #expect(!previewHTML.contains("<h2>alwaysApply: true</h2>"))
         // Exact 1-based data-line preservation after 11-line frontmatter (# Main Skill Heading is on line 13)
-        #expect(previewHTML.contains("<h1 data-line=\"13\">Main Skill Heading</h1>"))
+        #expect(previewHTML.contains("<h1 class=\"foldable-heading\" data-line=\"13\">"))
+        #expect(previewHTML.contains("<span class=\"heading-title\">Main Skill Heading</span></h1>"))
         // Mid-document `---` remains a real <hr>
         #expect(previewHTML.contains("<hr data-line=\"17\">"))
 
@@ -938,6 +939,160 @@ struct CoreMarkdownV15Tests {
             #expect(!en.isEmpty)
             #expect(!de.isEmpty)
             #expect(de != en, "Diagnostic must have a distinct German localization: \(en)")
+        }
+    }
+}
+
+@Suite("V1.6 Heading & XML Prompt Tag Folding Tests")
+struct CoreMarkdownV16Tests {
+    private let engine = MarkdownEngine()
+
+    @Test("V16-F1: Heading fold regions handle H1-H6 nesting, YAML/fence protection, XML bounds, empty headings, and edit remapping")
+    func headingFoldRegionsNestingAndProtectedZonesV16F1() {
+        let source = """
+        ---
+        name: fold-spec
+        # yaml-comment-not-heading
+        ---
+        # Top Heading
+        Intro line
+        ## Sub Section A
+        Detail A1
+        ### Deep Sub A
+        Deep line
+        ## Sub Section B
+        ```bash
+        # bash comment is NOT a heading
+        echo ok
+        ```
+        #AppleNotesTagWithoutSpace
+        #### Empty Heading
+        # Second Top
+        <context>
+        ## Heading Inside XML
+        Inside body
+        </context>
+        Outside XML line
+        """
+
+        let regions = engine.foldRegions(in: source)
+        let byStart = Dictionary(uniqueKeysWithValues: regions.map { ($0.startLine, $0) })
+
+        // Line 5: `# Top Heading` folds through line 17 (just before line 18 `# Second Top`)
+        #expect(byStart[5] == FoldRegion(startLine: 5, endLine: 17, kind: .heading(level: 1)))
+        // Line 7: `## Sub Section A` folds through line 10 (just before line 11 `## Sub Section B`)
+        #expect(byStart[7] == FoldRegion(startLine: 7, endLine: 10, kind: .heading(level: 2)))
+        // Line 9: `### Deep Sub A` folds through line 10
+        #expect(byStart[9] == FoldRegion(startLine: 9, endLine: 10, kind: .heading(level: 3)))
+        // Line 11: `## Sub Section B` folds through line 17
+        #expect(byStart[11] == FoldRegion(startLine: 11, endLine: 17, kind: .heading(level: 2)))
+        // Line 18: `# Second Top` folds through line 23 (end of doc)
+        #expect(byStart[18] == FoldRegion(startLine: 18, endLine: 23, kind: .heading(level: 1)))
+        // Line 19: `<context>` folds through line 22 (`</context>`)
+        #expect(byStart[19] == FoldRegion(startLine: 19, endLine: 22, kind: .xmlBlock(tagName: "context")))
+        // Line 20: `## Heading Inside XML` MUST stop at line 21 (before `</context>` on line 22!)
+        #expect(byStart[20] == FoldRegion(startLine: 20, endLine: 21, kind: .heading(level: 2)))
+
+        // Negative assertions:
+        // - YAML frontmatter lines (1..4) produce NO fold regions
+        #expect(byStart[1] == nil && byStart[3] == nil)
+        // - `# bash comment` inside fenced code block (line 13) produces NO fold region
+        #expect(byStart[13] == nil)
+        // - `#AppleNotesTagWithoutSpace` (line 16) produces NO fold region
+        #expect(byStart[16] == nil)
+        // - `#### Empty Heading` immediately followed by `# Second Top` (line 17) produces NO fold region
+        #expect(byStart[17] == nil)
+
+        // Remapping collapsed lines when inserting 2 lines at the top of the document
+        let inserted = "\n\n" + source
+        let remapped = MarkdownFoldAnalyzer.remappingCollapsedLines(
+            previousCollapsed: [7, 19],
+            oldText: source,
+            newText: inserted
+        )
+        #expect(remapped == [9, 21])
+    }
+
+    @Test("V16-F2: Paired multi-line XML prompt tags fold cleanly while single-line, unclosed, fenced, and HTML/script tags are rejected")
+    func xmlPromptTagFoldRegionsAndErrorPathsV16F2() {
+        let source = """
+        <instructions>
+        Follow steps carefully.
+        <example>
+        Step 1
+        </example>
+        </instructions>
+
+        <note>single line not collapsible</note>
+
+        <draft>
+        unclosed block has no closing tag
+
+        <script>
+        alert('xss')
+        </script>
+
+        <div>
+        plain html div
+        </div>
+
+        ```xml
+        <context>
+        inside fenced code block
+        </context>
+        ```
+        """
+
+        let regions = engine.foldRegions(in: source)
+        // Only `<instructions>` (lines 1..6) and nested `<example>` (lines 3..5) are foldable
+        #expect(regions == [
+            FoldRegion(startLine: 1, endLine: 6, kind: .xmlBlock(tagName: "instructions")),
+            FoldRegion(startLine: 3, endLine: 5, kind: .xmlBlock(tagName: "example"))
+        ])
+
+        // Collapsed UTF-16 ranges hide lines 2..6 while keeping line 1 (`<instructions>\n`) intact
+        let utf16Ranges = MarkdownFoldAnalyzer.collapsedUTF16Ranges(
+            in: source,
+            regions: regions,
+            collapsedStartLines: [1]
+        )
+        #expect(utf16Ranges.count == 1)
+        let ns = source as NSString
+        let hiddenSnippet = ns.substring(with: utf16Ranges[0])
+        #expect(hiddenSnippet.hasPrefix("Follow steps carefully.\n"))
+        #expect(hiddenSnippet.contains("</instructions>"))
+        #expect(!hiddenSnippet.contains("<instructions>"))
+
+        // Auto-reveal when navigating to line 4 inside collapsed `<instructions>` + `<example>`
+        let revealed = MarkdownFoldAnalyzer.expandingRegions(
+            containingLine: 4,
+            in: regions,
+            collapsedStartLines: [1, 3]
+        )
+        #expect(revealed.isEmpty)
+    }
+
+    @Test("V16-H1 (Core): Bilingual Help (EN & DE) documents heading/XML folding and shortcuts and stays 100% offline")
+    func bilingualHelpDocumentsFoldingV16H1() {
+        let enTopics = HelpContentCatalog.topics(for: .english)
+        let deTopics = HelpContentCatalog.topics(for: .german)
+
+        let enAll = enTopics.map(\.markdown).joined(separator: "\n")
+        let deAll = deTopics.map(\.markdown).joined(separator: "\n")
+
+        for shortcut in ["⌃⌥F", "⌥⌘←", "⌥⌘→", "⌥⇧⌘←", "⌥⇧⌘→"] {
+            #expect(enAll.contains(shortcut), "English Help must document shortcut \(shortcut)")
+            #expect(deAll.contains(shortcut), "German Help must document shortcut \(shortcut)")
+        }
+        #expect(enAll.contains("Folding Sections & XML Prompt Blocks"))
+        #expect(deAll.contains("Abschnitte & XML-Prompt-Blöcke einklappen"))
+
+        for topic in enTopics + deTopics {
+            let html = engine.renderPreviewDocument(topic.markdown)
+            #expect(!html.contains("<script src="))
+            #expect(!html.contains("<link "))
+            #expect(!html.contains("<img src=\"http"))
+            #expect(!html.contains("url(http"))
         }
     }
 }

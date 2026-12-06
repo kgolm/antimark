@@ -61,6 +61,12 @@ public enum HelpContentCatalog {
         - AntiMark never silently reformats your files on open or save.
         - Trailing double spaces (`  `) used by Apple Notes for line breaks, `#Tags`, `*` vs. `-` list markers, H1–H6 headings, and YAML frontmatter remain byte-identical.
 
+        ## Folding Sections & XML Prompt Blocks
+        Keep long notes and AI prompt specifications readable with Apple-Notes-inspired section folding:
+        - **Headings (`#`–`######`) & Paired XML Blocks (`<tag>...</tag>`):** Move the cursor onto (or hover over) any heading or multi-line XML prompt tag to reveal the subtle chevron (`▾`) on the left margin. Click it — or press **`⌃⌥F`** / **`⌥⌘←`** / **`⌥⌘→`** — to collapse or expand the section.
+        - **Bidirectional Preview Sync:** Collapsed sections stay visibly marked (`▸` + `⋯`) in both the editor and the live preview, and can be toggled directly inside the preview pane as well.
+        - **Pure View State:** Folding never alters your file bytes, never marks the document unsaved, and never adds Undo entries. Exports (PDF, DOCX, Pages, HTML, RTF) and `<documents>` bundles always include 100% of the document. Searching (`⌘G`) or jumping to a YAML hint inside a folded section automatically reveals it.
+
         ## Working with `Attachments/` Folders
         When exporting a note as Markdown from Apple Notes, attachments are stored in a sibling `Attachments/` directory:
         - **Inline Images** (`.png`, `.jpg`, `.webp`, `.svg`) render directly in the live preview via AntiMark's offline `WKURLSchemeHandler`.
@@ -244,6 +250,9 @@ public enum HelpContentCatalog {
         | **Copy as Agent XML Context** | `⌃⌥⌘C` |
         | **Editor Only / Split View / Preview Only** | `⌃⌘1` / `⌃⌘2` / `⌃⌘3` |
         | **Toggle Preview Pane** | `⌃⌘P` |
+        | **Toggle Section Fold** | `⌃⌥F` |
+        | **Fold / Unfold Section** | `⌥⌘←` / `⌥⌘→` |
+        | **Fold All / Unfold All** | `⌥⇧⌘←` / `⌥⇧⌘→` |
         | **Save As… / Import… / Export PDF…** | `⇧⌘S` / `⇧⌘I` / `⇧⌘E` |
         | **AntiMark Help** | `⌘?` |
         """
@@ -263,6 +272,12 @@ public enum HelpContentCatalog {
         ## Exakte Byte-Treue
         - AntiMark formatiert Dateien beim Öffnen oder Sichern niemals ungefragt um.
         - Zwei Leerzeichen am Zeilenende (`  `) aus Apple Notizen, `#Tags`, `*`- vs. `-`-Listenmarker, H1–H6-Überschriften und YAML-Frontmatter bleiben byte-identisch erhalten.
+
+        ## Abschnitte & XML-Prompt-Blöcke einklappen
+        Halte lange Notizen und KI-Prompt-Spezifikationen mit Apple-Notizen-inspiriertem Einklappen übersichtlich:
+        - **Überschriften (`#`–`######`) & gepaarte XML-Blöcke (`<tag>...</tag>`):** Setze den Cursor auf eine Überschrift bzw. ein mehrzeiliges XML-Tag (oder fahre mit der Maus darüber), um links den dezenten Klapp-Pfeil (`▾`) einzublenden. Per Klick oder über **`⌃⌥F`** / **`⌥⌘←`** / **`⌥⌘→`** klappst du den Bereich ein oder aus.
+        - **Bidirektionale Vorschau:** Eingeklappte Abschnitte werden sowohl im Editor als auch in der Live-Vorschau (`▸` + `⋯`) konsistent dargestellt und lassen sich auch direkt in der Vorschau umschalten.
+        - **Reiner Ansichts-Zustand:** Einklappen verändert niemals den Dateiinhalt, setzt keinen „Ungesichert“-Status und erzeugt keine Undo-Schritte. Alle Exporte (PDF, DOCX, Pages, HTML, RTF) und `<documents>`-Bundles bleiben stets zu 100 % vollständig. Suchen (`⌘G`) oder ein YAML-Diagnose-Sprung in einen eingeklappten Bereich klappt diesen automatisch auf.
 
         ## Arbeiten mit `Attachments/`-Ordnern
         Beim Markdown-Export aus Apple Notizen liegen alle Anhänge im nebenstehenden Ordner `Attachments/`:
@@ -447,6 +462,9 @@ public enum HelpContentCatalog {
         | **Als Agent-XML-Kontext kopieren** | `⌃⌥⌘C` |
         | **Nur Editor / Split / Nur Vorschau** | `⌃⌘1` / `⌃⌘2` / `⌃⌘3` |
         | **Vorschau ein-/ausblenden** | `⌃⌘P` |
+        | **Abschnitt ein-/ausklappen** | `⌃⌥F` |
+        | **Abschnitt einklappen / ausklappen** | `⌥⌘←` / `⌥⌘→` |
+        | **Alle einklappen / Alle ausklappen** | `⌥⇧⌘←` / `⌥⇧⌘→` |
         | **Sichern unter… / Importieren… / Als PDF exportieren…** | `⇧⌘S` / `⇧⌘I` / `⇧⌘E` |
         | **AntiMark-Hilfe** | `⌘?` |
         """

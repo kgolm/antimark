@@ -60,6 +60,12 @@
 "menu.view.splitView" = "Split View";
 "menu.view.previewOnly" = "Preview Only";
 "menu.view.togglePreview" = "Toggle Preview Pane";
+"menu.view.folding" = "Folding";
+"menu.view.folding.toggle" = "Toggle Section Fold";
+"menu.view.folding.fold" = "Fold Section";
+"menu.view.folding.unfold" = "Unfold Section";
+"menu.view.folding.foldAll" = "Fold All";
+"menu.view.folding.unfoldAll" = "Unfold All";
 "menu.help.antiMarkHelp" = "AntiMark Help";
 
 /* Pane Modes & Toolbar */
@@ -76,6 +82,8 @@
 
 /* Status Bar & Popovers */
 "status.summary.format" = "%d words · %d chars · %d lines";
+"status.folded.one" = "1 folded";
+"status.folded.many.format" = "%d folded";
 "status.attachments.format" = "%d Attachments";
 "status.yaml.oneIssue" = "1 YAML Issue";
 "status.yaml.manyIssues.format" = "%d YAML Issues";

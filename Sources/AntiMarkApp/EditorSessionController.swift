@@ -69,6 +69,13 @@ final class EditorSessionController {
     var searchFocusToken: Int = 0
     var lastCustomXMLTagName: String = "context"
 
+    // View-only section & XML folding state (never mutates text, dirty flag, or Undo stack)
+    var foldRegions: [FoldRegion] = []
+    var collapsedFoldLines: Set<Int> = []
+    var onRefreshFoldingLayout: (() -> Void)?
+    private var lastFoldSyncedText: String = ""
+    private var hasInitializedFoldText: Bool = false
+
     weak var textView: NSTextView?
 
     private let engine = MarkdownEngine()
@@ -98,6 +105,7 @@ final class EditorSessionController {
         let chars = text.count
         statusSummary = L10n.format("status.summary.format", words, chars, lines)
         frontmatterDiagnostics = engine.analyzeFrontmatter(in: text).diagnostics
+        syncFoldRegions(for: text)
 
         if let fileURL {
             let bundle = store.inspectBundle(markdownFileURL: fileURL)
@@ -309,6 +317,7 @@ final class EditorSessionController {
                 let nextIdx = eval.matches.firstIndex(where: { $0.location >= sel.location }) ?? 0
                 activeSearchMatchIndex = nextIdx
                 let range = eval.matches[nextIdx]
+                revealRangeIfCollapsed(range, in: source)
                 textView.setSelectedRange(range)
                 textView.scrollRangeToVisible(range)
             } else if let prevIdx = activeSearchMatchIndex, prevIdx < eval.matches.count {
@@ -330,6 +339,9 @@ final class EditorSessionController {
         }
         activeSearchMatchIndex = nextIdx
         let range = searchMatches[nextIdx]
+        if let source = textView?.string {
+            revealRangeIfCollapsed(range, in: source)
+        }
         textView?.setSelectedRange(range)
         textView?.scrollRangeToVisible(range)
         refreshEditorHighlightsOnly()
@@ -343,6 +355,9 @@ final class EditorSessionController {
         }
         activeSearchMatchIndex = prevIdx
         let range = searchMatches[prevIdx]
+        if let source = textView?.string {
+            revealRangeIfCollapsed(range, in: source)
+        }
         textView?.setSelectedRange(range)
         textView?.scrollRangeToVisible(range)
         refreshEditorHighlightsOnly()
@@ -369,6 +384,8 @@ final class EditorSessionController {
             replaceTextWithUndo(in: textView, newText: result.text, newSelection: result.selection)
         }
         documentText.wrappedValue = result.text
+        syncFoldRegions(for: result.text)
+        revealRangeIfCollapsed(result.selection, in: result.text)
         refreshSearchMatches(selectFirstIfNeeded: false, explicitSource: result.text)
     }
 
@@ -393,7 +410,160 @@ final class EditorSessionController {
             replaceTextWithUndo(in: textView, newText: result.text, newSelection: result.selection)
         }
         documentText.wrappedValue = result.text
+        syncFoldRegions(for: result.text)
+        revealRangeIfCollapsed(result.selection, in: result.text)
         refreshSearchMatches(selectFirstIfNeeded: false, explicitSource: result.text)
+    }
+
+    // MARK: - Section & XML Prompt Tag Folding (Pure View/Session State)
+
+    func syncFoldRegions(for text: String) {
+        let updatedRegions = engine.foldRegions(in: text)
+        foldRegions = updatedRegions
+
+        if hasInitializedFoldText && text != lastFoldSyncedText {
+            let remapped = MarkdownFoldAnalyzer.remappingCollapsedLines(
+                previousCollapsed: collapsedFoldLines,
+                oldText: lastFoldSyncedText,
+                newText: text
+            )
+            if remapped != collapsedFoldLines {
+                collapsedFoldLines = remapped
+            }
+        } else {
+            let validStarts = Set(updatedRegions.map(\.startLine))
+            let pruned = collapsedFoldLines.intersection(validStarts)
+            if pruned != collapsedFoldLines {
+                collapsedFoldLines = pruned
+            }
+        }
+        lastFoldSyncedText = text
+        hasInitializedFoldText = true
+        onRefreshFoldingLayout?()
+    }
+
+    func toggleFold(atStartLine startLine: Int) {
+        guard let region = MarkdownFoldAnalyzer.region(startingAt: startLine, in: foldRegions) else {
+            return
+        }
+        if collapsedFoldLines.contains(startLine) {
+            collapsedFoldLines.remove(startLine)
+        } else {
+            collapsedFoldLines.insert(startLine)
+            moveCaretOutOfHiddenBodyIfNeeded(for: region)
+        }
+        onRefreshFoldingLayout?()
+    }
+
+    func toggleFoldAtCursor() {
+        guard let region = targetFoldRegionAtCursor() else { return }
+        toggleFold(atStartLine: region.startLine)
+    }
+
+    func foldSectionAtCursor() {
+        let line = currentCursorLine()
+        let matching = foldRegions
+            .filter { $0.startLine <= line && line <= $0.endLine }
+            .sorted { lhs, rhs in
+                if lhs.startLine != rhs.startLine { return lhs.startLine > rhs.startLine }
+                return lhs.endLine < rhs.endLine
+            }
+        guard let target = matching.first(where: { !collapsedFoldLines.contains($0.startLine) }) else {
+            return
+        }
+        collapsedFoldLines.insert(target.startLine)
+        moveCaretOutOfHiddenBodyIfNeeded(for: target)
+        onRefreshFoldingLayout?()
+    }
+
+    func unfoldSectionAtCursor() {
+        guard let region = targetFoldRegionAtCursor(),
+              collapsedFoldLines.contains(region.startLine) else {
+            return
+        }
+        collapsedFoldLines.remove(region.startLine)
+        onRefreshFoldingLayout?()
+    }
+
+    func foldAllSections() {
+        let allStarts = Set(foldRegions.map(\.startLine))
+        guard collapsedFoldLines != allStarts else { return }
+        collapsedFoldLines = allStarts
+        if let textView {
+            let source = textView.string
+            let line = MarkdownLineMapper.lineNumber(atUTF16Offset: textView.selectedRange().location, in: source)
+            let hidden = MarkdownFoldAnalyzer.hiddenLineRanges(in: foldRegions, collapsedStartLines: collapsedFoldLines)
+            if MarkdownFoldAnalyzer.isLineHidden(line, in: hidden),
+               let outer = foldRegions.first(where: { $0.hiddenLineRange.contains(line) }) {
+                moveCaretOutOfHiddenBodyIfNeeded(for: outer)
+            }
+        }
+        onRefreshFoldingLayout?()
+    }
+
+    func unfoldAllSections() {
+        guard !collapsedFoldLines.isEmpty else { return }
+        collapsedFoldLines.removeAll()
+        onRefreshFoldingLayout?()
+    }
+
+    func revealLineIfCollapsed(_ lineNumber: Int) {
+        guard !collapsedFoldLines.isEmpty else { return }
+        let updated = MarkdownFoldAnalyzer.expandingRegions(
+            containingLine: lineNumber,
+            in: foldRegions,
+            collapsedStartLines: collapsedFoldLines
+        )
+        if updated != collapsedFoldLines {
+            collapsedFoldLines = updated
+            onRefreshFoldingLayout?()
+        }
+    }
+
+    func revealRangeIfCollapsed(_ utf16Range: NSRange, in source: String) {
+        guard !collapsedFoldLines.isEmpty, !source.isEmpty else { return }
+        let startLine = MarkdownLineMapper.lineNumber(atUTF16Offset: utf16Range.location, in: source)
+        let endOffset = utf16Range.length > 0 ? max(utf16Range.location, utf16Range.location + utf16Range.length - 1) : utf16Range.location
+        let endLine = MarkdownLineMapper.lineNumber(atUTF16Offset: endOffset, in: source)
+        var updated = collapsedFoldLines
+        for line in startLine...max(startLine, endLine) {
+            updated = MarkdownFoldAnalyzer.expandingRegions(
+                containingLine: line,
+                in: foldRegions,
+                collapsedStartLines: updated
+            )
+        }
+        if updated != collapsedFoldLines {
+            collapsedFoldLines = updated
+            onRefreshFoldingLayout?()
+        }
+    }
+
+    private func currentCursorLine() -> Int {
+        guard let textView else { return 1 }
+        return MarkdownLineMapper.lineNumber(atUTF16Offset: textView.selectedRange().location, in: textView.string)
+    }
+
+    private func targetFoldRegionAtCursor() -> FoldRegion? {
+        MarkdownFoldAnalyzer.innermostRegion(containingLine: currentCursorLine(), in: foldRegions)
+    }
+
+    private func moveCaretOutOfHiddenBodyIfNeeded(for region: FoldRegion) {
+        guard let textView else { return }
+        let source = textView.string
+        let sel = textView.selectedRange()
+        let line = MarkdownLineMapper.lineNumber(atUTF16Offset: sel.location, in: source)
+        guard region.hiddenLineRange.contains(line) else { return }
+        let lineRanges = MarkdownFoldAnalyzer.utf16LineRanges(in: source)
+        let headerIdx = region.startLine - 1
+        guard headerIdx >= 0, headerIdx < lineRanges.count else { return }
+        let headerRange = lineRanges[headerIdx]
+        let ns = source as NSString
+        let headerText = ns.substring(with: headerRange)
+        let eolOffset = headerText.hasSuffix("\n")
+            ? headerRange.location + max(0, headerRange.length - 1)
+            : headerRange.location + headerRange.length
+        textView.setSelectedRange(NSRange(location: eolOffset, length: 0))
     }
 
     // MARK: - XML Tag Wrapping & Diagnostics Navigation
@@ -425,6 +595,7 @@ final class EditorSessionController {
         if paneMode == .previewOnly {
             paneMode = .split
         }
+        revealLineIfCollapsed(lineNumber)
         guard let textView else { return }
         let nsText = textView.string as NSString
         var currentLine = 1
@@ -613,6 +784,11 @@ final class EditorSessionController {
 struct ActiveEditorActions {
     let setPaneMode: @MainActor (PaneMode) -> Void
     let togglePreviewPane: @MainActor () -> Void
+    let toggleFoldAtCursor: @MainActor () -> Void
+    let foldSectionAtCursor: @MainActor () -> Void
+    let unfoldSectionAtCursor: @MainActor () -> Void
+    let foldAllSections: @MainActor () -> Void
+    let unfoldAllSections: @MainActor () -> Void
     let applyFormatting: @MainActor (MarkdownFormattingCommand) -> Void
     let insertYAMLFrontmatter: @MainActor () -> Void
     let insertAgenticTemplate: @MainActor (AgenticTemplateKind) -> Void

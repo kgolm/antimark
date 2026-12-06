@@ -30,6 +30,7 @@ public enum XMLPromptBlockSupport {
         case markdown(linePreservingSource: String)
         case xmlBlock(
             openLine: Int,
+            closeLine: Int,
             tagName: String,
             rawAttributes: String,
             children: [Segment]
@@ -220,6 +221,7 @@ public enum XMLPromptBlockSupport {
                     segments.append(
                         .xmlBlock(
                             openLine: idx + 1,
+                            closeLine: idx + 1,
                             tagName: single.tagName,
                             rawAttributes: single.rawAttributes,
                             children: single.innerContent.trimmingCharacters(in: .whitespaces).isEmpty
@@ -250,6 +252,7 @@ public enum XMLPromptBlockSupport {
                     segments.append(
                         .xmlBlock(
                             openLine: idx + 1,
+                            closeLine: closeIdx + 1,
                             tagName: openMatch.tagName,
                             rawAttributes: openMatch.rawAttributes,
                             children: innerChildren

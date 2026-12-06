@@ -151,6 +151,30 @@ final class AntiMarkUITests: XCTestCase {
         XCTAssertEqual(aboutWindow.staticTexts["aboutCopyright"].value as? String, "© 2026 Kilian Golm")
         aboutWindow.buttons[XCUIIdentifierCloseWindow].click()
         XCTAssertEqual((editor.value as? String) ?? "", editorBeforeHelp)
+
+        // V16-U1 (EN): Section & XML Prompt Tag Folding via View -> Folding menu & shortcuts (zero text mutation)
+        editor.click()
+        app.typeKey("a", modifierFlags: [.command])
+        editor.typeText("# Fold Root\n## Section One\nBody line one\n<context>\nHidden XML body\n</context>\n## Section Two\nTail line")
+        let textBeforeFold = (editor.value as? String) ?? ""
+
+        let viewMenu = app.menuBars.menuBarItems["View"]
+        XCTAssertTrue(viewMenu.waitForExistence(timeout: 3))
+        viewMenu.click()
+        let foldingSubmenu = viewMenu.menus.firstMatch.menuItems["Folding"]
+        XCTAssertTrue(foldingSubmenu.waitForExistence(timeout: 3), "V16-U1: English View menu must expose 'Folding' submenu")
+        app.typeKey(.escape, modifierFlags: [])
+
+        // Fold All (`⌥⇧⌘←`) -> status bar folded indicator appears, raw editor text stays byte-identical
+        app.typeKey(.leftArrow, modifierFlags: [.option, .shift, .command])
+        let foldedBadge = window.buttons["statusBarFoldedCount"].firstMatch
+        XCTAssertTrue(foldedBadge.waitForExistence(timeout: 3), "V16-U1: Fold All must show folded count badge in status bar")
+        XCTAssertEqual((editor.value as? String) ?? "", textBeforeFold, "V16-U1: Fold All must never alter document text")
+
+        // Unfold All (`⌥⇧⌘→`) -> status bar folded badge disappears, raw editor text stays byte-identical
+        app.typeKey(.rightArrow, modifierFlags: [.option, .shift, .command])
+        XCTAssertTrue(foldedBadge.waitForNonExistence(timeout: 3), "V16-U1: Unfold All must clear folded count badge")
+        XCTAssertEqual((editor.value as? String) ?? "", textBeforeFold, "V16-U1: Unfold All must never alter document text")
     }
 
     @MainActor
@@ -240,5 +264,29 @@ final class AntiMarkUITests: XCTestCase {
 
         // Document content remained completely untouched across Help & About interactions
         XCTAssertEqual((editor.value as? String) ?? "", originalText)
+
+        // 6. V16-U1 (DE): German Darstellung -> Einklappen menu & Fold All / Unfold All shortcuts (no English leaks)
+        editor.click()
+        app.typeKey("a", modifierFlags: [.command])
+        editor.typeText("# Kapitel\n## Abschnitt A\nInhalt A\n<context>\nVerborgener Kontext\n</context>\n## Abschnitt B\nEnde")
+        let germanTextBeforeFold = (editor.value as? String) ?? ""
+
+        let viewMenuDe = app.menuBars.menuBarItems["Darstellung"]
+        XCTAssertTrue(viewMenuDe.waitForExistence(timeout: 3), "V16-U1: German View menu must be titled 'Darstellung'")
+        viewMenuDe.click()
+        let viewItemsDe = viewMenuDe.menus.firstMatch.menuItems.allElementsBoundByIndex.map(\.title)
+        XCTAssertTrue(viewItemsDe.contains("Einklappen"), "V16-U1: Darstellung menu must contain 'Einklappen'; found: \(viewItemsDe)")
+        XCTAssertFalse(viewItemsDe.contains("Folding"), "V16-U1: English 'Folding' must not leak into German Darstellung menu")
+        app.typeKey(.escape, modifierFlags: [])
+
+        app.typeKey(.leftArrow, modifierFlags: [.option, .shift, .command])
+        let foldedBadgeDe = window.buttons["statusBarFoldedCount"].firstMatch
+        XCTAssertTrue(foldedBadgeDe.waitForExistence(timeout: 3), "V16-U1: German Fold All must show folded badge in status bar")
+        XCTAssertEqual((editor.value as? String) ?? "", germanTextBeforeFold, "V16-U1: Folding in DE must never alter document text")
+
+        // Clicking the status bar badge unfolds all sections cleanly
+        foldedBadgeDe.click()
+        XCTAssertTrue(foldedBadgeDe.waitForNonExistence(timeout: 3), "V16-U1: Clicking folded badge must unfold all sections")
+        XCTAssertEqual((editor.value as? String) ?? "", germanTextBeforeFold)
     }
 }

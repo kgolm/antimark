@@ -58,7 +58,9 @@ struct MarkdownPreviewView: NSViewRepresentable {
     let markdown: String
     let documentURL: URL?
     let scrollPosition: ScrollSyncPosition
+    var collapsedStartLines: Set<Int> = []
     var onToggleCheckbox: (Int) -> Void
+    var onToggleFold: ((Int) -> Void)? = nil
 
     func makeCoordinator() -> Coordinator {
         Coordinator(parent: self)
@@ -82,14 +84,22 @@ struct MarkdownPreviewView: NSViewRepresentable {
 
         context.coordinator.webView = webView
         context.coordinator.schemeHandler = schemeHandler
-        context.coordinator.renderImmediately(markdown: markdown, documentURL: documentURL)
+        context.coordinator.renderImmediately(
+            markdown: markdown,
+            documentURL: documentURL,
+            collapsedStartLines: collapsedStartLines
+        )
         return webView
     }
 
     func updateNSView(_ webView: WKWebView, context: Context) {
         context.coordinator.parent = self
         context.coordinator.schemeHandler?.documentURL = documentURL
-        context.coordinator.scheduleRender(markdown: markdown, documentURL: documentURL)
+        context.coordinator.scheduleRender(
+            markdown: markdown,
+            documentURL: documentURL,
+            collapsedStartLines: collapsedStartLines
+        )
         context.coordinator.syncScroll(to: scrollPosition)
     }
 
@@ -107,6 +117,7 @@ struct MarkdownPreviewView: NSViewRepresentable {
         private let engine = MarkdownEngine()
         private var lastRenderedMarkdown: String?
         private var lastRenderedDocumentURL: URL?
+        private var lastRenderedCollapsedLines: Set<Int>?
         private var lastScrollPosition: ScrollSyncPosition?
         private var isShellLoaded: Bool = false
         private var pendingRenderTask: Task<Void, Never>?
@@ -120,23 +131,39 @@ struct MarkdownPreviewView: NSViewRepresentable {
             pendingRenderTask = nil
         }
 
-        func scheduleRender(markdown: String, documentURL: URL?) {
-            guard markdown != lastRenderedMarkdown || documentURL != lastRenderedDocumentURL else {
+        func scheduleRender(markdown: String, documentURL: URL?, collapsedStartLines: Set<Int>) {
+            let textOrDocChanged = (markdown != lastRenderedMarkdown || documentURL != lastRenderedDocumentURL)
+            let foldsChanged = (collapsedStartLines != lastRenderedCollapsedLines)
+            guard textOrDocChanged || foldsChanged else {
                 return
             }
             pendingRenderTask?.cancel()
+            // Pure fold toggles render immediately without debounce for crisp Apple-Notes-like responsiveness
+            if foldsChanged && !textOrDocChanged {
+                renderImmediately(
+                    markdown: markdown,
+                    documentURL: documentURL,
+                    collapsedStartLines: collapsedStartLines
+                )
+                return
+            }
             pendingRenderTask = Task { [weak self] in
                 try? await Task.sleep(for: .milliseconds(75))
                 guard !Task.isCancelled else { return }
-                self?.renderImmediately(markdown: markdown, documentURL: documentURL)
+                self?.renderImmediately(
+                    markdown: markdown,
+                    documentURL: documentURL,
+                    collapsedStartLines: collapsedStartLines
+                )
             }
         }
 
-        func renderImmediately(markdown: String, documentURL: URL?) {
+        func renderImmediately(markdown: String, documentURL: URL?, collapsedStartLines: Set<Int>) {
             guard let webView else { return }
             let documentChanged = (documentURL != lastRenderedDocumentURL)
             lastRenderedMarkdown = markdown
             lastRenderedDocumentURL = documentURL
+            lastRenderedCollapsedLines = collapsedStartLines
 
             let options = HTMLRenderOptions(
                 mode: .preview,
@@ -146,7 +173,9 @@ struct MarkdownPreviewView: NSViewRepresentable {
                     }
                     guard documentURL != nil else { return rawDestination }
                     return LocalAssetSchemeHandler.assetURLString(for: rawDestination)
-                }
+                },
+                collapsedStartLines: collapsedStartLines,
+                enableFoldingControls: parent.onToggleFold != nil
             )
 
             if isShellLoaded && !documentChanged {
@@ -235,12 +264,21 @@ struct MarkdownPreviewView: NSViewRepresentable {
         ) {
             guard message.name == "antimark",
                   let payload = message.body as? [String: Any],
-                  let type = payload["type"] as? String,
-                  type == "toggleCheckbox",
-                  let index = payload["index"] as? Int else {
+                  let type = payload["type"] as? String else {
                 return
             }
-            parent.onToggleCheckbox(index)
+            switch type {
+            case "toggleCheckbox":
+                if let index = payload["index"] as? Int {
+                    parent.onToggleCheckbox(index)
+                }
+            case "toggleFold":
+                if let line = payload["line"] as? Int {
+                    parent.onToggleFold?(line)
+                }
+            default:
+                break
+            }
         }
     }
 }

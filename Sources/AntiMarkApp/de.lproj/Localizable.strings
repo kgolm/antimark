@@ -60,6 +60,12 @@
 "menu.view.splitView" = "Geteilte Ansicht";
 "menu.view.previewOnly" = "Nur Vorschau";
 "menu.view.togglePreview" = "Vorschau ein-/ausblenden";
+"menu.view.folding" = "Einklappen";
+"menu.view.folding.toggle" = "Abschnitt ein-/ausklappen";
+"menu.view.folding.fold" = "Abschnitt einklappen";
+"menu.view.folding.unfold" = "Abschnitt ausklappen";
+"menu.view.folding.foldAll" = "Alle einklappen";
+"menu.view.folding.unfoldAll" = "Alle ausklappen";
 "menu.help.antiMarkHelp" = "AntiMark-Hilfe";
 
 /* Pane Modes & Toolbar */
@@ -76,6 +82,8 @@
 
 /* Status Bar & Popovers */
 "status.summary.format" = "%d Wörter · %d Zeichen · %d Zeilen";
+"status.folded.one" = "1 eingeklappt";
+"status.folded.many.format" = "%d eingeklappt";
 "status.attachments.format" = "%d Anhänge";
 "status.yaml.oneIssue" = "1 YAML-Hinweis";
 "status.yaml.manyIssues.format" = "%d YAML-Hinweise";

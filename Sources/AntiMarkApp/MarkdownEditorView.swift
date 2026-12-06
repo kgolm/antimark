@@ -1,12 +1,289 @@
 import AppKit
 import CoreMarkdown
+import os
 import SwiftUI
 
+/// Thread-safe TextKit 1 `NSLayoutManagerDelegate` that hides collapsed body UTF-16 ranges
+/// by marking their glyphs `.null` purely at layout time without mutating `NSTextStorage`.
+final class FoldLayoutManagerDelegate: NSObject, NSLayoutManagerDelegate {
+    private let collapsedRangesLock = OSAllocatedUnfairLock<[NSRange]>(initialState: [])
+
+    func updateCollapsedRanges(_ ranges: [NSRange]) {
+        collapsedRangesLock.withLock { $0 = ranges }
+    }
+
+    func layoutManager(
+        _ layoutManager: NSLayoutManager,
+        shouldGenerateGlyphs glyphs: UnsafePointer<CGGlyph>,
+        properties props: UnsafePointer<NSLayoutManager.GlyphProperty>,
+        characterIndexes charIndexes: UnsafePointer<Int>,
+        font aFont: NSFont,
+        forGlyphRange glyphRange: NSRange
+    ) -> Int {
+        let ranges = collapsedRangesLock.withLock { $0 }
+        guard !ranges.isEmpty, glyphRange.length > 0 else {
+            return 0
+        }
+        let firstChar = charIndexes[0]
+        let lastChar = charIndexes[glyphRange.length - 1]
+        let overlapsAny = ranges.contains { range in
+            range.location <= lastChar && (range.location + range.length) > firstChar
+        }
+        guard overlapsAny else { return 0 }
+
+        var modifiedProps = Array(UnsafeBufferPointer(start: props, count: glyphRange.length))
+        var changed = false
+        for i in 0..<glyphRange.length {
+            let charIndex = charIndexes[i]
+            var isCollapsed = false
+            for range in ranges {
+                if charIndex < range.location { break }
+                if charIndex < range.location + range.length {
+                    isCollapsed = true
+                    break
+                }
+            }
+            if isCollapsed {
+                modifiedProps[i] = .null
+                changed = true
+            }
+        }
+        guard changed else { return 0 }
+
+        modifiedProps.withUnsafeBufferPointer { buffer in
+            guard let baseAddress = buffer.baseAddress else { return }
+            layoutManager.setGlyphs(
+                glyphs,
+                properties: baseAddress,
+                characterIndexes: charIndexes,
+                font: aFont,
+                forGlyphRange: glyphRange
+            )
+        }
+        return glyphRange.length
+    }
+}
+
 /// Custom `NSTextView` subclass that intercepts image-only `⌘V` pastes to persist them
-/// into the Apple Notes `Attachments/` folder while keeping plain text pastes untouched.
+/// into the Apple Notes `Attachments/` folder, handles Find actions, and renders an Apple-Notes-style
+/// left fold gutter (`▸`/`▾`) + collapsed ellipsis badge (`⋯`) purely visually without mutating `textStorage`.
 final class AntiMarkTextView: NSTextView {
     var onInterceptImagePaste: (() -> Bool)?
     var onFindAction: ((Int) -> Bool)?
+    var onToggleFoldLine: ((Int) -> Void)?
+
+    var foldRegions: [FoldRegion] = []
+    var collapsedStartLines: Set<Int> = []
+    var cursorLine: Int = 1
+    var hoveredFoldLine: Int?
+
+    private var foldTrackingArea: NSTrackingArea?
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let existing = foldTrackingArea {
+            removeTrackingArea(existing)
+        }
+        let area = NSTrackingArea(
+            rect: .zero,
+            options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        foldTrackingArea = area
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        let newHovered = foldableHeaderLine(atViewY: point.y)
+        if newHovered != hoveredFoldLine {
+            hoveredFoldLine = newHovered
+            needsDisplay = true
+        }
+        super.mouseMoved(with: event)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        if hoveredFoldLine != nil {
+            hoveredFoldLine = nil
+            needsDisplay = true
+        }
+        super.mouseExited(with: event)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        if let hitLine = hitTestFoldControl(at: point) {
+            onToggleFoldLine?(hitLine)
+            return
+        }
+        super.mouseDown(with: event)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        drawFoldIndicators(in: dirtyRect)
+    }
+
+    /// Returns the 1-based start line if `point` hits either a visible left gutter chevron
+    /// or the visual `⋯` badge at the end of a collapsed header line.
+    func hitTestFoldControl(at point: NSPoint) -> Int? {
+        guard !foldRegions.isEmpty else { return nil }
+        let hidden = MarkdownFoldAnalyzer.hiddenLineRanges(in: foldRegions, collapsedStartLines: collapsedStartLines)
+        let lineRanges = MarkdownFoldAnalyzer.utf16LineRanges(in: string)
+
+        for region in foldRegions {
+            if MarkdownFoldAnalyzer.isLineHidden(region.startLine, in: hidden) { continue }
+            guard let rects = headerGeometry(forStartLine: region.startLine, lineRanges: lineRanges) else {
+                continue
+            }
+            if rects.gutterHitRect.contains(point) {
+                return region.startLine
+            }
+            if collapsedStartLines.contains(region.startLine), rects.ellipsisRect.contains(point) {
+                return region.startLine
+            }
+        }
+        return nil
+    }
+
+    private func foldableHeaderLine(atViewY y: CGFloat) -> Int? {
+        guard !foldRegions.isEmpty else { return nil }
+        let hidden = MarkdownFoldAnalyzer.hiddenLineRanges(in: foldRegions, collapsedStartLines: collapsedStartLines)
+        let lineRanges = MarkdownFoldAnalyzer.utf16LineRanges(in: string)
+
+        for region in foldRegions {
+            if MarkdownFoldAnalyzer.isLineHidden(region.startLine, in: hidden) { continue }
+            guard let rects = headerGeometry(forStartLine: region.startLine, lineRanges: lineRanges) else {
+                continue
+            }
+            if y >= rects.lineRect.minY - 2 && y <= rects.lineRect.maxY + 2 {
+                return region.startLine
+            }
+        }
+        return nil
+    }
+
+    private struct HeaderGeometry {
+        let lineRect: NSRect
+        let gutterHitRect: NSRect
+        let chevronCenter: NSPoint
+        let ellipsisRect: NSRect
+    }
+
+    private func headerGeometry(forStartLine startLine: Int, lineRanges: [NSRange]) -> HeaderGeometry? {
+        guard let layoutManager else { return nil }
+        let lineIdx = startLine - 1
+        guard lineIdx >= 0, lineIdx < lineRanges.count else { return nil }
+        let charIndex = lineRanges[lineIdx].location
+        let totalUTF16 = (string as NSString).length
+        guard charIndex < totalUTF16 else { return nil }
+
+        layoutManager.ensureLayout(forCharacterRange: NSRange(location: charIndex, length: 1))
+        let glyphIndex = layoutManager.glyphIndexForCharacter(at: charIndex)
+        guard glyphIndex < layoutManager.numberOfGlyphs else { return nil }
+
+        let usedRect = layoutManager.lineFragmentUsedRect(forGlyphAt: glyphIndex, effectiveRange: nil)
+        guard usedRect.height > 0 else { return nil }
+
+        let origin = textContainerOrigin
+        let lineRect = NSRect(
+            x: origin.x + usedRect.minX,
+            y: origin.y + usedRect.minY,
+            width: usedRect.width,
+            height: usedRect.height
+        )
+        let gutterWidth = max(24, origin.x + 2)
+        let gutterHitRect = NSRect(x: 0, y: lineRect.minY - 1, width: gutterWidth, height: lineRect.height + 2)
+        let chevronCenter = NSPoint(x: max(12, origin.x - 12), y: lineRect.midY)
+        let ellipsisHeight = min(16.0, max(12.0, lineRect.height - 4.0))
+        let ellipsisRect = NSRect(
+            x: lineRect.maxX + 8,
+            y: lineRect.midY - ellipsisHeight / 2.0,
+            width: 24,
+            height: ellipsisHeight
+        )
+        return HeaderGeometry(
+            lineRect: lineRect,
+            gutterHitRect: gutterHitRect,
+            chevronCenter: chevronCenter,
+            ellipsisRect: ellipsisRect
+        )
+    }
+
+    private func drawFoldIndicators(in dirtyRect: NSRect) {
+        guard !foldRegions.isEmpty else { return }
+        let hidden = MarkdownFoldAnalyzer.hiddenLineRanges(in: foldRegions, collapsedStartLines: collapsedStartLines)
+        let lineRanges = MarkdownFoldAnalyzer.utf16LineRanges(in: string)
+
+        for region in foldRegions {
+            if MarkdownFoldAnalyzer.isLineHidden(region.startLine, in: hidden) { continue }
+            guard let geom = headerGeometry(forStartLine: region.startLine, lineRanges: lineRanges) else {
+                continue
+            }
+            let combinedBand = NSRect(
+                x: 0,
+                y: geom.lineRect.minY - 2,
+                width: bounds.width,
+                height: geom.lineRect.height + 4
+            )
+            guard combinedBand.intersects(dirtyRect) else { continue }
+
+            let isCollapsed = collapsedStartLines.contains(region.startLine)
+            let isExpandedVisible = (cursorLine == region.startLine || hoveredFoldLine == region.startLine)
+            guard isCollapsed || isExpandedVisible else { continue }
+
+            drawChevron(at: geom.chevronCenter, collapsed: isCollapsed)
+
+            if isCollapsed {
+                drawCollapsedEllipsis(in: geom.ellipsisRect)
+            }
+        }
+    }
+
+    private func drawChevron(at center: NSPoint, collapsed: Bool) {
+        let path = NSBezierPath()
+        let halfW: CGFloat = 3.6
+        let halfH: CGFloat = 3.2
+        if collapsed {
+            // Right-pointing triangle (▸)
+            path.move(to: NSPoint(x: center.x - halfH + 0.5, y: center.y - halfW))
+            path.line(to: NSPoint(x: center.x + halfH + 0.5, y: center.y))
+            path.line(to: NSPoint(x: center.x - halfH + 0.5, y: center.y + halfW))
+        } else {
+            // Down-pointing triangle (▾)
+            path.move(to: NSPoint(x: center.x - halfW, y: center.y - halfH + 0.5))
+            path.line(to: NSPoint(x: center.x + halfW, y: center.y - halfH + 0.5))
+            path.line(to: NSPoint(x: center.x, y: center.y + halfH + 0.5))
+        }
+        path.close()
+        let color: NSColor = collapsed ? .controlAccentColor : .secondaryLabelColor
+        color.withAlphaComponent(collapsed ? 0.95 : 0.72).setFill()
+        path.fill()
+    }
+
+    private func drawCollapsedEllipsis(in rect: NSRect) {
+        let pill = NSBezierPath(roundedRect: rect, xRadius: rect.height / 2, yRadius: rect.height / 2)
+        NSColor.quaternaryLabelColor.withAlphaComponent(0.35).setFill()
+        pill.fill()
+        NSColor.separatorColor.withAlphaComponent(0.45).setStroke()
+        pill.lineWidth = 0.75
+        pill.stroke()
+
+        let dotRadius: CGFloat = 1.25
+        let dotColor = NSColor.secondaryLabelColor.withAlphaComponent(0.85)
+        dotColor.setFill()
+        for offset in [-4.5, 0.0, 4.5] as [CGFloat] {
+            let dotRect = NSRect(
+                x: rect.midX + offset - dotRadius,
+                y: rect.midY - dotRadius,
+                width: dotRadius * 2,
+                height: dotRadius * 2
+            )
+            NSBezierPath(ovalIn: dotRect).fill()
+        }
+    }
 
     override func paste(_ sender: Any?) {
         if let onInterceptImagePaste, onInterceptImagePaste() {
@@ -78,14 +355,20 @@ struct MarkdownEditorView: NSViewRepresentable {
         textView.drawsBackground = true
         textView.backgroundColor = .textBackgroundColor
         textView.insertionPointColor = .controlAccentColor
-        textView.textContainerInset = NSSize(width: 20, height: 20)
+        textView.textContainerInset = NSSize(width: 28, height: 20)
         textView.font = Coordinator.baseFont
         textView.textColor = .labelColor
         textView.typingAttributes = Coordinator.baseTypingAttributes
         textView.setAccessibilityIdentifier("markdownEditor")
         textView.setAccessibilityLabel("Markdown Source Editor")
 
+        // Force deterministic TextKit 1 layout manager and attach fold delegate
+        textView.layoutManager?.delegate = context.coordinator.foldLayoutDelegate
+
         textView.delegate = context.coordinator
+        textView.onToggleFoldLine = { [weak coordinator = context.coordinator] line in
+            coordinator?.parent.controller.toggleFold(atStartLine: line)
+        }
         textView.onInterceptImagePaste = { [weak coordinator = context.coordinator] in
             guard let coordinator else { return false }
             return coordinator.parent.controller.handleImagePasteIfApplicable(
@@ -117,8 +400,13 @@ struct MarkdownEditorView: NSViewRepresentable {
             guard let coordinator, let textView else { return }
             coordinator.applySyntaxHighlighting(to: textView)
         }
+        controller.onRefreshFoldingLayout = { [weak coordinator = context.coordinator, weak textView] in
+            guard let coordinator, let textView else { return }
+            coordinator.applyFoldState(to: textView)
+        }
         textView.string = text
         context.coordinator.applySyntaxHighlighting(to: textView)
+        context.coordinator.applyFoldState(to: textView)
 
         scrollView.documentView = textView
         scrollView.contentView.postsBoundsChangedNotifications = true
@@ -148,6 +436,9 @@ struct MarkdownEditorView: NSViewRepresentable {
             let safeLen = min(previousRange.length, newLength - safeLoc)
             textView.setSelectedRange(NSRange(location: safeLoc, length: safeLen))
             context.coordinator.applySyntaxHighlighting(to: textView)
+            context.coordinator.applyFoldState(to: textView)
+        } else {
+            context.coordinator.syncFoldDecorationsIfNeeded(to: textView)
         }
     }
 
@@ -162,7 +453,11 @@ struct MarkdownEditorView: NSViewRepresentable {
         weak var scrollView: NSScrollView?
         var isEditingFromUser = false
 
+        let foldLayoutDelegate = FoldLayoutManagerDelegate()
         private let engine = MarkdownEngine()
+        private var collapsedUTF16Ranges: [NSRange] = []
+        private var lastAppliedCollapsedLines: Set<Int> = []
+        private var lastAppliedFoldRegions: [FoldRegion] = []
 
         static let baseFont = NSFont.monospacedSystemFont(ofSize: 13.5, weight: .regular)
         static let boldFont = NSFont.monospacedSystemFont(ofSize: 13.5, weight: .bold)
@@ -192,9 +487,88 @@ struct MarkdownEditorView: NSViewRepresentable {
         func textDidChange(_ notification: Notification) {
             guard let textView = notification.object as? NSTextView else { return }
             isEditingFromUser = true
-            parent.text = textView.string
+            let updatedText = textView.string
+            parent.text = updatedText
+            parent.controller.syncFoldRegions(for: updatedText)
             applySyntaxHighlighting(to: textView)
+            if let amTextView = textView as? AntiMarkTextView {
+                applyFoldState(to: amTextView)
+            }
             isEditingFromUser = false
+        }
+
+        func textViewDidChangeSelection(_ notification: Notification) {
+            guard let amTextView = notification.object as? AntiMarkTextView else { return }
+            let source = amTextView.string
+            let sel = amTextView.selectedRange()
+            let line = MarkdownLineMapper.lineNumber(atUTF16Offset: sel.location, in: source)
+            if amTextView.cursorLine != line {
+                amTextView.cursorLine = line
+                amTextView.needsDisplay = true
+            }
+            if !parent.controller.collapsedFoldLines.isEmpty {
+                parent.controller.revealRangeIfCollapsed(sel, in: source)
+            }
+        }
+
+        func textView(
+            _ textView: NSTextView,
+            shouldChangeTextIn affectedCharRange: NSRange,
+            replacementString: String?
+        ) -> Bool {
+            let source = textView.string
+            let fullLength = (source as NSString).length
+            // Full-document replacements (e.g. Replace All, Clean Up, Formatting) preserve & remap folds cleanly.
+            // Partial user edits touching a hidden body auto-reveal the collapsed section to prevent blind deletion.
+            let isFullReplace = (affectedCharRange.location == 0 && affectedCharRange.length == fullLength)
+            if !isFullReplace && !parent.controller.collapsedFoldLines.isEmpty {
+                parent.controller.revealRangeIfCollapsed(affectedCharRange, in: source)
+            }
+            return true
+        }
+
+        // MARK: - TextKit 1 Non-Destructive Glyph Folding
+
+        func applyFoldState(to textView: AntiMarkTextView) {
+            let source = textView.string
+            let regions = parent.controller.foldRegions
+            let collapsed = parent.controller.collapsedFoldLines
+            let newRanges = MarkdownFoldAnalyzer.collapsedUTF16Ranges(
+                in: source,
+                regions: regions,
+                collapsedStartLines: collapsed
+            )
+            let rangesChanged = (newRanges != collapsedUTF16Ranges)
+            collapsedUTF16Ranges = newRanges
+            foldLayoutDelegate.updateCollapsedRanges(newRanges)
+            lastAppliedFoldRegions = regions
+            lastAppliedCollapsedLines = collapsed
+
+            textView.foldRegions = regions
+            textView.collapsedStartLines = collapsed
+            textView.cursorLine = MarkdownLineMapper.lineNumber(
+                atUTF16Offset: textView.selectedRange().location,
+                in: source
+            )
+
+            if rangesChanged, let layoutManager = textView.layoutManager {
+                let fullRange = NSRange(location: 0, length: (source as NSString).length)
+                if fullRange.length > 0 {
+                    layoutManager.invalidateGlyphs(forCharacterRange: fullRange, changeInLength: 0, actualCharacterRange: nil)
+                    layoutManager.invalidateLayout(forCharacterRange: fullRange, actualCharacterRange: nil)
+                    if let container = textView.textContainer {
+                        layoutManager.ensureLayout(for: container)
+                    }
+                }
+            }
+            textView.needsDisplay = true
+        }
+
+        func syncFoldDecorationsIfNeeded(to textView: AntiMarkTextView) {
+            if parent.controller.foldRegions != lastAppliedFoldRegions
+                || parent.controller.collapsedFoldLines != lastAppliedCollapsedLines {
+                applyFoldState(to: textView)
+            }
         }
 
         @objc func scrollBoundsDidChange(_ notification: Notification) {
