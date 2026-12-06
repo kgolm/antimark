@@ -64,9 +64,39 @@ final class FoldLayoutManagerDelegate: NSObject, NSLayoutManagerDelegate {
     }
 }
 
+/// Transparent flipped overlay subview mounted on top of `AntiMarkTextView` so Apple-Notes-style
+/// fold chevrons (`⌄` / `›`) and clamped collapsed ellipsis pills (`⋯`) ALWAYS render above macOS 14–26
+/// layer-backed text content views without mutating `NSTextStorage`.
+final class FoldIndicatorOverlayView: NSView {
+    weak var owner: AntiMarkTextView?
+
+    override var isFlipped: Bool { true }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let owner else { return nil }
+        let localPoint = convert(point, from: superview)
+        return owner.hitTestFoldControl(at: localPoint) != nil ? self : nil
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let owner else { return }
+        let localPoint = convert(event.locationInWindow, from: nil)
+        if let hitLine = owner.hitTestFoldControl(at: localPoint) {
+            owner.onToggleFoldLine?(hitLine)
+            return
+        }
+        super.mouseDown(with: event)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        owner?.drawFoldIndicators(in: dirtyRect)
+    }
+}
+
 /// Custom `NSTextView` subclass that intercepts image-only `⌘V` pastes to persist them
-/// into the Apple Notes `Attachments/` folder, handles Find actions, and renders an Apple-Notes-style
-/// left fold gutter (`▸`/`▾`) + collapsed ellipsis badge (`⋯`) purely visually without mutating `textStorage`.
+/// into the Apple Notes `Attachments/` folder, handles Find actions, and renders permanent
+/// Apple-Notes-style left fold chevrons (`⌄`/`›`) + clamped collapsed ellipsis badges (`⋯`)
+/// purely visually via `FoldIndicatorOverlayView` without mutating `textStorage`.
 final class AntiMarkTextView: NSTextView {
     var onInterceptImagePaste: (() -> Bool)?
     var onFindAction: ((Int) -> Bool)?
@@ -77,7 +107,60 @@ final class AntiMarkTextView: NSTextView {
     var cursorLine: Int = 1
     var hoveredFoldLine: Int?
 
+    let foldOverlayView = FoldIndicatorOverlayView()
     private var foldTrackingArea: NSTrackingArea?
+
+    override init(frame frameRect: NSRect, textContainer container: NSTextContainer?) {
+        super.init(frame: frameRect, textContainer: container)
+        configureFoldOverlay()
+    }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        configureFoldOverlay()
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        configureFoldOverlay()
+    }
+
+    private func configureFoldOverlay() {
+        foldOverlayView.owner = self
+        foldOverlayView.frame = bounds
+        foldOverlayView.autoresizingMask = [.width, .height]
+        foldOverlayView.wantsLayer = true
+        if foldOverlayView.superview !== self {
+            addSubview(foldOverlayView)
+        }
+    }
+
+    override func layout() {
+        super.layout()
+        syncFoldOverlayFrame()
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        syncFoldOverlayFrame()
+    }
+
+    func refreshFoldOverlayDisplay() {
+        syncFoldOverlayFrame()
+        foldOverlayView.needsDisplay = true
+    }
+
+    private func syncFoldOverlayFrame() {
+        if foldOverlayView.superview !== self {
+            addSubview(foldOverlayView)
+        } else if subviews.last !== foldOverlayView {
+            // Keep overlay strictly above internal macOS TextKit content subviews
+            addSubview(foldOverlayView, positioned: .above, relativeTo: nil)
+        }
+        if foldOverlayView.frame != bounds {
+            foldOverlayView.frame = bounds
+        }
+    }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -99,15 +182,19 @@ final class AntiMarkTextView: NSTextView {
         let newHovered = foldableHeaderLine(atViewY: point.y)
         if newHovered != hoveredFoldLine {
             hoveredFoldLine = newHovered
-            needsDisplay = true
+            refreshFoldOverlayDisplay()
         }
-        super.mouseMoved(with: event)
+        if hitTestFoldControl(at: point) != nil {
+            NSCursor.pointingHand.set()
+        } else {
+            super.mouseMoved(with: event)
+        }
     }
 
     override func mouseExited(with event: NSEvent) {
         if hoveredFoldLine != nil {
             hoveredFoldLine = nil
-            needsDisplay = true
+            refreshFoldOverlayDisplay()
         }
         super.mouseExited(with: event)
     }
@@ -121,9 +208,19 @@ final class AntiMarkTextView: NSTextView {
         super.mouseDown(with: event)
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        super.draw(dirtyRect)
-        drawFoldIndicators(in: dirtyRect)
+    /// Returns the 1-based start lines of all currently visible foldable regions (for permanent chevron display).
+    func visibleFoldableStartLines() -> [Int] {
+        guard !foldRegions.isEmpty else { return [] }
+        let hidden = MarkdownFoldAnalyzer.hiddenLineRanges(in: foldRegions, collapsedStartLines: collapsedStartLines)
+        return foldRegions
+            .filter { !MarkdownFoldAnalyzer.isLineHidden($0.startLine, in: hidden) }
+            .map(\.startLine)
+    }
+
+    /// Returns the clamped ellipsis pill rectangle for a collapsed header line (exposed for regression testing).
+    func ellipsisIndicatorRect(forStartLine startLine: Int) -> NSRect? {
+        let lineRanges = MarkdownFoldAnalyzer.utf16LineRanges(in: string)
+        return headerGeometry(forStartLine: startLine, lineRanges: lineRanges)?.ellipsisRect
     }
 
     /// Returns the 1-based start line if `point` hits either a visible left gutter chevron
@@ -158,7 +255,7 @@ final class AntiMarkTextView: NSTextView {
             guard let rects = headerGeometry(forStartLine: region.startLine, lineRanges: lineRanges) else {
                 continue
             }
-            if y >= rects.lineRect.minY - 2 && y <= rects.lineRect.maxY + 2 {
+            if y >= rects.firstLineRect.minY - 2 && y <= rects.lastLineRect.maxY + 2 {
                 return region.startLine
             }
         }
@@ -166,7 +263,8 @@ final class AntiMarkTextView: NSTextView {
     }
 
     private struct HeaderGeometry {
-        let lineRect: NSRect
+        let firstLineRect: NSRect
+        let lastLineRect: NSRect
         let gutterHitRect: NSRect
         let chevronCenter: NSPoint
         let ellipsisRect: NSRect
@@ -176,43 +274,88 @@ final class AntiMarkTextView: NSTextView {
         guard let layoutManager else { return nil }
         let lineIdx = startLine - 1
         guard lineIdx >= 0, lineIdx < lineRanges.count else { return nil }
-        let charIndex = lineRanges[lineIdx].location
+        let lineRange = lineRanges[lineIdx]
         let totalUTF16 = (string as NSString).length
-        guard charIndex < totalUTF16 else { return nil }
+        guard lineRange.location < totalUTF16 else { return nil }
 
-        layoutManager.ensureLayout(forCharacterRange: NSRange(location: charIndex, length: 1))
-        let glyphIndex = layoutManager.glyphIndexForCharacter(at: charIndex)
-        guard glyphIndex < layoutManager.numberOfGlyphs else { return nil }
+        // Ensure layout covers the entire header line (including soft-wrapped fragments)
+        let safeEnsureLen = max(1, min(lineRange.length, totalUTF16 - lineRange.location))
+        layoutManager.ensureLayout(forCharacterRange: NSRange(location: lineRange.location, length: safeEnsureLen))
 
-        let usedRect = layoutManager.lineFragmentUsedRect(forGlyphAt: glyphIndex, effectiveRange: nil)
-        guard usedRect.height > 0 else { return nil }
+        let firstGlyphIndex = layoutManager.glyphIndexForCharacter(at: lineRange.location)
+        guard firstGlyphIndex < layoutManager.numberOfGlyphs else { return nil }
+        let firstUsed = layoutManager.lineFragmentUsedRect(forGlyphAt: firstGlyphIndex, effectiveRange: nil)
+        guard firstUsed.height > 0 else { return nil }
+
+        // Locate the last non-newline character of the header line so soft-wrapped headings place `⋯` at the real end
+        let ns = string as NSString
+        var lastVisibleCharIndex = lineRange.location
+        if lineRange.length > 0 {
+            let lineEndExclusive = min(lineRange.location + lineRange.length, totalUTF16)
+            var candidate = lineEndExclusive - 1
+            while candidate > lineRange.location {
+                let unit = ns.character(at: candidate)
+                if unit != 0x000A && unit != 0x000D {
+                    break
+                }
+                candidate -= 1
+            }
+            lastVisibleCharIndex = candidate
+        }
+        let lastGlyphIndex = min(
+            layoutManager.glyphIndexForCharacter(at: lastVisibleCharIndex),
+            max(0, layoutManager.numberOfGlyphs - 1)
+        )
+        let lastUsed = layoutManager.lineFragmentUsedRect(forGlyphAt: lastGlyphIndex, effectiveRange: nil)
+        let effectiveLastUsed = lastUsed.height > 0 ? lastUsed : firstUsed
 
         let origin = textContainerOrigin
-        let lineRect = NSRect(
-            x: origin.x + usedRect.minX,
-            y: origin.y + usedRect.minY,
-            width: usedRect.width,
-            height: usedRect.height
+        let firstLineRect = NSRect(
+            x: origin.x + firstUsed.minX,
+            y: origin.y + firstUsed.minY,
+            width: firstUsed.width,
+            height: firstUsed.height
         )
-        let gutterWidth = max(24, origin.x + 2)
-        let gutterHitRect = NSRect(x: 0, y: lineRect.minY - 1, width: gutterWidth, height: lineRect.height + 2)
-        let chevronCenter = NSPoint(x: max(12, origin.x - 12), y: lineRect.midY)
-        let ellipsisHeight = min(16.0, max(12.0, lineRect.height - 4.0))
+        let lastLineRect = NSRect(
+            x: origin.x + effectiveLastUsed.minX,
+            y: origin.y + effectiveLastUsed.minY,
+            width: effectiveLastUsed.width,
+            height: effectiveLastUsed.height
+        )
+
+        let gutterWidth = max(26, origin.x + 2)
+        let gutterHitRect = NSRect(
+            x: 0,
+            y: firstLineRect.minY - 2,
+            width: gutterWidth,
+            height: firstLineRect.height + 4
+        )
+        let chevronCenter = NSPoint(x: max(13, origin.x - 13), y: firstLineRect.midY)
+
+        // Clamp `⋯` pill inside the visible right edge of the editor so full-width lines NEVER clip it off-screen
+        let ellipsisWidth: CGFloat = 26
+        let ellipsisHeight = min(16.0, max(12.0, lastLineRect.height - 4.0))
+        let rightPadding: CGFloat = 8
+        let idealX = lastLineRect.maxX + 8
+        let maxAllowedX = max(origin.x, bounds.width - rightPadding - ellipsisWidth)
+        let clampedX = min(idealX, maxAllowedX)
+
         let ellipsisRect = NSRect(
-            x: lineRect.maxX + 8,
-            y: lineRect.midY - ellipsisHeight / 2.0,
-            width: 24,
+            x: clampedX,
+            y: lastLineRect.midY - ellipsisHeight / 2.0,
+            width: ellipsisWidth,
             height: ellipsisHeight
         )
         return HeaderGeometry(
-            lineRect: lineRect,
+            firstLineRect: firstLineRect,
+            lastLineRect: lastLineRect,
             gutterHitRect: gutterHitRect,
             chevronCenter: chevronCenter,
             ellipsisRect: ellipsisRect
         )
     }
 
-    private func drawFoldIndicators(in dirtyRect: NSRect) {
+    func drawFoldIndicators(in dirtyRect: NSRect) {
         guard !foldRegions.isEmpty else { return }
         let hidden = MarkdownFoldAnalyzer.hiddenLineRanges(in: foldRegions, collapsedStartLines: collapsedStartLines)
         let lineRanges = MarkdownFoldAnalyzer.utf16LineRanges(in: string)
@@ -224,17 +367,17 @@ final class AntiMarkTextView: NSTextView {
             }
             let combinedBand = NSRect(
                 x: 0,
-                y: geom.lineRect.minY - 2,
+                y: geom.firstLineRect.minY - 3,
                 width: bounds.width,
-                height: geom.lineRect.height + 4
+                height: (geom.lastLineRect.maxY - geom.firstLineRect.minY) + 6
             )
             guard combinedBand.intersects(dirtyRect) else { continue }
 
             let isCollapsed = collapsedStartLines.contains(region.startLine)
-            let isExpandedVisible = (cursorLine == region.startLine || hoveredFoldLine == region.startLine)
-            guard isCollapsed || isExpandedVisible else { continue }
+            let isEmphasized = (cursorLine == region.startLine || hoveredFoldLine == region.startLine)
 
-            drawChevron(at: geom.chevronCenter, collapsed: isCollapsed)
+            // Permanent Apple-Notes-style chevron on EVERY foldable heading & XML prompt tag
+            drawChevron(at: geom.chevronCenter, collapsed: isCollapsed, emphasized: isEmphasized)
 
             if isCollapsed {
                 drawCollapsedEllipsis(in: geom.ellipsisRect)
@@ -242,39 +385,51 @@ final class AntiMarkTextView: NSTextView {
         }
     }
 
-    private func drawChevron(at center: NSPoint, collapsed: Bool) {
+    private func drawChevron(at center: NSPoint, collapsed: Bool, emphasized: Bool) {
         let path = NSBezierPath()
-        let halfW: CGFloat = 3.6
-        let halfH: CGFloat = 3.2
+        path.lineWidth = collapsed ? 1.75 : 1.55
+        path.lineCapStyle = .round
+        path.lineJoinStyle = .round
+
         if collapsed {
-            // Right-pointing triangle (▸)
-            path.move(to: NSPoint(x: center.x - halfH + 0.5, y: center.y - halfW))
-            path.line(to: NSPoint(x: center.x + halfH + 0.5, y: center.y))
-            path.line(to: NSPoint(x: center.x - halfH + 0.5, y: center.y + halfW))
+            // Apple-Notes-style right chevron (`›`)
+            path.move(to: NSPoint(x: center.x - 2.2, y: center.y - 4.2))
+            path.line(to: NSPoint(x: center.x + 2.4, y: center.y))
+            path.line(to: NSPoint(x: center.x - 2.2, y: center.y + 4.2))
         } else {
-            // Down-pointing triangle (▾)
-            path.move(to: NSPoint(x: center.x - halfW, y: center.y - halfH + 0.5))
-            path.line(to: NSPoint(x: center.x + halfW, y: center.y - halfH + 0.5))
-            path.line(to: NSPoint(x: center.x, y: center.y + halfH + 0.5))
+            // Apple-Notes-style down chevron (`⌄`)
+            path.move(to: NSPoint(x: center.x - 4.2, y: center.y - 2.0))
+            path.line(to: NSPoint(x: center.x, y: center.y + 2.4))
+            path.line(to: NSPoint(x: center.x + 4.2, y: center.y - 2.0))
         }
-        path.close()
-        let color: NSColor = collapsed ? .controlAccentColor : .secondaryLabelColor
-        color.withAlphaComponent(collapsed ? 0.95 : 0.72).setFill()
-        path.fill()
+
+        let color: NSColor
+        if collapsed {
+            color = NSColor.controlAccentColor.withAlphaComponent(0.95)
+        } else if emphasized {
+            color = NSColor.secondaryLabelColor.withAlphaComponent(0.95)
+        } else {
+            color = NSColor.secondaryLabelColor.withAlphaComponent(0.55)
+        }
+        color.setStroke()
+        path.stroke()
     }
 
     private func drawCollapsedEllipsis(in rect: NSRect) {
         let pill = NSBezierPath(roundedRect: rect, xRadius: rect.height / 2, yRadius: rect.height / 2)
-        NSColor.quaternaryLabelColor.withAlphaComponent(0.35).setFill()
+        // Opaque backdrop ensures clean legibility even when clamped over the right edge of a full-width heading
+        NSColor.textBackgroundColor.setFill()
         pill.fill()
-        NSColor.separatorColor.withAlphaComponent(0.45).setStroke()
-        pill.lineWidth = 0.75
+        NSColor.quaternaryLabelColor.withAlphaComponent(0.42).setFill()
+        pill.fill()
+        NSColor.separatorColor.withAlphaComponent(0.55).setStroke()
+        pill.lineWidth = 0.85
         pill.stroke()
 
-        let dotRadius: CGFloat = 1.25
-        let dotColor = NSColor.secondaryLabelColor.withAlphaComponent(0.85)
+        let dotRadius: CGFloat = 1.3
+        let dotColor = NSColor.secondaryLabelColor.withAlphaComponent(0.9)
         dotColor.setFill()
-        for offset in [-4.5, 0.0, 4.5] as [CGFloat] {
+        for offset in [-4.8, 0.0, 4.8] as [CGFloat] {
             let dotRect = NSRect(
                 x: rect.midX + offset - dotRadius,
                 y: rect.midY - dotRadius,
@@ -355,7 +510,7 @@ struct MarkdownEditorView: NSViewRepresentable {
         textView.drawsBackground = true
         textView.backgroundColor = .textBackgroundColor
         textView.insertionPointColor = .controlAccentColor
-        textView.textContainerInset = NSSize(width: 28, height: 20)
+        textView.textContainerInset = NSSize(width: 30, height: 20)
         textView.font = Coordinator.baseFont
         textView.textColor = .labelColor
         textView.typingAttributes = Coordinator.baseTypingAttributes
@@ -504,7 +659,7 @@ struct MarkdownEditorView: NSViewRepresentable {
             let line = MarkdownLineMapper.lineNumber(atUTF16Offset: sel.location, in: source)
             if amTextView.cursorLine != line {
                 amTextView.cursorLine = line
-                amTextView.needsDisplay = true
+                amTextView.refreshFoldOverlayDisplay()
             }
             if !parent.controller.collapsedFoldLines.isEmpty {
                 parent.controller.revealRangeIfCollapsed(sel, in: source)
@@ -562,6 +717,7 @@ struct MarkdownEditorView: NSViewRepresentable {
                 }
             }
             textView.needsDisplay = true
+            textView.refreshFoldOverlayDisplay()
         }
 
         func syncFoldDecorationsIfNeeded(to textView: AntiMarkTextView) {

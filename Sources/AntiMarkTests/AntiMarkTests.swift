@@ -1350,11 +1350,42 @@ final class AntiMarkTests: XCTestCase {
         XCTAssertLessThan(collapsedHeight, expandedHeight - 20.0, "V16-E1: Folded body lines must collapse layout height (expanded=\(expandedHeight), collapsed=\(collapsedHeight))")
 
         // Verify left gutter hit-test resolves the collapsed header line (line 3)
+        // and permanent chevrons + overlay subview stay mounted above TextKit content views
+        XCTAssertTrue(textView.subviews.last === textView.foldOverlayView, "V16-E1: FoldIndicatorOverlayView must sit topmost above macOS TextKit subviews")
+        // Line 7 (<context>) sits inside collapsed line 3 (## Collapsible Section), so visible headers are [1, 3, 11]
+        XCTAssertEqual(textView.visibleFoldableStartLines(), [1, 3, 11], "V16-E1: All currently visible foldable headers must expose permanent chevrons")
+
         let lineRanges = MarkdownFoldAnalyzer.utf16LineRanges(in: initialText)
         let line3Glyph = layoutManager.glyphIndexForCharacter(at: lineRanges[2].location)
         let line3Rect = layoutManager.lineFragmentUsedRect(forGlyphAt: line3Glyph, effectiveRange: nil)
         let gutterPoint = NSPoint(x: 12, y: textView.textContainerOrigin.y + line3Rect.midY)
         XCTAssertEqual(textView.hitTestFoldControl(at: gutterPoint), 3, "V16-E1: Clicking left fold gutter must target line 3")
+
+        // Regression: Full-width heading reaching the right window edge MUST keep `⋯` pill clamped inside bounds & hittable
+        let fullWidthDoc = """
+        ### Fixture 3 - Notiz diverse Elemente, diverse Anhänge mit voller Zeilenbreite
+        Body line under full-width heading
+        ### Next
+        Tail
+        """
+        let narrowTextView = AntiMarkTextView(frame: NSRect(x: 0, y: 0, width: 420, height: 240))
+        narrowTextView.textContainer?.widthTracksTextView = true
+        narrowTextView.textContainerInset = NSSize(width: 30, height: 20)
+        narrowTextView.font = MarkdownEditorView.Coordinator.baseFont
+        narrowTextView.string = fullWidthDoc
+        narrowTextView.foldRegions = MarkdownFoldAnalyzer.regions(in: fullWidthDoc)
+        narrowTextView.collapsedStartLines = [1]
+        let clampedEllipsis = try XCTUnwrap(narrowTextView.ellipsisIndicatorRect(forStartLine: 1))
+        XCTAssertLessThanOrEqual(
+            clampedEllipsis.maxX,
+            narrowTextView.bounds.width,
+            "V16-E1 Regression: Collapsed `⋯` pill must NEVER clip beyond the right editor edge"
+        )
+        XCTAssertEqual(
+            narrowTextView.hitTestFoldControl(at: NSPoint(x: clampedEllipsis.midX, y: clampedEllipsis.midY)),
+            1,
+            "V16-E1 Regression: Clamped `⋯` pill must remain clickable"
+        )
 
         // 2. Search (`⌘G`) into hidden `targetAlpha` inside line 4 must auto-reveal line 3
         textView.setSelectedRange(NSRange(location: 0, length: 0))

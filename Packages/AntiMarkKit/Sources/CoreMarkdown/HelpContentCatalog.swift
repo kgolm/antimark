@@ -63,7 +63,7 @@ public enum HelpContentCatalog {
 
         ## Folding Sections & XML Prompt Blocks
         Keep long notes and AI prompt specifications readable with Apple-Notes-inspired section folding:
-        - **Headings (`#`–`######`) & Paired XML Blocks (`<tag>...</tag>`):** Move the cursor onto (or hover over) any heading or multi-line XML prompt tag to reveal the subtle chevron (`▾`) on the left margin. Click it — or press **`⌃⌥F`** / **`⌥⌘←`** / **`⌥⌘→`** — to collapse or expand the section.
+        - **Headings (`#`–`######`) & Paired XML Blocks (`<tag>...</tag>`):** Every heading and multi-line XML prompt tag permanently shows a subtle Apple-Notes-style chevron (`⌄` / `›`) in the left margin. Click it — or press **`⌃⌥F`** / **`⌥⌘←`** / **`⌥⌘→`** — to collapse or expand the section.
         - **Bidirectional Preview Sync:** Collapsed sections stay visibly marked (`▸` + `⋯`) in both the editor and the live preview, and can be toggled directly inside the preview pane as well.
         - **Pure View State:** Folding never alters your file bytes, never marks the document unsaved, and never adds Undo entries. Exports (PDF, DOCX, Pages, HTML, RTF) and `<documents>` bundles always include 100% of the document. Searching (`⌘G`) or jumping to a YAML hint inside a folded section automatically reveals it.
 
@@ -275,7 +275,7 @@ public enum HelpContentCatalog {
 
         ## Abschnitte & XML-Prompt-Blöcke einklappen
         Halte lange Notizen und KI-Prompt-Spezifikationen mit Apple-Notizen-inspiriertem Einklappen übersichtlich:
-        - **Überschriften (`#`–`######`) & gepaarte XML-Blöcke (`<tag>...</tag>`):** Setze den Cursor auf eine Überschrift bzw. ein mehrzeiliges XML-Tag (oder fahre mit der Maus darüber), um links den dezenten Klapp-Pfeil (`▾`) einzublenden. Per Klick oder über **`⌃⌥F`** / **`⌥⌘←`** / **`⌥⌘→`** klappst du den Bereich ein oder aus.
+        - **Überschriften (`#`–`######`) & gepaarte XML-Blöcke (`<tag>...</tag>`):** Jede Überschrift und jedes mehrzeilige XML-Tag zeigt links permanent einen dezenten Apple-Notizen-Klapp-Pfeil (`⌄` / `›`). Per Klick darauf (oder auf das `⋯`-Badge) sowie über **`⌃⌥F`** / **`⌥⌘←`** / **`⌥⌘→`** klappst du den Bereich ein oder aus.
         - **Bidirektionale Vorschau:** Eingeklappte Abschnitte werden sowohl im Editor als auch in der Live-Vorschau (`▸` + `⋯`) konsistent dargestellt und lassen sich auch direkt in der Vorschau umschalten.
         - **Reiner Ansichts-Zustand:** Einklappen verändert niemals den Dateiinhalt, setzt keinen „Ungesichert“-Status und erzeugt keine Undo-Schritte. Alle Exporte (PDF, DOCX, Pages, HTML, RTF) und `<documents>`-Bundles bleiben stets zu 100 % vollständig. Suchen (`⌘G`) oder ein YAML-Diagnose-Sprung in einen eingeklappten Bereich klappt diesen automatisch auf.
 

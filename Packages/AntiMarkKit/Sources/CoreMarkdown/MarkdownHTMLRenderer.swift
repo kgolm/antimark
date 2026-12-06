@@ -148,10 +148,10 @@ public struct MarkdownHTMLRenderer {
                     let toggleButton: String
                     let ellipsisSpan: String
                     if options.mode == .preview && options.enableFoldingControls && isMultiLine {
-                        let glyph = isCollapsed ? "&#9656;" : "&#9662;"
+                        let chevronSVG = Self.foldChevronSVG(collapsed: isCollapsed)
                         let expanded = isCollapsed ? "false" : "true"
-                        toggleButton = "<button type=\"button\" class=\"fold-toggle xml-fold-toggle\" data-fold-line=\"\(openLine)\" aria-expanded=\"\(expanded)\">\(glyph)</button>"
-                        ellipsisSpan = isCollapsed ? "<span class=\"fold-ellipsis\" aria-hidden=\"true\">&ctdot;</span>" : ""
+                        toggleButton = "<button type=\"button\" class=\"fold-toggle xml-fold-toggle\" data-fold-line=\"\(openLine)\" aria-expanded=\"\(expanded)\">\(chevronSVG)</button>"
+                        ellipsisSpan = isCollapsed ? "<button type=\"button\" class=\"fold-ellipsis\" data-fold-line=\"\(openLine)\" aria-label=\"Expand section\">&ctdot;</button>" : ""
                     } else {
                         toggleButton = ""
                         ellipsisSpan = ""
@@ -258,10 +258,10 @@ public struct MarkdownHTMLRenderer {
         if options.mode == .preview, options.enableFoldingControls, let startLine = heading.range?.lowerBound.line, foldableHeadingLines.contains(startLine) {
             let isCollapsed = options.collapsedStartLines.contains(startLine)
             let cls = isCollapsed ? "foldable-heading is-collapsed" : "foldable-heading"
-            let glyph = isCollapsed ? "&#9656;" : "&#9662;"
+            let chevronSVG = Self.foldChevronSVG(collapsed: isCollapsed)
             let expanded = isCollapsed ? "false" : "true"
-            let ellipsis = isCollapsed ? "<span class=\"fold-ellipsis\" aria-hidden=\"true\">&ctdot;</span>" : ""
-            return "<h\(level) class=\"\(cls)\"\(blockAttrs(heading))><button type=\"button\" class=\"fold-toggle\" data-fold-line=\"\(startLine)\" aria-expanded=\"\(expanded)\">\(glyph)</button><span class=\"heading-title\">\(inner)</span>\(ellipsis)</h\(level)>\n"
+            let ellipsis = isCollapsed ? "<button type=\"button\" class=\"fold-ellipsis\" data-fold-line=\"\(startLine)\" aria-label=\"Expand section\">&ctdot;</button>" : ""
+            return "<h\(level) class=\"\(cls)\"\(blockAttrs(heading))><button type=\"button\" class=\"fold-toggle\" data-fold-line=\"\(startLine)\" aria-expanded=\"\(expanded)\">\(chevronSVG)</button><span class=\"heading-title\">\(inner)</span>\(ellipsis)</h\(level)>\n"
         }
         return "<h\(level)\(blockAttrs(heading))>\(inner)</h\(level)>\n"
     }
@@ -518,6 +518,13 @@ public struct MarkdownHTMLRenderer {
             .replacingOccurrences(of: "'", with: "&#39;")
     }
 
+    private static func foldChevronSVG(collapsed: Bool) -> String {
+        if collapsed {
+            return "<svg class=\"fold-chevron\" viewBox=\"0 0 12 12\" width=\"11\" height=\"11\" fill=\"none\" aria-hidden=\"true\"><path d=\"M4.2 2.4L8.2 6L4.2 9.6\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>"
+        }
+        return "<svg class=\"fold-chevron\" viewBox=\"0 0 12 12\" width=\"11\" height=\"11\" fill=\"none\" aria-hidden=\"true\"><path d=\"M2.4 4.2L6 8.2L9.6 4.2\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>"
+    }
+
     private static let appleTagRegex: NSRegularExpression? = try? NSRegularExpression(
         pattern: #"(^|[\s(])(#[A-Za-zÀ-ÖØ-öø-ÿ0-9_-]+)"#,
         options: []
@@ -589,7 +596,7 @@ public struct MarkdownHTMLRenderer {
     .markdown-body {
         max-width: 820px;
         margin: 0 auto;
-        padding: 24px 28px 64px;
+        padding: 24px 28px 64px 34px;
         word-wrap: break-word;
     }
     h1, h2, h3, h4, h5, h6 {
@@ -809,29 +816,33 @@ public struct MarkdownHTMLRenderer {
     .foldable-heading {
         position: relative;
         display: flex;
-        align-items: baseline;
+        align-items: center;
         gap: 6px;
+    }
+    .foldable-heading .heading-title {
+        min-width: 0;
     }
     .fold-toggle {
         appearance: none;
         -webkit-appearance: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
         border: none;
         background: transparent;
         color: var(--fg-secondary);
-        font-size: 0.72em;
-        line-height: 1;
-        padding: 2px 3px;
-        margin-left: -20px;
+        padding: 2px;
+        margin-left: -22px;
         width: 16px;
+        height: 16px;
         cursor: pointer;
-        opacity: 0;
+        opacity: 0.55;
         transition: opacity 0.14s ease, color 0.14s ease;
         flex-shrink: 0;
     }
     .foldable-heading:hover .fold-toggle,
-    .foldable-heading.is-collapsed .fold-toggle,
     .fold-toggle:focus-visible {
-        opacity: 0.92;
+        opacity: 1;
     }
     .foldable-heading.is-collapsed .fold-toggle,
     .xml-prompt-block.is-collapsed .xml-fold-toggle {
@@ -845,10 +856,10 @@ public struct MarkdownHTMLRenderer {
     }
     .xml-fold-toggle {
         margin-left: 0;
-        width: auto;
-        font-size: 11px;
-        padding: 0 2px;
-        opacity: 0.45;
+        width: 16px;
+        height: 16px;
+        padding: 1px;
+        opacity: 0.65;
     }
     .xml-prompt-header:hover .xml-fold-toggle {
         opacity: 1;
@@ -860,8 +871,12 @@ public struct MarkdownHTMLRenderer {
         border-bottom: none;
     }
     .fold-ellipsis {
+        appearance: none;
+        -webkit-appearance: none;
         display: inline-flex;
         align-items: center;
+        flex-shrink: 0;
+        cursor: pointer;
         font-size: 0.68em;
         font-weight: 600;
         color: var(--fg-secondary);
@@ -872,6 +887,10 @@ public struct MarkdownHTMLRenderer {
         margin-left: 4px;
         line-height: 1.45;
         vertical-align: middle;
+    }
+    .fold-ellipsis:hover {
+        border-color: var(--accent);
+        color: var(--fg);
     }
     """
 
@@ -931,7 +950,7 @@ public struct MarkdownHTMLRenderer {
         }
     });
     document.addEventListener('click', function(event) {
-        const btn = event.target && event.target.closest ? event.target.closest('.fold-toggle') : null;
+        const btn = event.target && event.target.closest ? event.target.closest('.fold-toggle, .fold-ellipsis') : null;
         if (btn) {
             const line = parseInt(btn.getAttribute('data-fold-line'), 10);
             if (!isNaN(line) && window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.antimark) {
