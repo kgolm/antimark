@@ -5,9 +5,9 @@
 - **App-Version in `Info.plist` (App & Share Extension):** `1.7.0` (Build `8`, Copyright `© 2026 Kilian Golm`)
 - **Build- / Teststatus:**
   - `./scripts/verify.sh`: **GRÜN** (0 eigene Warnings/Errors)
-  - `swift test --package-path Packages/AntiMarkKit`: **GRÜN** (`CoreMarkdownTests` 32/32 inkl. V17-S2; `DocumentIOTests` 26/26 inkl. V17-S1/S2)
-  - `xcodebuild test`: **GRÜN** (`AntiMarkTests` 31/31 inkl. V17-S3/S4/B1; `AntiMarkUITests` 2/2 inkl. Dual-Locale EN & DE `V17-U1`)
-  - **Gesamt:** 91/91 automatisierte Tests grün
+  - `swift test --package-path Packages/AntiMarkKit`: **GRÜN** (`CoreMarkdownTests` 32/32 inkl. V17-S2; `DocumentIOTests` 27/27 inkl. V17-S1/S2/A1)
+  - `xcodebuild test`: **GRÜN** (`AntiMarkTests` 32/32 inkl. V17-S3/S4/B1/A1; `AntiMarkUITests` 2/2 inkl. Dual-Locale EN & DE `V17-U1`)
+  - **Gesamt:** 93/93 automatisierte Tests grün
 
 ## Abgeschlossene Meilensteine
 - [x] **V1.0 MVP + App-Icon + Verification-Harness (`b57175e`, formal abgenommen)**
@@ -21,7 +21,7 @@
   - `SPEC.md` (Abschnitt 9), `DECISIONS.md` (ADR-014), `README.md` & `docs/PORTABILITY.md` aktualisiert.
   - **Core & IO (`CoreMarkdown`, `DocumentIO`):** `SharePayloadNormalizer` (verlustfreie Raw-Markdown-Übernahme, HTML-/Web-URL-Normalisierung, Dateinamen-Ableitung), `ShareHandoffStore` (sandbox- & ad-hoc-kompatibler JSON-Staging-Handoff via `antimark://share?file=...` mit Path-Traversal-Schutz ohne App-Group-Zwang), `IncomingFileClassifier` sowie `OutgoingShareStagingStore` (schützt temporäre Share-Dateien für asynchrone Ziel-Apps wie Mail/AirDrop/Notizen und räumt abgebrochene/veraltete Sessions sauber auf).
   - **Eingehende Share Extension (`AntiMarkShareExtension.appex` + `ShareHandoffCoordinator`):** Deklarativ über `project.yml` eingebettet (`Contents/PlugIns/`, `app-sandbox = true`, Version `1.7.0` / Build `8`, EN *Share to AntiMark* / DE *An AntiMark senden*). Direkte 1-Klick-Übergabe via `await NSWorkspace.shared.open(_:configuration:)` + `kAEGetURL`/`application(_:open:)`/`.onOpenURL` (dedupliziert) + `os.Logger` + lokalisierter Fehler-UI (EN/DE). Unterstützt Plain Text, Markdown, HTML, RTF, Apple-Notizen-`flat-RTFD`/RTFD, formatierten `attributedContentText`, Web-URLs (bevorzugt Notiztext vor `icloud.com/notes`-Link bzw. ergänzt lokalisierten *Kopie senden*-Hinweis), direkte `com.adobe.pdf`-Daten sowie Finder-Dateien (`.md`/`.mdc`/`.prompt`/`.txt` direkt im Original; `.pdf` via `PDFKit`; `.docx`/`.pages`/`.html`/`.rtf` über den Import-Save-Dialog).
-  - **Ausgehendes Share Sheet (`OutgoingShareService`):** Menü *Ablage → Teilen* (*File → Share*) & Toolbar-Button (`square.and.arrow.up`) mit 7 Formaten (Markdown-Text, `.md`-Datei, Rich Text/HTML ohne Frontmatter, `.pdf`, `.docx`, `.pages`, `.xml`) über `NSSharingServicePicker`.
+  - **Ausgehendes Share Sheet (`OutgoingShareService` + `ICloudDriveLocator`):** Menü *Ablage → Teilen* (*File → Share*) & Toolbar-Button (`square.and.arrow.up`) mit 7 Formaten (Markdown-Text, `.md`-Datei, Rich Text/HTML ohne Frontmatter, `.pdf`, `.docx`, `.pages`, `.xml`) über `NSSharingServicePicker`, ergänzt um die direkten Untermenüs **In Standard-App öffnen** (`NSWorkspace.shared.open`, mit Prüfung auf fehlende Ziel-App und sicherem Staging-Erhalt) und **In iCloud Drive sichern…** (vorbelegter iCloud-Drive-Pfad mit automatischem lokalen Fallback und Staging-Cleanup nach Kopie) für `.pdf`, `.docx`, `.pages` und `.xml`.
   - **Hilfe & Tests:** Zweisprachige Hilfe (EN/DE) inkl. einmaligem Aktivierungs-Hinweis unter *Systemeinstellungen → Allgemein → Anmeldeobjekte & Erweiterungen → Teilen* ergänzt; komplette Vorab-Testmatrix **V17-S1–S4**, **V17-B1** und **V17-U1** grün in `./scripts/verify.sh`.
 
 ## Nächste Arbeitsschritte
@@ -32,4 +32,4 @@
 2. **Release-Zyklus nach Abnahme:** Merge von `feat/v1.7-macos-share-sheet` nach `main`, Release-Build nach `/Applications/AntiMark.app` installieren und als `v1.7.0` taggen.
 
 ## Offene Fragen / Blocker
-- Keine – alle 91/91 automatisierten Tests sind grün.
+- Keine – alle 93/93 automatisierten Tests sind grün.

@@ -106,6 +106,12 @@ struct ContentView: View {
                 shareDocument: { format in
                     controller.shareDocument(format: format, documentText: document.text, fileURL: fileURL)
                 },
+                openExportedArtifactInDefaultApp: { format in
+                    controller.openExportedArtifactInDefaultApp(format: format, documentText: document.text, fileURL: fileURL)
+                },
+                saveExportedArtifactToICloudDrive: { format in
+                    controller.saveExportedArtifactToICloudDrive(format: format, documentText: document.text, fileURL: fileURL)
+                },
                 exportAgentContextBundle: {
                     controller.exportAgentContextBundle(fileURL: fileURL)
                 },
@@ -274,6 +280,40 @@ struct ContentView: View {
                 controller.shareDocument(format: .agentXML, documentText: document.text, fileURL: fileURL)
             } label: {
                 Label(OutgoingShareFormat.agentXML.localizedTitle, systemImage: OutgoingShareFormat.agentXML.systemImage)
+            }
+
+            Divider()
+
+            Menu {
+                ForEach(ExportedArtifactFormat.allCases) { artifactFormat in
+                    Button {
+                        controller.openExportedArtifactInDefaultApp(
+                            format: artifactFormat,
+                            documentText: document.text,
+                            fileURL: fileURL
+                        )
+                    } label: {
+                        Label(artifactFormat.localizedTitle, systemImage: artifactFormat.systemImage)
+                    }
+                }
+            } label: {
+                Label(L10n.string("menu.file.share.openInDefaultApp"), systemImage: "arrow.up.forward.app")
+            }
+
+            Menu {
+                ForEach(ExportedArtifactFormat.allCases) { artifactFormat in
+                    Button {
+                        controller.saveExportedArtifactToICloudDrive(
+                            format: artifactFormat,
+                            documentText: document.text,
+                            fileURL: fileURL
+                        )
+                    } label: {
+                        Label(artifactFormat.localizedSaveTitle, systemImage: artifactFormat.systemImage)
+                    }
+                }
+            } label: {
+                Label(L10n.string("menu.file.share.saveToICloud"), systemImage: "icloud.and.arrow.up")
             }
         } label: {
             Image(systemName: "square.and.arrow.up")

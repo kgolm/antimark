@@ -194,7 +194,9 @@ final class AntiMarkUITests: XCTestCase {
             "PDF (.pdf)…",
             "Word Document (.docx)…",
             "Apple Pages (.pages)…",
-            "Agent Context Bundle (.xml)…"
+            "Agent Context Bundle (.xml)…",
+            "Open in Default App",
+            "Save to iCloud Drive…"
         ] {
             XCTAssertTrue(shareChildTitlesEn.contains(expected), "V17-U1 (EN): Missing Share format '\(expected)'; found: \(shareChildTitlesEn)")
         }
@@ -333,10 +335,14 @@ final class AntiMarkUITests: XCTestCase {
             "PDF (.pdf)…",
             "Word-Dokument (.docx)…",
             "Apple Pages (.pages)…",
-            "Agent-Kontext-Bundle (.xml)…"
+            "Agent-Kontext-Bundle (.xml)…",
+            "In Standard-App öffnen",
+            "In iCloud Drive sichern…"
         ] {
             XCTAssertTrue(shareChildTitlesDe.contains(expected), "V17-U1 (DE): Missing Share format '\(expected)'; found: \(shareChildTitlesDe)")
         }
+        XCTAssertFalse(shareChildTitlesDe.contains("Open in Default App"), "V17-U1 (DE): English 'Open in Default App' leaked into German Teilen menu")
+        XCTAssertFalse(shareChildTitlesDe.contains("Save to iCloud Drive…"), "V17-U1 (DE): English 'Save to iCloud Drive…' leaked into German Teilen menu")
         XCTAssertFalse(shareChildTitlesDe.contains("Markdown File (.md)…"), "V17-U1 (DE): English Share label leaked into German Teilen menu")
         XCTAssertFalse(shareChildTitlesDe.contains { $0.hasPrefix("menu.") }, "V17-U1 (DE): Unlocalized key leaked into Teilen menu")
         app.typeKey(.escape, modifierFlags: [])

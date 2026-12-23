@@ -153,6 +153,7 @@ public enum HelpContentCatalog {
           - Shared `.docx`, `.pages`, `.html`, and `.rtf` files launch the standard import dialog; shared `.pdf` files open directly as extracted plain-text Markdown via `PDFKit`.
           - *First-time setup:* Enable **Share to AntiMark** once under *System Settings → General → Login Items & Extensions → Sharing*.
         - **Share from AntiMark (Outgoing *File → Share* & Toolbar Button):** Click the **Share** icon (`square.and.arrow.up`) in the toolbar or choose *File → Share* to hand off your document to Apple Notes, Mail, AirDrop, Pages, or Messages in 7 explicit formats: **Markdown (Text)** (active selection or full document), **Markdown File (`.md`)**, **Rich Text / HTML** (without YAML frontmatter), **PDF**, **DOCX**, **Apple Pages**, or **Agent Context Bundle (`.xml`)**.
+        - **Quick Artifact Handoff (*Open in Default App* & *Save to iCloud Drive…*):** Directly inside the *File → Share* and toolbar Share menus, exported artifacts (`.pdf`, `.docx`, `.pages`, `.xml`) can also be opened immediately in their default macOS application (Preview, Word, Pages, etc.) or saved directly via a pre-targeted **iCloud Drive** save panel (automatically falling back to a local folder if iCloud Drive is unavailable).
         """
     )
 
@@ -375,6 +376,7 @@ public enum HelpContentCatalog {
           - Geteilte `.docx`-, `.pages`-, `.html`- und `.rtf`-Dateien starten den gewohnten Import-Dialog; geteilte `.pdf`-Dateien werden per `PDFKit` direkt als neues Markdown-Dokument geöffnet.
           - *Einmalige Aktivierung:* Aktiviere **An AntiMark senden** einmalig unter *Systemeinstellungen → Allgemein → Anmeldeobjekte & Erweiterungen → Teilen*.
         - **Aus AntiMark teilen (Ausgehendes *Ablage → Teilen* & Toolbar-Button):** Nutze das **Teilen**-Symbol (`square.and.arrow.up`) in der Symbolleiste oder *Ablage → Teilen*, um Inhalte direkt an Apple Notizen, Mail, AirDrop, Pages oder Nachrichten zu senden – wählbar in 7 Formaten: **Markdown (Text)** (Auswahl oder Gesamtdokument), **Markdown-Datei (`.md`)**, **Rich Text / HTML** (ohne YAML-Frontmatter), **PDF**, **DOCX**, **Apple Pages** oder **Agent-Kontext-Bundle (`.xml`)**.
+        - **Direkt-Aktionen für Artefakte (*In Standard-App öffnen* & *In iCloud Drive sichern…*):** Direkt im Menü *Ablage → Teilen* und im Toolbar-Teilen-Menü lassen sich erzeugte `.pdf`-, `.docx`-, `.pages`- und `.xml`-Artefakte ohne Umweg in ihrer macOS-Standard-App öffnen oder über einen auf **iCloud Drive** vorbelegten Speicher-Dialog ablegen (mit automatischem Fallback auf einen lokalen Ordner, falls iCloud Drive nicht verfügbar ist).
         """
     )
 

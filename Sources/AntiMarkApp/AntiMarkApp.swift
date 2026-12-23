@@ -123,6 +123,26 @@ struct AntiMarkApp: App {
                         editorActions?.shareDocument(.agentXML)
                     }
                     .disabled(editorActions == nil)
+
+                    Divider()
+
+                    Menu(L10n.string("menu.file.share.openInDefaultApp")) {
+                        ForEach(ExportedArtifactFormat.allCases) { artifactFormat in
+                            Button(artifactFormat.localizedTitle) {
+                                editorActions?.openExportedArtifactInDefaultApp(artifactFormat)
+                            }
+                            .disabled(editorActions == nil)
+                        }
+                    }
+
+                    Menu(L10n.string("menu.file.share.saveToICloud")) {
+                        ForEach(ExportedArtifactFormat.allCases) { artifactFormat in
+                            Button(artifactFormat.localizedSaveTitle) {
+                                editorActions?.saveExportedArtifactToICloudDrive(artifactFormat)
+                            }
+                            .disabled(editorActions == nil)
+                        }
+                    }
                 }
 
                 Button(L10n.string("menu.file.revealAttachments")) {

@@ -1431,4 +1431,42 @@ struct DocumentIOTests {
         let binURL = base.appendingPathComponent("blob.bin")
         #expect(IncomingFileClassifier.classify(fileURL: binURL) == .unsupported(fileExtension: "bin", filename: "blob.bin"))
     }
+
+    @Test("V17-A1 (IO): ICloudDriveLocator resolves existing iCloud Drive directory and falls back cleanly when unavailable")
+    func iCloudDriveLocatorFallbackV17A1() throws {
+        let workspace = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: workspace) }
+
+        let fakeICloudDir = workspace.appendingPathComponent("com~apple~CloudDocs", isDirectory: true)
+        let localFallbackDir = workspace.appendingPathComponent("LocalProject", isDirectory: true)
+        try FileManager.default.createDirectory(at: localFallbackDir, withIntermediateDirectories: true)
+
+        // 1. Negative Assertion: nonexistent iCloud Drive directory falls back to existing local directory
+        let missingResolution = ICloudDriveLocator.resolveDirectory(
+            iCloudDriveURL: fakeICloudDir,
+            fallbackDirectoryURL: localFallbackDir
+        )
+        #expect(missingResolution == .unavailable(fallbackDirectory: localFallbackDir))
+        #expect(missingResolution.isICloudAvailable == false)
+        #expect(missingResolution.directoryURL == localFallbackDir)
+
+        // 2. Negative Assertion: regular file at iCloud path is NOT treated as an available directory
+        let fileInsteadOfDir = workspace.appendingPathComponent("not-a-directory")
+        try Data("stub".utf8).write(to: fileInsteadOfDir)
+        let fileResolution = ICloudDriveLocator.resolveDirectory(
+            iCloudDriveURL: fileInsteadOfDir,
+            fallbackDirectoryURL: localFallbackDir
+        )
+        #expect(fileResolution == .unavailable(fallbackDirectory: localFallbackDir))
+
+        // 3. Existing iCloud Drive directory resolves as `.available`
+        try FileManager.default.createDirectory(at: fakeICloudDir, withIntermediateDirectories: true)
+        let availableResolution = ICloudDriveLocator.resolveDirectory(
+            iCloudDriveURL: fakeICloudDir,
+            fallbackDirectoryURL: localFallbackDir
+        )
+        #expect(availableResolution == .available(fakeICloudDir))
+        #expect(availableResolution.isICloudAvailable == true)
+        #expect(availableResolution.directoryURL == fakeICloudDir)
+    }
 }

@@ -1160,12 +1160,16 @@ struct CoreMarkdownV16Tests {
         )
         #expect(stem == "Projekt A B Überblick")
 
-        // 5. Bilingual Help documents incoming & outgoing Share Sheet offline
+        // 5. Bilingual Help documents incoming & outgoing Share Sheet + Open in Default App / Save to iCloud Drive offline
         let enHelp = HelpContentCatalog.topics(for: .english).map(\.markdown).joined(separator: "\n")
         let deHelp = HelpContentCatalog.topics(for: .german).map(\.markdown).joined(separator: "\n")
         #expect(enHelp.contains("macOS Share Sheet"))
         #expect(enHelp.contains("Share to AntiMark"))
+        #expect(enHelp.contains("Open in Default App"))
+        #expect(enHelp.contains("Save to iCloud Drive"))
         #expect(deHelp.contains("macOS-Teilen-Menü"))
         #expect(deHelp.contains("An AntiMark senden"))
+        #expect(deHelp.contains("In Standard-App öffnen"))
+        #expect(deHelp.contains("In iCloud Drive sichern"))
     }
 }

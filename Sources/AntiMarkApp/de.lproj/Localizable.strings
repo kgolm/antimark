@@ -21,6 +21,12 @@
 "menu.file.share.docx" = "Word-Dokument (.docx)…";
 "menu.file.share.pages" = "Apple Pages (.pages)…";
 "menu.file.share.agentXML" = "Agent-Kontext-Bundle (.xml)…";
+"menu.file.share.openInDefaultApp" = "In Standard-App öffnen";
+"menu.file.share.saveToICloud" = "In iCloud Drive sichern…";
+"menu.file.share.artifact.pdf" = "PDF (.pdf)";
+"menu.file.share.artifact.docx" = "Word-Dokument (.docx)";
+"menu.file.share.artifact.pages" = "Apple Pages (.pages)";
+"menu.file.share.artifact.agentXML" = "Agent-Kontext-Bundle (.xml)";
 "menu.file.revealAttachments" = "Attachments im Finder zeigen";
 
 /* Edit & Find Menu */
@@ -103,6 +109,9 @@
 "status.copiedXML.format" = "XML kopiert · %@";
 "status.copiedXMLBundle.format" = "XML kopiert (%d Dateien · %@)";
 "status.savedXMLBundle.format" = "XML gesichert (%d Dateien · %@)";
+"status.openedInApp.format" = "In %@ geöffnet";
+"status.savedToICloud.format" = "In iCloud Drive gesichert: %@";
+"status.savedLocally.format" = "Gesichert: %@";
 
 /* Search & Replace Bar */
 "search.placeholder" = "In Markdown suchen…";
@@ -197,3 +206,13 @@
 "share.incoming.unsupported.format" = "AntiMark kann '%@' (%@) weder öffnen noch importieren. Unterstützte Formate: .md, .mdc, .prompt, .txt, .docx, .pages, .html, .rtf und .pdf.";
 "share.outgoing.progress.format" = "Bereite %@ zum Teilen vor…";
 "share.outgoing.failed.format" = "Dokument konnte nicht zum Teilen vorbereitet werden: %@";
+"share.openDefaultApp.progress.format" = "Öffne %@ in Standard-App…";
+"share.openDefaultApp.noApp.format" = "Es ist keine macOS-Standard-App zum Öffnen von '%@'-Dateien konfiguriert.";
+"share.openDefaultApp.failed.format" = "Exportierte Datei konnte nicht in der Standard-App geöffnet werden: %@";
+"share.openDefaultApp.failedApp.format" = "Exportierte Datei konnte nicht in %@ geöffnet werden: %@";
+"share.iCloud.saveTitle.format" = "%@ in iCloud Drive sichern";
+"share.iCloud.saveMessage" = "Wähle einen Zielordner in iCloud Drive für die exportierte Datei.";
+"share.iCloud.fallbackTitle.format" = "%@ sichern";
+"share.iCloud.fallbackMessage" = "iCloud Drive ist auf diesem Mac derzeit nicht verfügbar – es wird stattdessen ein lokaler Ordner verwendet.";
+"share.iCloud.progress.format" = "Sichere %@…";
+"share.iCloud.failed.format" = "Exportierte Datei konnte nicht gesichert werden: %@";

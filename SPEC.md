@@ -127,6 +127,9 @@ Entwicklung einer nativen, produktionstauglichen macOS-Anwendung namens **AntiMa
     5. **Word-Dokument (`.docx`)** – erzeugt über `PandocExportAdapter` (inkl. gemerkter `--reference-doc`-Vorlage aus `ExportPreferencesStore`).
     6. **Apple Pages (`.pages`)** – erzeugt über `PagesExportAdapter`.
     7. **Agent-Kontext-Bundle (`.xml`)** – aktuelles Dokument als `<documents>`-XML-Datei (`AgentContextBundleBuilder`).
+  - **Direkt-Aktionen für exportierte Artefakte (`.pdf`, `.docx`, `.pages`, `.xml`):** Ohne den nativen `NSSharingServicePicker` zu verfremden, bieten *Ablage → Teilen* und das Toolbar-Teilen-Menü zusätzlich zwei Untermenüs:
+    - **In Standard-App öffnen (*Open in Default App*):** Erzeugt das Artefakt im sicheren Staging-Ordner, prüft die konfigurierte Standard-App (`NSWorkspace.shared.urlForApplication(toOpen:)`) und öffnet es über `NSWorkspace.shared.open` (ohne vorzeitige Löschung; Alters-Cleanup über `OutgoingShareStagingStore`). Fehlt eine Standard-App, erscheint eine klare lokalisierte Fehlermeldung.
+    - **In iCloud Drive sichern… (*Save to iCloud Drive…*):** Öffnet ein auf `~/Library/Mobile Documents/com~apple~CloudDocs` vorbelegtes `NSSavePanel` (mit sauberem Fallback auf lokalen Ordner + Hinweis, falls iCloud Drive nicht verfügbar ist), erzeugt das Artefakt zunächst im Staging und kopiert es atomar ans Ziel, bevor die Staging-Session aufgeräumt wird.
   - **Sicherer Staging-Lifecycle für asynchrone Ziel-Apps:** Temporär erzeugte Share-Dateien werden bei Abbruch des Pickers sofort entfernt, bei gewähltem Share-Dienst jedoch bewusst nicht vorzeitig gelöscht, damit asynchrone Empfänger (Mail, AirDrop, Apple Notizen) die Dateien zuverlässig lesen können; ältere Staging-Ordner werden beim App-Start / zeitbasiert bereinigt.
   - Fehlende externe Tools (`pandoc`, Apple Pages) zeigen die bekannten lokalisierten Hinweisdialoge statt stillem Scheitern.
 - **Lokalisierung, Hilfe, Versionierung & Qualitätssicherung:**

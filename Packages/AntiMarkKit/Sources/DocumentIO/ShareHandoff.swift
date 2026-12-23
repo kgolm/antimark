@@ -455,3 +455,69 @@ public struct OutgoingShareStagingStore: Sendable {
         return removed
     }
 }
+
+/// Resolves the user's local macOS iCloud Drive folder (`~/Library/Mobile Documents/com~apple~CloudDocs`)
+/// with a deterministic fallback to a local directory when iCloud Drive is unavailable or signed out.
+public struct ICloudDriveLocator: Sendable {
+    public enum Resolution: Sendable, Equatable {
+        case available(URL)
+        case unavailable(fallbackDirectory: URL)
+
+        public var directoryURL: URL {
+            switch self {
+            case .available(let url): return url
+            case .unavailable(let fallback): return fallback
+            }
+        }
+
+        public var isICloudAvailable: Bool {
+            if case .available = self { return true }
+            return false
+        }
+    }
+
+    public static func defaultICloudDriveURL(
+        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
+    ) -> URL {
+        homeDirectory
+            .appendingPathComponent("Library", isDirectory: true)
+            .appendingPathComponent("Mobile Documents", isDirectory: true)
+            .appendingPathComponent("com~apple~CloudDocs", isDirectory: true)
+    }
+
+    public static func defaultLocalFallbackURL(
+        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
+    ) -> URL {
+        let docs = homeDirectory.appendingPathComponent("Documents", isDirectory: true)
+        var isDir: ObjCBool = false
+        if FileManager.default.fileExists(atPath: docs.path, isDirectory: &isDir), isDir.boolValue {
+            return docs
+        }
+        return homeDirectory
+    }
+
+    /// Checks whether `iCloudDriveURL` exists as a readable directory; otherwise returns `.unavailable`
+    /// with a valid local fallback directory so `NSSavePanel` never targets a missing folder.
+    public static func resolveDirectory(
+        iCloudDriveURL: URL? = nil,
+        fallbackDirectoryURL: URL? = nil,
+        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
+    ) -> Resolution {
+        let candidate = iCloudDriveURL ?? defaultICloudDriveURL(homeDirectory: homeDirectory)
+        var isDir: ObjCBool = false
+        if FileManager.default.fileExists(atPath: candidate.path, isDirectory: &isDir), isDir.boolValue {
+            return .available(candidate)
+        }
+
+        if let fallbackDirectoryURL {
+            var fallbackIsDir: ObjCBool = false
+            if FileManager.default.fileExists(atPath: fallbackDirectoryURL.path, isDirectory: &fallbackIsDir),
+               fallbackIsDir.boolValue {
+                return .unavailable(fallbackDirectory: fallbackDirectoryURL)
+            }
+        }
+
+        return .unavailable(fallbackDirectory: defaultLocalFallbackURL(homeDirectory: homeDirectory))
+    }
+}
+

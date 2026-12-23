@@ -2,6 +2,111 @@ import AppKit
 import CoreMarkdown
 import DocumentIO
 import Foundation
+import UniformTypeIdentifiers
+
+/// Exported artifact formats supporting direct *Open in Default App* and *Save to iCloud Drive…* actions
+/// alongside the native `NSSharingServicePicker`.
+enum ExportedArtifactFormat: String, CaseIterable, Identifiable, Sendable {
+    case pdf
+    case docx
+    case pages
+    case agentXML
+
+    var id: String { rawValue }
+
+    var shareFormat: OutgoingShareFormat {
+        switch self {
+        case .pdf: return .pdf
+        case .docx: return .docx
+        case .pages: return .pages
+        case .agentXML: return .agentXML
+        }
+    }
+
+    var fileExtension: String {
+        switch self {
+        case .pdf: return "pdf"
+        case .docx: return "docx"
+        case .pages: return "pages"
+        case .agentXML: return "xml"
+        }
+    }
+
+    var utType: UTType {
+        switch self {
+        case .pdf: return .pdf
+        case .docx: return .docxDocument
+        case .pages: return .pagesDocument
+        case .agentXML: return .xml
+        }
+    }
+
+    var localizedTitle: String {
+        switch self {
+        case .pdf: return L10n.string("menu.file.share.artifact.pdf")
+        case .docx: return L10n.string("menu.file.share.artifact.docx")
+        case .pages: return L10n.string("menu.file.share.artifact.pages")
+        case .agentXML: return L10n.string("menu.file.share.artifact.agentXML")
+        }
+    }
+
+    var localizedSaveTitle: String {
+        switch self {
+        case .pdf: return L10n.string("menu.file.share.pdf")
+        case .docx: return L10n.string("menu.file.share.docx")
+        case .pages: return L10n.string("menu.file.share.pages")
+        case .agentXML: return L10n.string("menu.file.share.agentXML")
+        }
+    }
+
+    var systemImage: String { shareFormat.systemImage }
+
+    func suggestedFilename(for markdown: String, sourceDocumentURL: URL?) -> String {
+        let stem = SharePayloadNormalizer.suggestedFilenameStem(
+            for: markdown,
+            sourceURL: sourceDocumentURL,
+            fallback: "Untitled"
+        )
+        if self == .agentXML {
+            return "\(stem)-context.xml"
+        }
+        return "\(stem).\(fileExtension)"
+    }
+}
+
+/// Errors specific to opening an exported artifact in its default macOS app.
+enum OutgoingArtifactActionError: Error, LocalizedError, Equatable {
+    case noDefaultApplication(fileExtension: String)
+    case openFailed(appName: String?, underlyingDescription: String)
+
+    var errorDescription: String? {
+        switch self {
+        case .noDefaultApplication(let ext):
+            return L10n.format("share.openDefaultApp.noApp.format", ".\(ext)")
+        case .openFailed(let appName, let detail):
+            if let appName, !appName.isEmpty {
+                return L10n.format("share.openDefaultApp.failedApp.format", appName, detail)
+            }
+            return L10n.format("share.openDefaultApp.failed.format", detail)
+        }
+    }
+}
+
+/// Result returned after opening a staged artifact in its default macOS application.
+struct OpenedArtifactResult: Equatable, Sendable {
+    let stagedSession: OutgoingShareStagingStore.StagedSession
+    let defaultApplicationURL: URL
+    let defaultApplicationName: String
+}
+
+/// Configuration for the *Save to iCloud Drive…* `NSSavePanel` (with automatic local fallback).
+struct ICloudSavePanelConfiguration: Equatable, Sendable {
+    let initialDirectoryURL: URL
+    let isUsingICloudDrive: Bool
+    let suggestedFilename: String
+    let title: String
+    let message: String
+}
 
 /// Supported outgoing formats offered in *File → Share* (*Ablage → Teilen*) and the toolbar Share menu.
 enum OutgoingShareFormat: String, CaseIterable, Identifiable, Sendable {
@@ -333,6 +438,219 @@ final class OutgoingShareService: NSObject, NSSharingServicePickerDelegate {
     ) {
         if didCancel, let session = stagedSession {
             stagingStore.cancelSession(session)
+        }
+    }
+
+    // MARK: - Open Exported Artifact in Default App
+
+    /// Generates an exported artifact into `OutgoingShareStagingStore`, verifies a default handler app
+    /// exists, and opens it via `NSWorkspace.shared.open(_:configuration:)`.
+    /// The staged file is intentionally preserved on disk after opening so the target application
+    /// can read and keep the file open safely until the age-based staging cleanup runs.
+    func openArtifactInDefaultApp(
+        format: ExportedArtifactFormat,
+        markdown: String,
+        sourceDocumentURL: URL? = nil,
+        defaultAppResolver: @MainActor (URL) -> URL? = { NSWorkspace.shared.urlForApplication(toOpen: $0) },
+        workspaceOpener: @MainActor (URL) async throws -> Void = { fileURL in
+            let config = NSWorkspace.OpenConfiguration()
+            config.activates = true
+            _ = try await NSWorkspace.shared.open(fileURL, configuration: config)
+        }
+    ) async throws -> OpenedArtifactResult {
+        let package = try await prepareSharePackage(
+            format: format.shareFormat,
+            markdown: markdown,
+            selectionMarkdown: nil,
+            sourceDocumentURL: sourceDocumentURL
+        )
+        guard let session = package.stagedSession else {
+            throw OutgoingArtifactActionError.openFailed(appName: nil, underlyingDescription: "Missing staged artifact.")
+        }
+
+        guard let appURL = defaultAppResolver(session.fileURL) else {
+            stagingStore.cancelSession(session)
+            throw OutgoingArtifactActionError.noDefaultApplication(fileExtension: format.fileExtension)
+        }
+
+        let appName = appURL.deletingPathExtension().lastPathComponent
+        do {
+            try await workspaceOpener(session.fileURL)
+            // Keep `session` alive on disk so the launched app can read/keep the document open;
+            // expired sessions are cleaned up by `OutgoingShareStagingStore.purgeStaleSessions()`.
+            return OpenedArtifactResult(
+                stagedSession: session,
+                defaultApplicationURL: appURL,
+                defaultApplicationName: appName
+            )
+        } catch {
+            stagingStore.cancelSession(session)
+            throw OutgoingArtifactActionError.openFailed(
+                appName: appName,
+                underlyingDescription: error.localizedDescription
+            )
+        }
+    }
+
+    /// UI workflow for *Open in Default App* with prerequisite tool checks, status progress, and localized feedback.
+    func runOpenInDefaultAppFlow(
+        format: ExportedArtifactFormat,
+        markdown: String,
+        sourceDocumentURL: URL?,
+        onProgress: @escaping @MainActor (String?) -> Void,
+        onStatusFeedback: @escaping @MainActor (String) -> Void,
+        onError: @escaping @MainActor (String) -> Void
+    ) {
+        if (format == .docx || format == .pages) && !pandocExporter.isAvailable() {
+            ImportExportCoordinator.presentMissingPandocAlert()
+            return
+        }
+        if format == .pages && pagesExporter.resolvedPagesInstallation() == nil {
+            ImportExportCoordinator.presentMissingPagesAlert()
+            return
+        }
+
+        onProgress(L10n.format("share.openDefaultApp.progress.format", format.localizedTitle))
+        Task { @MainActor in
+            defer { onProgress(nil) }
+            do {
+                let result = try await openArtifactInDefaultApp(
+                    format: format,
+                    markdown: markdown,
+                    sourceDocumentURL: sourceDocumentURL
+                )
+                onStatusFeedback(L10n.format("status.openedInApp.format", result.defaultApplicationName))
+            } catch AdapterError.toolUnavailable(let tool) {
+                ImportExportCoordinator.presentMissingToolAlert(tool: tool)
+            } catch AdapterError.automationPermissionDenied(let appName) {
+                ImportExportCoordinator.presentAutomationPermissionAlert(appName: appName)
+            } catch {
+                onError(error.localizedDescription)
+            }
+        }
+    }
+
+    // MARK: - Save Exported Artifact to iCloud Drive (with Local Fallback)
+
+    /// Computes initial directory, filename, title, and fallback messaging for the iCloud Drive save panel.
+    func resolveICloudSaveConfiguration(
+        format: ExportedArtifactFormat,
+        markdown: String,
+        sourceDocumentURL: URL?,
+        iCloudDriveURL: URL? = nil
+    ) -> ICloudSavePanelConfiguration {
+        let resolution = ICloudDriveLocator.resolveDirectory(
+            iCloudDriveURL: iCloudDriveURL,
+            fallbackDirectoryURL: sourceDocumentURL?.deletingLastPathComponent()
+        )
+        let filename = format.suggestedFilename(for: markdown, sourceDocumentURL: sourceDocumentURL)
+        switch resolution {
+        case .available(let dir):
+            return ICloudSavePanelConfiguration(
+                initialDirectoryURL: dir,
+                isUsingICloudDrive: true,
+                suggestedFilename: filename,
+                title: L10n.format("share.iCloud.saveTitle.format", format.localizedTitle),
+                message: L10n.string("share.iCloud.saveMessage")
+            )
+        case .unavailable(let fallbackDir):
+            return ICloudSavePanelConfiguration(
+                initialDirectoryURL: fallbackDir,
+                isUsingICloudDrive: false,
+                suggestedFilename: filename,
+                title: L10n.format("share.iCloud.fallbackTitle.format", format.localizedTitle),
+                message: L10n.string("share.iCloud.fallbackMessage")
+            )
+        }
+    }
+
+    /// Generates an exported artifact in staging first (avoiding iCloud coordination locks during
+    /// Pandoc/Pages/WKWebView generation), copies it cleanly to `destinationURL`, and removes the
+    /// temporary staging session only after the copy completes.
+    func saveArtifactToDestination(
+        format: ExportedArtifactFormat,
+        markdown: String,
+        sourceDocumentURL: URL? = nil,
+        destinationURL: URL
+    ) async throws -> URL {
+        let package = try await prepareSharePackage(
+            format: format.shareFormat,
+            markdown: markdown,
+            selectionMarkdown: nil,
+            sourceDocumentURL: sourceDocumentURL
+        )
+        guard let session = package.stagedSession else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        defer {
+            stagingStore.cancelSession(session)
+        }
+
+        let destDir = destinationURL.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: destDir, withIntermediateDirectories: true)
+        if FileManager.default.fileExists(atPath: destinationURL.path) {
+            try FileManager.default.removeItem(at: destinationURL)
+        }
+        try FileManager.default.copyItem(at: session.fileURL, to: destinationURL)
+        return destinationURL
+    }
+
+    /// UI workflow for *Save to iCloud Drive…* (with automatic local fallback when iCloud Drive is unavailable).
+    func runSaveToICloudDriveFlow(
+        format: ExportedArtifactFormat,
+        markdown: String,
+        sourceDocumentURL: URL?,
+        onProgress: @escaping @MainActor (String?) -> Void,
+        onStatusFeedback: @escaping @MainActor (String) -> Void,
+        onError: @escaping @MainActor (String) -> Void
+    ) {
+        if (format == .docx || format == .pages) && !pandocExporter.isAvailable() {
+            ImportExportCoordinator.presentMissingPandocAlert()
+            return
+        }
+        if format == .pages && pagesExporter.resolvedPagesInstallation() == nil {
+            ImportExportCoordinator.presentMissingPagesAlert()
+            return
+        }
+
+        let config = resolveICloudSaveConfiguration(
+            format: format,
+            markdown: markdown,
+            sourceDocumentURL: sourceDocumentURL
+        )
+
+        let panel = NSSavePanel()
+        panel.title = config.title
+        panel.message = config.message
+        panel.allowedContentTypes = [format.utType]
+        panel.canCreateDirectories = true
+        panel.directoryURL = config.initialDirectoryURL
+        panel.nameFieldStringValue = config.suggestedFilename
+
+        NSApp.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK, let destinationURL = panel.url else { return }
+
+        onProgress(L10n.format("share.iCloud.progress.format", format.localizedTitle))
+        Task { @MainActor in
+            defer { onProgress(nil) }
+            do {
+                let savedURL = try await saveArtifactToDestination(
+                    format: format,
+                    markdown: markdown,
+                    sourceDocumentURL: sourceDocumentURL,
+                    destinationURL: destinationURL
+                )
+                let feedbackKey = config.isUsingICloudDrive
+                    ? "status.savedToICloud.format"
+                    : "status.savedLocally.format"
+                onStatusFeedback(L10n.format(feedbackKey, savedURL.lastPathComponent))
+            } catch AdapterError.toolUnavailable(let tool) {
+                ImportExportCoordinator.presentMissingToolAlert(tool: tool)
+            } catch AdapterError.automationPermissionDenied(let appName) {
+                ImportExportCoordinator.presentAutomationPermissionAlert(appName: appName)
+            } catch {
+                onError(L10n.format("share.iCloud.failed.format", error.localizedDescription))
+            }
         }
     }
 }

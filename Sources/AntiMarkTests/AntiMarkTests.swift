@@ -2001,6 +2001,173 @@ final class AntiMarkTests: XCTestCase {
         XCTAssertTrue(orphanSessions.isEmpty, "V17-S4: Failed tool checks must not leave orphan staging directories")
     }
 
+    @MainActor
+    func testOutgoingArtifactOpenInDefaultAppAndSaveToICloudDriveV17A1() async throws {
+        let workspace = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AntiMarkV17A1-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: workspace) }
+
+        let sampleMD = """
+        ---
+        name: artifact-handoff
+        ---
+        # Artifact Handoff Check
+
+        Verifying Open in Default App and Save to iCloud Drive for exported artifacts.
+        """
+        let sourceDir = workspace.appendingPathComponent("SourceDocs", isDirectory: true)
+        try FileManager.default.createDirectory(at: sourceDir, withIntermediateDirectories: true)
+        let sourceMDURL = sourceDir.appendingPathComponent("ArtifactCheck.md")
+        try DocumentStore().writeText(sampleMD, to: sourceMDURL)
+
+        let openStagingRoot = workspace.appendingPathComponent("OpenStaging", isDirectory: true)
+        let openStagingStore = OutgoingShareStagingStore(rootDirectory: openStagingRoot)
+        let openService = OutgoingShareService(stagingStore: openStagingStore)
+
+        // 1. Open in Default App (PDF + XML): produces valid real artifact and preserves staged file after open
+        var openedPDFURL: URL?
+        let pdfOpenResult = try await openService.openArtifactInDefaultApp(
+            format: .pdf,
+            markdown: sampleMD,
+            sourceDocumentURL: sourceMDURL,
+            defaultAppResolver: { _ in URL(fileURLWithPath: "/System/Applications/Preview.app") },
+            workspaceOpener: { url in openedPDFURL = url }
+        )
+        let capturedPDFURL = try XCTUnwrap(openedPDFURL)
+        XCTAssertEqual(capturedPDFURL, pdfOpenResult.stagedSession.fileURL)
+        XCTAssertEqual(pdfOpenResult.defaultApplicationName, "Preview")
+        XCTAssertTrue(
+            FileManager.default.fileExists(atPath: capturedPDFURL.path),
+            "V17-A1: Staged PDF must stay alive on disk after Open in Default App so the target app can read it"
+        )
+        let openedPDFDoc = try XCTUnwrap(PDFDocument(url: capturedPDFURL))
+        XCTAssertGreaterThan(openedPDFDoc.pageCount, 0)
+
+        var openedXMLURL: URL?
+        let xmlOpenResult = try await openService.openArtifactInDefaultApp(
+            format: .agentXML,
+            markdown: sampleMD,
+            sourceDocumentURL: sourceMDURL,
+            defaultAppResolver: { _ in URL(fileURLWithPath: "/System/Applications/TextEdit.app") },
+            workspaceOpener: { url in openedXMLURL = url }
+        )
+        let capturedXMLURL = try XCTUnwrap(openedXMLURL)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: capturedXMLURL.path))
+        let parsedOpenedXML = try AgentContextBundleParser.parse(Data(contentsOf: capturedXMLURL))
+        XCTAssertEqual(parsedOpenedXML.first?.content, sampleMD)
+        XCTAssertEqual(xmlOpenResult.defaultApplicationName, "TextEdit")
+
+        // 2. Negative Assertion: Missing default application throws localized error & cleans up staged artifact immediately
+        let noAppRoot = workspace.appendingPathComponent("NoAppStaging", isDirectory: true)
+        let noAppService = OutgoingShareService(stagingStore: OutgoingShareStagingStore(rootDirectory: noAppRoot))
+        do {
+            _ = try await noAppService.openArtifactInDefaultApp(
+                format: .agentXML,
+                markdown: sampleMD,
+                sourceDocumentURL: sourceMDURL,
+                defaultAppResolver: { _ in nil },
+                workspaceOpener: { _ in XCTFail("workspaceOpener must not be called when no default app exists") }
+            )
+            XCTFail("V17-A1: Expected noDefaultApplication error when defaultAppResolver returns nil")
+        } catch let error as OutgoingArtifactActionError {
+            XCTAssertEqual(error, .noDefaultApplication(fileExtension: "xml"))
+            let message = try XCTUnwrap(error.errorDescription)
+            XCTAssertTrue(message.contains(".xml"))
+            XCTAssertFalse(message.contains("share.openDefaultApp"), "Error description must be localized")
+        }
+        let noAppLeftovers = (try? FileManager.default.contentsOfDirectory(at: noAppRoot, includingPropertiesForKeys: nil)) ?? []
+        XCTAssertTrue(noAppLeftovers.isEmpty, "V17-A1: Staged file must be removed when no default app exists")
+
+        // 3. Negative Assertion: Workspace open failure cleans up staged artifact immediately
+        let failOpenRoot = workspace.appendingPathComponent("FailOpenStaging", isDirectory: true)
+        let failOpenService = OutgoingShareService(stagingStore: OutgoingShareStagingStore(rootDirectory: failOpenRoot))
+        do {
+            _ = try await failOpenService.openArtifactInDefaultApp(
+                format: .pdf,
+                markdown: sampleMD,
+                sourceDocumentURL: sourceMDURL,
+                defaultAppResolver: { _ in URL(fileURLWithPath: "/System/Applications/Preview.app") },
+                workspaceOpener: { _ in throw CocoaError(.fileNoSuchFile) }
+            )
+            XCTFail("V17-A1: Expected openFailed error when workspaceOpener throws")
+        } catch let error as OutgoingArtifactActionError {
+            if case .openFailed(let appName, _) = error {
+                XCTAssertEqual(appName, "Preview")
+            } else {
+                XCTFail("Expected .openFailed, got \(error)")
+            }
+            XCTAssertFalse((error.errorDescription ?? "").contains("share.openDefaultApp"))
+        }
+        let failOpenLeftovers = (try? FileManager.default.contentsOfDirectory(at: failOpenRoot, includingPropertiesForKeys: nil)) ?? []
+        XCTAssertTrue(failOpenLeftovers.isEmpty, "V17-A1: Staged file must be removed if NSWorkspace.open fails")
+
+        // 4. Save to iCloud Drive configuration (available vs unavailable fallback)
+        let saveStagingRoot = workspace.appendingPathComponent("SaveICloudStaging", isDirectory: true)
+        let saveService = OutgoingShareService(stagingStore: OutgoingShareStagingStore(rootDirectory: saveStagingRoot))
+
+        let missingICloudDir = workspace.appendingPathComponent("MissingICloud", isDirectory: true)
+        let fallbackConfig = saveService.resolveICloudSaveConfiguration(
+            format: .pdf,
+            markdown: sampleMD,
+            sourceDocumentURL: sourceMDURL,
+            iCloudDriveURL: missingICloudDir
+        )
+        XCTAssertFalse(fallbackConfig.isUsingICloudDrive, "V17-A1: Missing iCloud Drive must trigger local fallback")
+        XCTAssertEqual(fallbackConfig.initialDirectoryURL, sourceDir)
+        XCTAssertEqual(fallbackConfig.suggestedFilename, "ArtifactCheck.pdf")
+        XCTAssertFalse(fallbackConfig.message.contains("share.iCloud"))
+
+        let fakeICloudDir = workspace.appendingPathComponent("FakeICloudDrive", isDirectory: true)
+        try FileManager.default.createDirectory(at: fakeICloudDir, withIntermediateDirectories: true)
+        let iCloudConfig = saveService.resolveICloudSaveConfiguration(
+            format: .agentXML,
+            markdown: sampleMD,
+            sourceDocumentURL: sourceMDURL,
+            iCloudDriveURL: fakeICloudDir
+        )
+        XCTAssertTrue(iCloudConfig.isUsingICloudDrive)
+        XCTAssertEqual(iCloudConfig.initialDirectoryURL, fakeICloudDir)
+        XCTAssertEqual(iCloudConfig.suggestedFilename, "ArtifactCheck-context.xml")
+
+        // 5. Real Save to Destination (PDF, XML, and DOCX when pandoc available) + staging cleanup AFTER copy
+        let destPDF = fakeICloudDir.appendingPathComponent("ArtifactCheck.pdf")
+        _ = try await saveService.saveArtifactToDestination(
+            format: .pdf,
+            markdown: sampleMD,
+            sourceDocumentURL: sourceMDURL,
+            destinationURL: destPDF
+        )
+        let savedPDFDoc = try XCTUnwrap(PDFDocument(url: destPDF))
+        XCTAssertGreaterThan(savedPDFDoc.pageCount, 0)
+
+        let destXML = fakeICloudDir.appendingPathComponent("ArtifactCheck-context.xml")
+        _ = try await saveService.saveArtifactToDestination(
+            format: .agentXML,
+            markdown: sampleMD,
+            sourceDocumentURL: sourceMDURL,
+            destinationURL: destXML
+        )
+        let savedXMLDocs = try AgentContextBundleParser.parse(Data(contentsOf: destXML))
+        XCTAssertEqual(savedXMLDocs.first?.content, sampleMD)
+
+        if PandocLocator.resolveExecutableURL() != nil {
+            let destDOCX = fakeICloudDir.appendingPathComponent("ArtifactCheck.docx")
+            _ = try await saveService.saveArtifactToDestination(
+                format: .docx,
+                markdown: sampleMD,
+                sourceDocumentURL: sourceMDURL,
+                destinationURL: destDOCX
+            )
+            let docxXML = try readZipEntry(at: destDOCX, entryPath: "word/document.xml")
+            XCTAssertTrue(docxXML.contains("Artifact Handoff Check"))
+        }
+
+        // After copying to destination, all temporary staging folders in `saveStagingRoot` must be cleaned up
+        let saveStagingLeftovers = (try? FileManager.default.contentsOfDirectory(at: saveStagingRoot, includingPropertiesForKeys: nil)) ?? []
+        XCTAssertTrue(saveStagingLeftovers.isEmpty, "V17-A1: Staging must be cleaned up after copy to destination completes")
+    }
+
     func testShareExtensionBundleEntitlementsSigningAndLocalizationParityV17B1() throws {
         let appBundleURL = Bundle.main.bundleURL
         let appInfo = try XCTUnwrap(Bundle.main.infoDictionary)

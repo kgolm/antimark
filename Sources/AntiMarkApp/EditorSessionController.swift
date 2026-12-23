@@ -719,6 +719,42 @@ final class EditorSessionController {
         )
     }
 
+    func openExportedArtifactInDefaultApp(format: ExportedArtifactFormat, documentText: String, fileURL: URL?) {
+        let currentText = textView?.string ?? documentText
+        OutgoingShareService.shared.runOpenInDefaultAppFlow(
+            format: format,
+            markdown: currentText,
+            sourceDocumentURL: fileURL,
+            onProgress: { [weak self] label in
+                self?.activeOperationLabel = label
+            },
+            onStatusFeedback: { [weak self] message in
+                self?.showTransientStatus(message)
+            },
+            onError: { [weak self] message in
+                self?.alertMessage = message
+            }
+        )
+    }
+
+    func saveExportedArtifactToICloudDrive(format: ExportedArtifactFormat, documentText: String, fileURL: URL?) {
+        let currentText = textView?.string ?? documentText
+        OutgoingShareService.shared.runSaveToICloudDriveFlow(
+            format: format,
+            markdown: currentText,
+            sourceDocumentURL: fileURL,
+            onProgress: { [weak self] label in
+                self?.activeOperationLabel = label
+            },
+            onStatusFeedback: { [weak self] message in
+                self?.showTransientStatus(message)
+            },
+            onError: { [weak self] message in
+                self?.alertMessage = message
+            }
+        )
+    }
+
     func importDocument() {
         ImportExportCoordinator.shared.runImportFlow(
             onProgress: { [weak self] label in
@@ -826,6 +862,8 @@ struct ActiveEditorActions {
     let saveAs: @MainActor () -> Void
     let exportDocument: @MainActor (DocumentFormat) -> Void
     let shareDocument: @MainActor (OutgoingShareFormat) -> Void
+    let openExportedArtifactInDefaultApp: @MainActor (ExportedArtifactFormat) -> Void
+    let saveExportedArtifactToICloudDrive: @MainActor (ExportedArtifactFormat) -> Void
     let exportAgentContextBundle: @MainActor () -> Void
     let importDocument: @MainActor () -> Void
     let revealAttachmentsFolder: @MainActor () -> Void
