@@ -24,9 +24,12 @@ antimark/
 │   └── Tests/                       # Headless Swift-Testing-Suites
 └── Sources/
     ├── AntiMarkApp/                 # DocumentGroup, NSTextView-Bridge, Offline-WKWebView,
-    │                                # WKURLSchemeHandler, Apple-Notes-Menü, PasteboardBridge
-    ├── AntiMarkTests/               # Integrations-, Golden-Master- & Pasteboard-Tests
-    └── AntiMarkUITests/             # XCUITest (Launch, Split-View, Shortcuts)
+    │                                # WKURLSchemeHandler, Apple-Notes-Menü, PasteboardBridge,
+    │                                # ShareHandoffCoordinator & OutgoingShareService
+    ├── AntiMarkShareExtension/      # macOS Share Extension (.appex, sandboxed, EN/DE)
+    ├── SharedShareExtension/        # NSExtensionItem-Extraktor (geteilt zwischen Extension & Tests)
+    ├── AntiMarkTests/               # Integrations-, Golden-Master-, Share- & Bundle-Tests
+    └── AntiMarkUITests/             # XCUITest (Dual-Locale EN & DE)
 ```
 
 ### Wichtige Architektur-Entscheidungen
@@ -44,6 +47,9 @@ antimark/
   - **Persistente Export-Voreinstellungen (`ExportPreferencesStore`):** Merkt sich *Copy Attachments folder* und `--reference-doc` getrennt pro Export-Format inkl. automatischem Fallback-Hinweis bei verschobener/gelöschter Vorlage.
   - **Offline In-App-Hilfe (`⌘?`), Best Practices & Zweisprachigkeit (V1.5):** Vollständig auf **Deutsch** und **Englisch** lokalisierte App-UI (inkl. sprachneutralem *Sichern unter…*/*Save As…*, `de.lproj`/`en.lproj`), eigenes About-Fenster (`© 2026 Kilian Golm`, englische Tagline) sowie Offline-Hilfe mit praxisnahem **Best Practices**-Kapitel, 10 getesteten Regex-Rezepten und *Vorschau.app*-Sandbox-Hinweis.
   - **Collapse / Expand für Überschriften & XML-Prompt-Tags (V1.6):** Verlustfreies, Apple-Notizen-inspiriertes Ein-/Ausklappen von Überschriften (`#`–`######`) und mehrzeiligen gepaarten XML-Prompt-Blöcken (`<tag>...</tag>`) über linke Klapp-Pfeile (`▸`/`▾`), *Darstellung → Einklappen* (`⌃⌥F`, `⌥⌘←`, `⌥⌘→`, `⌥⇧⌘←`, `⌥⇧⌘→`) sowie bidirektionale Klick-Synchronisation in der Live-Vorschau – als reiner Session-Zustand ohne Textänderung, Dirty-State oder Undo-Einträge (mit Auto-Reveal bei Suche/Diagnose-Sprung und 100 % vollständigen Exporten & `<documents>`-Bundles).
+  - **Bidirektionales macOS Share Sheet (V1.7):**
+    - **Eingehend (*Share to AntiMark* / *An AntiMark senden*):** Eingebettete, sandboxed Share Extension (`AntiMarkShareExtension.appex`, 1-Klick-Übergabe via `antimark://share?...` & gehärtetem `ShareHandoffStore` ohne App-Group-Zwang bei Ad-Hoc-Signatur). Übernimmt Plain Text, Markdown, Rich Text/HTML/RTF (z. B. Apple Notizen), Safari-Web-URLs und Finder-Dateien (`.md`/`.mdc`/`.prompt`/`.txt` direkt im Original; `.pdf` direkt per `PDFKit`; `.docx`/`.pages`/`.html`/`.rtf` über den bekannten Import-Save-Dialog).
+    - **Ausgehend (*Ablage → Teilen* / *File → Share* & Toolbar-Share-Button):** Natives `NSSharingServicePicker` für Apple Notizen, Mail, AirDrop, Pages u. a. mit 7 wählbaren Formaten (Markdown-Text, `.md`-Datei, Rich Text/HTML ohne YAML-Frontmatter, `.pdf`, `.docx`, `.pages`, `.xml`) und sicherem Staging-Lifecycle für asynchrone Empfänger – ergänzt um die direkten Untermenüs **In Standard-App öffnen** und **In iCloud Drive sichern…** (mit lokalem Fallback) für `.pdf`, `.docx`, `.pages` und `.xml`.
 
 ### Export-Formate, Anhänge & macOS-Verhalten
 

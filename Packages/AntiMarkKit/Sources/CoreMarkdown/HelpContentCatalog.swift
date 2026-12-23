@@ -143,6 +143,17 @@ public enum HelpContentCatalog {
         - **PDF:** Extracted page-by-page as plain text via native `PDFKit` with `---` page dividers. Follow up with **Clean Up Text to Markdown (`⌃⇧⌘M`)** to recover lists and paragraphs.
         - **External Tools:** Install Pandoc via Homebrew (`brew install pandoc`). Importing or exporting `.pages` requires Apple Pages and one-time macOS Automation permission under *System Settings → Privacy & Security → Automation*.
         - **Remembered Export Preferences:** AntiMark remembers your **Copy Attachments folder** choice and **Reference DOCX** (`--reference-doc`) independently per export format. If a saved template file is moved or deleted later, AntiMark automatically falls back to Pandoc's default styling and shows a subtle notice in the export dialog.
+
+        ## macOS Share Sheet (Incoming & Outgoing)
+        AntiMark integrates with macOS's native **Share** menu in both directions:
+        - **Share to AntiMark (Incoming Share Extension):** Send text, Markdown, Rich Text (HTML/RTF from Apple Notes or Mail), Safari web links, or files from Finder directly into AntiMark in a single click:
+          - Text, HTML, RTF, and web links open as a **new unsaved document** without touching any open window.
+          - *Apple Notes tip:* In Apple Notes' Share popover, switch from **Collaborate** to **Send a Copy** so macOS transfers the full note content (otherwise Apple Notes only passes an iCloud link).
+          - Native `.md`, `.mdc`, `.prompt`, and `.txt` files open in place so their sibling `Attachments/` folder and save path stay intact.
+          - Shared `.docx`, `.pages`, `.html`, and `.rtf` files launch the standard import dialog; shared `.pdf` files open directly as extracted plain-text Markdown via `PDFKit`.
+          - *First-time setup:* Enable **Share to AntiMark** once under *System Settings → General → Login Items & Extensions → Sharing*.
+        - **Share from AntiMark (Outgoing *File → Share* & Toolbar Button):** Click the **Share** icon (`square.and.arrow.up`) in the toolbar or choose *File → Share* to hand off your document to Apple Notes, Mail, AirDrop, Pages, or Messages in 7 explicit formats: **Markdown (Text)** (active selection or full document), **Markdown File (`.md`)**, **Rich Text / HTML** (without YAML frontmatter), **PDF**, **DOCX**, **Apple Pages**, or **Agent Context Bundle (`.xml`)**.
+        - **Quick Artifact Handoff (*Open in Default App* & *Save to iCloud Drive…*):** Directly inside the *File → Share* and toolbar Share menus, exported artifacts (`.pdf`, `.docx`, `.pages`, `.xml`) can also be opened immediately in their default macOS application (Preview, Word, Pages, etc.) or saved directly via a pre-targeted **iCloud Drive** save panel (automatically falling back to a local folder if iCloud Drive is unavailable).
         """
     )
 
@@ -355,6 +366,17 @@ public enum HelpContentCatalog {
         - **PDF:** Seitenweise Rohtext-Extraktion über natives `PDFKit` mit `---`-Seitentrennern. Anschließend stellt **Text zu Markdown bereinigen (`⌃⇧⌘M`)** Listen und Absätze bequem wieder her.
         - **Externe Werkzeuge:** Pandoc per Homebrew installieren (`brew install pandoc`). Für `.pages` ist lokal installiertes Apple Pages plus einmalige Freigabe unter *Systemeinstellungen → Datenschutz & Sicherheit → Automation* erforderlich.
         - **Gemerkte Export-Voreinstellungen:** AntiMark merkt sich *Attachments-Ordner mitkopieren* und *Referenz-DOCX* (`--reference-doc`) getrennt pro Export-Format. Wurde eine gemerkte Vorlage verschoben oder gelöscht, greift automatisch Pandocs Standard-Stil mit einem dezenten Hinweis im Dialog.
+
+        ## macOS-Teilen-Menü (Eingehend & Ausgehend)
+        AntiMark integriert sich in beide Richtungen in das native macOS-**Teilen**-Menü:
+        - **An AntiMark senden (Eingehende Share Extension):** Übergib Texte, Markdown, Rich Text (HTML/RTF aus Apple Notizen oder Mail), Safari-Weblinks oder Finder-Dateien per 1-Klick direkt an AntiMark:
+          - Texte, HTML, RTF und Weblinks öffnen sich stets als **neues, ungesichertes Dokument**, ohne offene Fenster zu überschreiben.
+          - *Tipp für Apple Notizen:* Stelle im Teilen-Dialog von Apple Notizen oben von **Zusammenarbeiten** auf **Kopie senden** um, damit macOS den vollständigen Notizinhalt übergibt (andernfalls sendet Apple Notizen nur einen iCloud-Link).
+          - Native `.md`-, `.mdc`-, `.prompt`- und `.txt`-Dateien öffnen sich direkt im Original, sodass Speicherort und `Attachments/`-Ordner erhalten bleiben.
+          - Geteilte `.docx`-, `.pages`-, `.html`- und `.rtf`-Dateien starten den gewohnten Import-Dialog; geteilte `.pdf`-Dateien werden per `PDFKit` direkt als neues Markdown-Dokument geöffnet.
+          - *Einmalige Aktivierung:* Aktiviere **An AntiMark senden** einmalig unter *Systemeinstellungen → Allgemein → Anmeldeobjekte & Erweiterungen → Teilen*.
+        - **Aus AntiMark teilen (Ausgehendes *Ablage → Teilen* & Toolbar-Button):** Nutze das **Teilen**-Symbol (`square.and.arrow.up`) in der Symbolleiste oder *Ablage → Teilen*, um Inhalte direkt an Apple Notizen, Mail, AirDrop, Pages oder Nachrichten zu senden – wählbar in 7 Formaten: **Markdown (Text)** (Auswahl oder Gesamtdokument), **Markdown-Datei (`.md`)**, **Rich Text / HTML** (ohne YAML-Frontmatter), **PDF**, **DOCX**, **Apple Pages** oder **Agent-Kontext-Bundle (`.xml`)**.
+        - **Direkt-Aktionen für Artefakte (*In Standard-App öffnen* & *In iCloud Drive sichern…*):** Direkt im Menü *Ablage → Teilen* und im Toolbar-Teilen-Menü lassen sich erzeugte `.pdf`-, `.docx`-, `.pages`- und `.xml`-Artefakte ohne Umweg in ihrer macOS-Standard-App öffnen oder über einen auf **iCloud Drive** vorbelegten Speicher-Dialog ablegen (mit automatischem Fallback auf einen lokalen Ordner, falls iCloud Drive nicht verfügbar ist).
         """
     )
 

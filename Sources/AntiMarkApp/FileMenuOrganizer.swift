@@ -1,4 +1,5 @@
 import AppKit
+import DocumentIO
 
 /// Forwarding `NSMenuDelegate` proxy on macOS `DocumentGroup`'s **File** menu.
 /// Ensures AntiMark's custom **Save As…** (`⇧⌘S`, with optional `Attachments/` copy)
@@ -183,7 +184,47 @@ final class FileMenuOrganizer: NSObject, NSMenuDelegate {
 }
 
 final class AntiMarkAppDelegate: NSObject, NSApplicationDelegate {
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        // Intercept `antimark://` custom URL Apple Events directly before SwiftUI DocumentGroup
+        // can swallow or misroute them as unsupported document URLs (works even with 0 open windows).
+        NSAppleEventManager.shared().setEventHandler(
+            self,
+            andSelector: #selector(handleGetURLEvent(_:withReplyEvent:)),
+            forEventClass: AEEventClass(kInternetEventClass),
+            andEventID: AEEventID(kAEGetURL)
+        )
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         FileMenuOrganizer.shared.install()
+        ShareHandoffStore().purgeStaleFiles()
+        OutgoingShareStagingStore().purgeStaleSessions()
+    }
+
+    @MainActor
+    @objc private func handleGetURLEvent(
+        _ event: NSAppleEventDescriptor,
+        withReplyEvent replyEvent: NSAppleEventDescriptor
+    ) {
+        guard let urlString = event.paramDescriptor(forKeyword: AEKeyword(keyDirectObject))?.stringValue,
+              let url = URL(string: urlString),
+              url.scheme?.lowercased() == ShareHandoffStore.urlScheme
+        else {
+            return
+        }
+        ShareHandoffCoordinator.shared.handleIncomingURL(url)
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls {
+            if url.scheme?.lowercased() == ShareHandoffStore.urlScheme {
+                ShareHandoffCoordinator.shared.handleIncomingURL(url)
+            } else if url.isFileURL {
+                NSDocumentController.shared.openDocument(
+                    withContentsOf: url,
+                    display: true
+                ) { _, _, _ in }
+            }
+        }
     }
 }

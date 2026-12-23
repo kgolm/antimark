@@ -108,5 +108,33 @@ Entwicklung einer nativen, produktionstauglichen macOS-Anwendung namens **AntiMa
 - **Zweisprachige Hilfe, Lokalisierung & Qualitätssicherung:**
   - Vollständige EN-/DE-Lokalisierung aller neuen Menüpunkte, Hilfetexte und Tastaturkürzel; Vorab-Testmatrix **V16-F1–F2**, **V16-E1**, **V16-P1**, **V16-U1** und **V16-H1** standardmäßig aktiv in `./scripts/verify.sh`.
 
-## 9. Architektur-Anforderungen
+## 9. Erweiterungen Version 1.7 (macOS Share Sheet: Eingehend & Ausgehend)
+- **Eingehendes Share Sheet (macOS Share Extension: *Share to AntiMark* / *An AntiMark senden*):**
+  - Neues App-Extension-Target (`AntiMarkShareExtension.appex`, `com.apple.share-services`, eingebettet unter `AntiMark.app/Contents/PlugIns/`) deklarativ über `project.yml` / `xcodegen`, damit AntiMark im System-„Teilen“-Menü von Apple Notizen, Safari, Finder, Mail u. a. erscheint.
+  - **Direkte 1-Klick-Übergabe:** Kein Zwischen-Sheet in der Extension; geteilter Inhalt wird unmittelbar an die Haupt-App übergeben.
+  - **Unterstützte Eingabetypen & Verhalten in AntiMark:**
+    - **Plain Text, Markdown, Rich Text (HTML / RTF) & Web-URLs (z. B. Apple Notizen, Safari, Mail):** Öffnet stets als **neues, ungesichertes AntiMark-Dokument** (Raw-Markdown byte-identisch ohne Umformatierung; HTML/RTF über `HTMLToMarkdownConverter`; Web-URLs als `[Seitentitel](URL)` inkl. optionaler Textpassage). Bestehende offene Dokumente werden nie ungefragt überschrieben.
+    - **Native Text-/Markdown-Dateien (`.md`, `.markdown`, `.mdown`, `.mdc`, `.prompt`, `.txt`):** Öffnet die Originaldatei direkt in AntiMark (`openDocument`), damit Speicherort und vorhandener `Attachments/`-Ordner erhalten bleiben (flüchtige Temp-Dateien aus fremden App-Containern werden stattdessen als neues ungesichertes Dokument geöffnet).
+    - **Importierbare Fremdformate:** `.docx`, `.pages`, `.html` und `.rtf` nutzen die bestehenden `DocumentIO`-Import-Adapter inklusive Ziel-`.md`-Save-Dialog (und `Attachments/`-Extraktion); `.pdf` wird via `PDFKitImportAdapter` direkt als neues, ungesichertes Markdown-Dokument geöffnet. Nicht unterstützte Binärdateien liefern eine klare lokalisierte Fehlermeldung.
+  - **Sandbox- & Ad-Hoc-konformer Handoff (`ShareHandoffStore` in `DocumentIO`):** Die Extension läuft systembedingt sandboxed (`com.apple.security.app-sandbox = true`) ohne App-Group-Entitlements (kompatibel mit ad-hoc-Signatur `CODE_SIGN_IDENTITY = "-"` ohne bezahltes Developer-Team), schreibt ein strukturiertes JSON-Handoff-Paket in ihr eigenes Sandbox-`tmp`-Verzeichnis und startet die unsandboxed Haupt-App über das registrierte URL-Scheme `antimark://share?file=...`. AntiMark validiert den Handoff-Pfad strikt gegen Path-Traversal/Fremdpfade, verarbeitet die Nutzdaten und räumt die Staging-Datei unmittelbar auf. Die Handoff-Schicht ist für spätere App-Groups-Nutzung austauschbar gekapselt.
+- **Ausgehendes Share Sheet (*Ablage → Teilen* / *File → Share* & Toolbar-Button):**
+  - Natives macOS-Teilen über `NSSharingServicePicker` aus AntiMark heraus an Apple Notizen, Pages, Mail, AirDrop, Nachrichten und weitere Systemziele – erreichbar über das Untermenü **Ablage → Teilen** (*File → Share*, direkt unter *Exportieren*) sowie das native Share-Icon (`square.and.arrow.up`) in der Fenster-Toolbar.
+  - **7 klar getrennte Share-Formate:**
+    1. **Markdown (Text)** – aktive Editor-Auswahl oder Gesamtdokument als Plain Text.
+    2. **Markdown-Datei (`.md`)** – gespeicherte Datei oder benannte Staging-`.md` bei ungesicherten Dokumenten.
+    3. **Rich Text / HTML (Apple Notizen & Mail)** – `NSAttributedString` aus dem `.clipboard`-Renderer (ohne YAML-Frontmatter; nutzt Auswahl oder Gesamtdokument).
+    4. **PDF (`.pdf`)** – erzeugt über `NativePDFExporter`.
+    5. **Word-Dokument (`.docx`)** – erzeugt über `PandocExportAdapter` (inkl. gemerkter `--reference-doc`-Vorlage aus `ExportPreferencesStore`).
+    6. **Apple Pages (`.pages`)** – erzeugt über `PagesExportAdapter`.
+    7. **Agent-Kontext-Bundle (`.xml`)** – aktuelles Dokument als `<documents>`-XML-Datei (`AgentContextBundleBuilder`).
+  - **Direkt-Aktionen für exportierte Artefakte (`.pdf`, `.docx`, `.pages`, `.xml`):** Ohne den nativen `NSSharingServicePicker` zu verfremden, bieten *Ablage → Teilen* und das Toolbar-Teilen-Menü zusätzlich zwei Untermenüs:
+    - **In Standard-App öffnen (*Open in Default App*):** Erzeugt das Artefakt im sicheren Staging-Ordner, prüft die konfigurierte Standard-App (`NSWorkspace.shared.urlForApplication(toOpen:)`) und öffnet es über `NSWorkspace.shared.open` (ohne vorzeitige Löschung; Alters-Cleanup über `OutgoingShareStagingStore`). Fehlt eine Standard-App, erscheint eine klare lokalisierte Fehlermeldung.
+    - **In iCloud Drive sichern… (*Save to iCloud Drive…*):** Öffnet ein auf `~/Library/Mobile Documents/com~apple~CloudDocs` vorbelegtes `NSSavePanel` (mit sauberem Fallback auf lokalen Ordner + Hinweis, falls iCloud Drive nicht verfügbar ist), erzeugt das Artefakt zunächst im Staging und kopiert es atomar ans Ziel, bevor die Staging-Session aufgeräumt wird.
+  - **Sicherer Staging-Lifecycle für asynchrone Ziel-Apps:** Temporär erzeugte Share-Dateien werden bei Abbruch des Pickers sofort entfernt, bei gewähltem Share-Dienst jedoch bewusst nicht vorzeitig gelöscht, damit asynchrone Empfänger (Mail, AirDrop, Apple Notizen) die Dateien zuverlässig lesen können; ältere Staging-Ordner werden beim App-Start / zeitbasiert bereinigt.
+  - Fehlende externe Tools (`pandoc`, Apple Pages) zeigen die bekannten lokalisierten Hinweisdialoge statt stillem Scheitern.
+- **Lokalisierung, Hilfe, Versionierung & Qualitätssicherung:**
+  - Synchronisierte App- und Extension-Version **`1.7.0` (Build `8`)**, vollständige zweisprachige Lokalisierung (`en` & `de`) inkl. Extension-Anzeigename (*Share to AntiMark* / *An AntiMark senden*) und aktualisierter In-App-Hilfe (EN & DE, inkl. Hinweis zur einmaligen Aktivierung unter *Systemeinstellungen → Allgemein → Anmeldeobjekte & Erweiterungen → Teilen*).
+  - Vorab-Testmatrix **V17-S1–S4**, **V17-B1** und **V17-U1** vollständig in `./scripts/verify.sh` integriert.
+
+## 10. Architektur-Anforderungen
 - **Erweiterbarkeit:** Saubere Trennung von Core-Logik (`CoreMarkdown`), Dateisystem/Adaptern (`DocumentIO`) und UI (`AntiMarkApp`), sodass Im-/Export-Formate als austauschbare Adapter gepflegt und erweitert werden können, ohne den Editor-Kern zu verändern.

@@ -41,12 +41,32 @@ targets:
         product: CoreMarkdown
       - package: AntiMarkKit
         product: DocumentIO
+      - target: AntiMarkShareExtension
+        embed: true
+
+  AntiMarkShareExtension:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: Sources/AntiMarkShareExtension
+      - path: Sources/SharedShareExtension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: de.antimark.app.ShareExtension
+        PRODUCT_NAME: AntiMarkShareExtension
+        INFOPLIST_FILE: Sources/AntiMarkShareExtension/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Sources/AntiMarkShareExtension/AntiMarkShareExtension.entitlements
+        SKIP_INSTALL: YES
+    dependencies:
+      - package: AntiMarkKit
+        product: DocumentIO
 
   AntiMarkTests:
     type: bundle.unit-test
     platform: macOS
     sources:
       - path: Sources/AntiMarkTests
+      - path: Sources/SharedShareExtension
       - path: Fixtures/GoldenMaster
         buildPhase: resources
         type: folder

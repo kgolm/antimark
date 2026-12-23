@@ -13,6 +13,20 @@
 "menu.file.export.html" = "HTML (Self-Contained)…";
 "menu.file.export.rtf" = "Rich Text (RTF)…";
 "menu.file.export.agentBundle" = "Agent Context Bundle (.xml)…";
+"menu.file.share" = "Share";
+"menu.file.share.markdownText" = "Markdown (Text)…";
+"menu.file.share.markdownFile" = "Markdown File (.md)…";
+"menu.file.share.richText" = "Rich Text / HTML (Apple Notes & Mail)…";
+"menu.file.share.pdf" = "PDF (.pdf)…";
+"menu.file.share.docx" = "Word Document (.docx)…";
+"menu.file.share.pages" = "Apple Pages (.pages)…";
+"menu.file.share.agentXML" = "Agent Context Bundle (.xml)…";
+"menu.file.share.openInDefaultApp" = "Open in Default App";
+"menu.file.share.saveToICloud" = "Save to iCloud Drive…";
+"menu.file.share.artifact.pdf" = "PDF (.pdf)";
+"menu.file.share.artifact.docx" = "Word Document (.docx)";
+"menu.file.share.artifact.pages" = "Apple Pages (.pages)";
+"menu.file.share.artifact.agentXML" = "Agent Context Bundle (.xml)";
 "menu.file.revealAttachments" = "Reveal Attachments in Finder";
 
 /* Edit & Find Menu */
@@ -79,6 +93,8 @@
 "toolbar.checklist.help" = "Checklist (⇧⌘L)";
 "toolbar.link.help" = "Insert Link (⌘K)";
 "toolbar.search.help" = "Find & Replace (⌘F / ⌥⌘F)";
+"toolbar.share.label" = "Share";
+"toolbar.share.help" = "Share Document via macOS Share Sheet";
 
 /* Status Bar & Popovers */
 "status.summary.format" = "%d words · %d chars · %d lines";
@@ -93,6 +109,9 @@
 "status.copiedXML.format" = "Copied XML · %@";
 "status.copiedXMLBundle.format" = "Copied XML (%d files · %@)";
 "status.savedXMLBundle.format" = "Saved XML (%d files · %@)";
+"status.openedInApp.format" = "Opened in %@";
+"status.savedToICloud.format" = "Saved to iCloud Drive: %@";
+"status.savedLocally.format" = "Saved: %@";
 
 /* Search & Replace Bar */
 "search.placeholder" = "Find in Markdown…";
@@ -182,3 +201,18 @@
 "alert.automation.title" = "Automation Permission Required";
 "alert.automation.message.format" = "macOS blocked AntiMark from controlling %@ (TCC error -1743).\n\nOpen System Settings → Privacy & Security → Automation and allow AntiMark to control %@.";
 "alert.automation.openSettings" = "Open Automation Settings";
+"share.incoming.failed.title" = "Share to AntiMark Failed";
+"share.incoming.unsupported.title" = "Unsupported Shared File";
+"share.incoming.unsupported.format" = "AntiMark cannot open or import '%@' (%@). Supported formats: .md, .mdc, .prompt, .txt, .docx, .pages, .html, .rtf, and .pdf.";
+"share.outgoing.progress.format" = "Preparing %@ for Sharing…";
+"share.outgoing.failed.format" = "Could not prepare document for sharing: %@";
+"share.openDefaultApp.progress.format" = "Opening %@ in Default App…";
+"share.openDefaultApp.noApp.format" = "No default macOS application is configured to open '%@' files.";
+"share.openDefaultApp.failed.format" = "Could not open exported file in default app: %@";
+"share.openDefaultApp.failedApp.format" = "Could not open exported file in %@: %@";
+"share.iCloud.saveTitle.format" = "Save %@ to iCloud Drive";
+"share.iCloud.saveMessage" = "Choose a destination inside iCloud Drive for the exported file.";
+"share.iCloud.fallbackTitle.format" = "Save %@";
+"share.iCloud.fallbackMessage" = "iCloud Drive is currently unavailable on this Mac — saving to a local folder instead.";
+"share.iCloud.progress.format" = "Saving %@…";
+"share.iCloud.failed.format" = "Could not save exported file: %@";

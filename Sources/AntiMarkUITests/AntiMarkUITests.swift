@@ -175,6 +175,34 @@ final class AntiMarkUITests: XCTestCase {
         app.typeKey(.rightArrow, modifierFlags: [.option, .shift, .command])
         XCTAssertTrue(foldedBadge.waitForNonExistence(timeout: 3), "V16-U1: Unfold All must clear folded count badge")
         XCTAssertEqual((editor.value as? String) ?? "", textBeforeFold, "V16-U1: Unfold All must never alter document text")
+
+        // V17-U1 (EN): Outgoing File -> Share submenu, Toolbar Share menu & zero unlocalized key leaks
+        let shareToolbarButton = window.descendants(matching: .any)["toolbarShareMenu"].firstMatch
+        XCTAssertTrue(shareToolbarButton.waitForExistence(timeout: 3), "V17-U1: English toolbar must expose Share button")
+
+        fileMenuBarItem.click()
+        let shareSubmenuEn = fileMenuBarItem.menus.firstMatch.menuItems["Share"]
+        XCTAssertTrue(shareSubmenuEn.waitForExistence(timeout: 3), "V17-U1: English File menu must expose 'Share' submenu")
+        shareSubmenuEn.hover()
+        let shareChildTitlesEn = shareSubmenuEn.menus.firstMatch.menuItems.allElementsBoundByIndex
+            .map(\.title)
+            .filter { !$0.isEmpty }
+        for expected in [
+            "Markdown (Text)…",
+            "Markdown File (.md)…",
+            "Rich Text / HTML (Apple Notes & Mail)…",
+            "PDF (.pdf)…",
+            "Word Document (.docx)…",
+            "Apple Pages (.pages)…",
+            "Agent Context Bundle (.xml)…",
+            "Open in Default App",
+            "Save to iCloud Drive…"
+        ] {
+            XCTAssertTrue(shareChildTitlesEn.contains(expected), "V17-U1 (EN): Missing Share format '\(expected)'; found: \(shareChildTitlesEn)")
+        }
+        XCTAssertFalse(shareChildTitlesEn.contains { $0.hasPrefix("menu.") }, "V17-U1 (EN): Unlocalized key leaked into Share submenu")
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertEqual((editor.value as? String) ?? "", textBeforeFold, "V17-U1 (EN): Inspecting Share menu must never alter document text")
     }
 
     @MainActor
@@ -288,5 +316,36 @@ final class AntiMarkUITests: XCTestCase {
         foldedBadgeDe.click()
         XCTAssertTrue(foldedBadgeDe.waitForNonExistence(timeout: 3), "V16-U1: Clicking folded badge must unfold all sections")
         XCTAssertEqual((editor.value as? String) ?? "", germanTextBeforeFold)
+
+        // 7. V17-U1 (DE): German Ablage -> Teilen submenu, Toolbar Share button & zero English/key leaks
+        let shareToolbarDe = window.descendants(matching: .any)["toolbarShareMenu"].firstMatch
+        XCTAssertTrue(shareToolbarDe.waitForExistence(timeout: 3), "V17-U1 (DE): German toolbar must expose Share button")
+
+        fileMenu.click()
+        let shareSubmenuDe = fileMenu.menus.firstMatch.menuItems["Teilen"]
+        XCTAssertTrue(shareSubmenuDe.waitForExistence(timeout: 3), "V17-U1 (DE): German Ablage menu must expose 'Teilen' submenu")
+        shareSubmenuDe.hover()
+        let shareChildTitlesDe = shareSubmenuDe.menus.firstMatch.menuItems.allElementsBoundByIndex
+            .map(\.title)
+            .filter { !$0.isEmpty }
+        for expected in [
+            "Markdown (Text)…",
+            "Markdown-Datei (.md)…",
+            "Rich Text / HTML (Apple Notizen & Mail)…",
+            "PDF (.pdf)…",
+            "Word-Dokument (.docx)…",
+            "Apple Pages (.pages)…",
+            "Agent-Kontext-Bundle (.xml)…",
+            "In Standard-App öffnen",
+            "In iCloud Drive sichern…"
+        ] {
+            XCTAssertTrue(shareChildTitlesDe.contains(expected), "V17-U1 (DE): Missing Share format '\(expected)'; found: \(shareChildTitlesDe)")
+        }
+        XCTAssertFalse(shareChildTitlesDe.contains("Open in Default App"), "V17-U1 (DE): English 'Open in Default App' leaked into German Teilen menu")
+        XCTAssertFalse(shareChildTitlesDe.contains("Save to iCloud Drive…"), "V17-U1 (DE): English 'Save to iCloud Drive…' leaked into German Teilen menu")
+        XCTAssertFalse(shareChildTitlesDe.contains("Markdown File (.md)…"), "V17-U1 (DE): English Share label leaked into German Teilen menu")
+        XCTAssertFalse(shareChildTitlesDe.contains { $0.hasPrefix("menu.") }, "V17-U1 (DE): Unlocalized key leaked into Teilen menu")
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertEqual((editor.value as? String) ?? "", germanTextBeforeFold, "V17-U1 (DE): Inspecting Teilen menu must never alter document text")
     }
 }

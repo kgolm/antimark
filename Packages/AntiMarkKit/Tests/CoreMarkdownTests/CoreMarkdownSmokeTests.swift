@@ -1095,4 +1095,81 @@ struct CoreMarkdownV16Tests {
             #expect(!html.contains("url(http"))
         }
     }
+
+    @Test("V17-S2 (Core): Incoming Share payload normalizer preserves raw Markdown bytes, converts HTML/Web URLs cleanly, and documents Share Sheet in EN/DE Help")
+    func sharePayloadNormalizationAndHelpV17S2() {
+        // 1. Raw Markdown & Apple Notes trailing spaces + YAML frontmatter remain byte-identical
+        let rawMD = "---\nname: spec\n---\n# Title  \n  \n- [ ] Task  \n#Tag  "
+        #expect(SharePayloadNormalizer.normalizeToMarkdown(.markdown(rawMD)) == rawMD)
+        #expect(SharePayloadNormalizer.normalizeToMarkdown(.plainText(rawMD)) == rawMD)
+
+        // 2. Apple Notes / Safari HTML converts cleanly and strips executable <script> tags
+        let html = """
+        <html><head><style>body{color:red;}</style></head><body>
+        <h1>Notiz Überschrift</h1>
+        <p><strong>Fett</strong> und <em>kursiv</em> mit <a href="https://example.com">Link</a></p>
+        <script>alert('xss')</script>
+        </body></html>
+        """
+        let converted = SharePayloadNormalizer.normalizeToMarkdown(.html(html))
+        #expect(converted.contains("# Notiz Überschrift"))
+        #expect(converted.contains("**Fett**"))
+        #expect(converted.contains("*kursiv*"))
+        #expect(converted.contains("[Link](https://example.com)"))
+        #expect(!converted.contains("<script"))
+        #expect(!converted.contains("alert("))
+        #expect(!converted.contains("color:red"))
+
+        // 3. Web URL with title (including brackets) and excerpt
+        let webMD = SharePayloadNormalizer.normalizeToMarkdown(
+            .webURL(
+                url: URL(string: "https://developer.apple.com/documentation")!,
+                title: "Apple [Docs] Guide",
+                excerpt: "Key excerpt from Safari."
+            )
+        )
+        #expect(webMD == "[Apple \\[Docs\\] Guide](https://developer.apple.com/documentation)\n\nKey excerpt from Safari.")
+
+        // 3b. Apple Notes iCloud collaboration URL: bare URL includes localized "Send a Copy"/"Kopie senden" hint;
+        // if actual note text is also present, prefer the note text cleanly.
+        let iCloudURL = URL(string: "https://www.icloud.com/notes/000ExampleNoteID000000001")!
+        #expect(SharePayloadNormalizer.isAppleNotesICloudURL(iCloudURL))
+        let bareDE = SharePayloadNormalizer.normalizeToMarkdown(
+            .webURL(url: iCloudURL, title: nil, excerpt: nil),
+            locale: .german
+        )
+        #expect(bareDE.contains("https://www.icloud.com/notes/000ExampleNoteID000000001"))
+        #expect(bareDE.contains("Kopie senden"))
+
+        let bareEN = SharePayloadNormalizer.normalizeToMarkdown(
+            .webURL(url: iCloudURL, title: nil, excerpt: nil),
+            locale: .english
+        )
+        #expect(bareEN.contains("Send a Copy"))
+
+        let withNoteBody = SharePayloadNormalizer.normalizeToMarkdown(
+            .webURL(url: iCloudURL, title: "Notiz", excerpt: "# Einkaufsliste\n- Milch\n- Brot"),
+            locale: .german
+        )
+        #expect(withNoteBody == "# Einkaufsliste\n- Milch\n- Brot")
+        #expect(!withNoteBody.contains("icloud.com/notes"))
+
+        // 4. Suggested filename stem derives from first heading after YAML frontmatter and sanitizes forbidden chars
+        let stem = SharePayloadNormalizer.suggestedFilenameStem(
+            for: "---\nname: meta\n---\n\n# Projekt: A/B Überblick\nBody"
+        )
+        #expect(stem == "Projekt A B Überblick")
+
+        // 5. Bilingual Help documents incoming & outgoing Share Sheet + Open in Default App / Save to iCloud Drive offline
+        let enHelp = HelpContentCatalog.topics(for: .english).map(\.markdown).joined(separator: "\n")
+        let deHelp = HelpContentCatalog.topics(for: .german).map(\.markdown).joined(separator: "\n")
+        #expect(enHelp.contains("macOS Share Sheet"))
+        #expect(enHelp.contains("Share to AntiMark"))
+        #expect(enHelp.contains("Open in Default App"))
+        #expect(enHelp.contains("Save to iCloud Drive"))
+        #expect(deHelp.contains("macOS-Teilen-Menü"))
+        #expect(deHelp.contains("An AntiMark senden"))
+        #expect(deHelp.contains("In Standard-App öffnen"))
+        #expect(deHelp.contains("In iCloud Drive sichern"))
+    }
 }
