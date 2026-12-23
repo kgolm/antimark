@@ -21,3 +21,4 @@ build/
 *.dSYM.zip
 *.dSYM
 *.xcuserstate
+*.xcresult

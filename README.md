@@ -2,6 +2,21 @@
 
 Natives macOS-Markdown-Editorprojekt (Swift 6 / SwiftUI / AppKit, macOS 26.0+), optimiert für verlustfreie Kompatibilität mit **Apple Notizen** sowie für Markdown-Steuerungsdateien von KI-Agenten (`.md`, `.mdc`, `.prompt`, `GEMINI.md`, `AGENTS.md`, `SPEC.md`).
 
+> *A lean, native Markdown editor built for agentic workflows — engineered for lossless round-trips with Apple Notes, offline preview, pandoc/Pages/PDF bridges, and bidirectional macOS Share Sheet integration.*
+
+## Voraussetzungen & Schnellstart
+
+- **Pflicht:** macOS 26.0+ (Apple Silicon / Intel), aktuelle Xcode-Toolchain (`swift` 6.0+)
+- **Optional (für DOCX/HTML/RTF/Pages-Konvertierung & Projekt-Regenerierung):**
+  ```bash
+  brew install pandoc xcodegen xcbeautify
+  ```
+- **Build & vollständige Test-Suite:**
+  ```bash
+  ./scripts/verify.sh
+  ```
+  *(Ohne lokal installiertes `pandoc`, Apple Pages oder `xcbeautify` überspringen die entsprechenden E2E-Adapter-Tests sauber und alle Core-/PDF-/XML-/Share-Tests laufen trotzdem grün durch. `AntiMarkUITests` erfordern eine aktive macOS-GUI-Session; rein headless lassen sich `swift test --package-path Packages/AntiMarkKit` und `xcodebuild test -project AntiMark.xcodeproj -scheme AntiMark -only-testing:AntiMarkTests` ausführen.)*
+
 ---
 
 ## Architektur & Modulstruktur
@@ -118,11 +133,17 @@ xcodegen generate
 ```
 
 Weitere Projekt-Dokumentation:
+- [SPEC.md](SPEC.md) – Vollständige Produktspezifikation (V1.0–V1.7)
 - [DECISIONS.md](DECISIONS.md) – Zentrale Architektur-Entscheidungen (ADRs)
 - [DESIGN.md](DESIGN.md) – Design-System der „Wublitz-Suite“ & wiederverwendbare Wublitz-Signatur
 - [docs/PORTABILITY.md](docs/PORTABILITY.md) – OS-unabhängige Kernformate vs. macOS-Adapter (Portierungs-Leitfaden)
 - [docs/design/BRAND_ASSETS_GUIDE.md](docs/design/BRAND_ASSETS_GUIDE.md) – Visuelle Marken-Leitplanken & SVG-Referenzbausteine (`docs/design/*.svg`)
 - [STATUS.md](STATUS.md) – Aktueller Projekt- & Handover-Stand
+
+## Lizenz & Markenrechte
+
+- **Quellcode & Dokumentation:** [MIT-Lizenz](LICENSE) (`© 2026 Kilian Golm`).
+- **Markenname, App-Icon & Design-Assets:** **All Rights Reserved** – der Name *AntiMark*, die *Wublitz-Linie* / *Wublitz-Suite*-Signatur sowie die Vektor-/Icon-Assets unter `docs/design/` und `Sources/AntiMarkApp/Assets.xcassets/AppIcon.appiconset/` sind von der MIT-Lizenz ausgenommen (Details in [docs/design/LICENSE-BRAND.md](docs/design/LICENSE-BRAND.md)).
 
 ## Manuelle Abnahme-Checkliste (Apple Notizen Kompatibilität)
 1. Einen Export-Ordner aus Apple Notizen (`.md` + `Attachments/`) in AntiMark öffnen (`⌘O`).

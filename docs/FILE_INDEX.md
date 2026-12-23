@@ -1,4 +1,4 @@
-# Übersicht: Markdown- & Design-Dateien (AntiMark V1.5.0)
+# Übersicht: Markdown- & Design-Dateien (AntiMark V1.7.0)
 
 Kompakter Wegweiser durch alle Markdown-Dokumente sowie alle design-, branding- und UI-styling-relevanten Dateien im Repository.
 
@@ -10,12 +10,13 @@ Kompakter Wegweiser durch alle Markdown-Dokumente sowie alle design-, branding- 
 
 | Datei | Bedeutung |
 | :--- | :--- |
-| [`README.md`](../README.md) | Einstiegsdokumentation für Anwender und Entwickler: Funktionsumfang, Build-/Test-Kommandos (`./scripts/verify.sh`), externe Werkzeuge (`pandoc`, Apple Pages) und Projektstruktur. |
-| [`SPEC.md`](../SPEC.md) | Verbindliche Produktspezifikation über alle Meilensteine (**V1.0–V1.5**): Apple-Notes-Roundtrip, Format-Bridges, Agentic Workflows, Best Practices, Lokalisierung, About-Box und Architektur-Anforderungen. |
-| [`DECISIONS.md`](../DECISIONS.md) | Architecture Decision Records (**ADR-001** bis **ADR-012**): Begründung aller wesentlichen technischen Entscheidungen (u. a. `cmark-gfm`, `WKURLSchemeHandler`, `xcodegen`, Pages-16-Hardening, V1.5-Lokalisierung & Brand-Assets). |
+| [`README.md`](../README.md) | Einstiegsdokumentation für Anwender und Entwickler: Funktionsumfang, Voraussetzungen, Build-/Test-Kommandos (`./scripts/verify.sh`), Lizenz/Markenrechte und Projektstruktur. |
+| [`SPEC.md`](../SPEC.md) | Verbindliche Produktspezifikation über alle Meilensteine (**V1.0–V1.7**): Apple-Notes-Roundtrip, Format-Bridges, Agentic Workflows, Best Practices, Lokalisierung, Section/XML-Folding und bidirektionales macOS Share Sheet. |
+| [`DECISIONS.md`](../DECISIONS.md) | Architecture Decision Records (**ADR-001** bis **ADR-014**): Begründung aller wesentlichen technischen Entscheidungen (u. a. `cmark-gfm`, `WKURLSchemeHandler`, `xcodegen`, Pages-16-Hardening, TextKit-1-Folding, macOS Share Extension). |
 | [`DESIGN.md`](../DESIGN.md) | Visuelles Gestaltungs- und Icon-Konzept von AntiMark: Farbpalette, Typografie, Dark-/Light-Mode-Prinzipien, **Wublitz-Linie**, **Agenten-Dot** und macOS-Squircle-Komposition. |
-| [`STATUS.md`](../STATUS.md) | Handover- und Meilenstein-Log für Session-Kontinuität: aktueller Branch/Commit, Release-Tag (`v1.5.0`), Teststatus (`80/80`) und offene bzw. nächste Schritte. |
-
+| [`STATUS.md`](../STATUS.md) | Handover- und Meilenstein-Log für Session-Kontinuität: aktueller Branch/Commit, Release-Tag (`v1.7.0`), Teststatus (`93/93`) und offene bzw. nächste Schritte. |
+| [`LICENSE`](../LICENSE) | MIT-Lizenz für Quellcode und technische Dokumentation (inkl. Verweis auf separate Markenrechte). |
+| [`docs/design/LICENSE-BRAND.md`](design/LICENSE-BRAND.md) | **All Rights Reserved**-Regelung für Markenname, App-Icon und Wublitz-Suite-Design-Assets. |
 | [`GEMINI.md`](../GEMINI.md) | Projekt-Konstitution & Engineering-Standards (Rollenverteilung, Technologie-Stack, Clean-Master-/Commit-Gate-Regeln, E2E-Testpflicht, Vorab-Testmatrix, Handover-Protokoll). |
 | [`AGENTS.md`](../AGENTS.md) | Agenten-Steuerungsdatei im Root (tool-unabhängiges Gegenstück zu `GEMINI.md` für Coding-Agenten mit identischen Leitplanken). |
 | [`docs/PORTABILITY.md`](PORTABILITY.md) | Portabilitäts-Architektur: strikte Trennung der OS-unabhängigen Kernformate/-regeln (`CoreMarkdown`, YAML, XML-Tags, `<documents>`, Cleanup) von macOS-spezifischen Adaptern inkl. Windows-/Linux-Portierungsmatrix. |
