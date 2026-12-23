@@ -1,4 +1,7 @@
 "shareExtension.sending" = "Wird an AntiMark gesendet…";
 "shareExtension.close" = "Schließen";
-"shareExtension.error.empty" = "Es wurden keine unterstützten Texte, Links oder Dateien übergeben.";
-"shareExtension.error.openFailed" = "AntiMark konnte zum Empfangen der geteilten Inhalte nicht geöffnet werden.";
+"shareExtension.error.empty" = "Keine unterstützten Inhalte empfangen.";
+"shareExtension.error.emptyDetail" = "AntiMark unterstützt Text, Markdown, HTML/RTF, Weblinks sowie .md-, .mdc-, .prompt-, .txt-, .pdf-, .docx-, .pages-, .html- und .rtf-Dateien.";
+"shareExtension.error.unsupportedTypes.format" = "Nicht unterstützte geteilte Datentypen: %@";
+"shareExtension.error.openFailed" = "Übergabe an AntiMark fehlgeschlagen.";
+"shareExtension.error.invalidHandoffURL" = "Die interne AntiMark-Übergabe-URL konnte nicht erzeugt werden.";

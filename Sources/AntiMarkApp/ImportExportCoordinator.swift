@@ -213,6 +213,7 @@ final class ImportExportCoordinator {
         savePanel.directoryURL = sourceURL.deletingLastPathComponent()
         savePanel.nameFieldStringValue = "\(sourceURL.deletingPathExtension().lastPathComponent).md"
 
+        NSApp.activate(ignoringOtherApps: true)
         guard savePanel.runModal() == .OK, let destinationMDURL = savePanel.url else {
             onFinished()
             return

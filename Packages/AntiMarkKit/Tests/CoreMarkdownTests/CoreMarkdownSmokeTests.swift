@@ -1130,6 +1130,30 @@ struct CoreMarkdownV16Tests {
         )
         #expect(webMD == "[Apple \\[Docs\\] Guide](https://developer.apple.com/documentation)\n\nKey excerpt from Safari.")
 
+        // 3b. Apple Notes iCloud collaboration URL: bare URL includes localized "Send a Copy"/"Kopie senden" hint;
+        // if actual note text is also present, prefer the note text cleanly.
+        let iCloudURL = URL(string: "https://www.icloud.com/notes/000ExampleNoteID000000001")!
+        #expect(SharePayloadNormalizer.isAppleNotesICloudURL(iCloudURL))
+        let bareDE = SharePayloadNormalizer.normalizeToMarkdown(
+            .webURL(url: iCloudURL, title: nil, excerpt: nil),
+            locale: .german
+        )
+        #expect(bareDE.contains("https://www.icloud.com/notes/000ExampleNoteID000000001"))
+        #expect(bareDE.contains("Kopie senden"))
+
+        let bareEN = SharePayloadNormalizer.normalizeToMarkdown(
+            .webURL(url: iCloudURL, title: nil, excerpt: nil),
+            locale: .english
+        )
+        #expect(bareEN.contains("Send a Copy"))
+
+        let withNoteBody = SharePayloadNormalizer.normalizeToMarkdown(
+            .webURL(url: iCloudURL, title: "Notiz", excerpt: "# Einkaufsliste\n- Milch\n- Brot"),
+            locale: .german
+        )
+        #expect(withNoteBody == "# Einkaufsliste\n- Milch\n- Brot")
+        #expect(!withNoteBody.contains("icloud.com/notes"))
+
         // 4. Suggested filename stem derives from first heading after YAML frontmatter and sanitizes forbidden chars
         let stem = SharePayloadNormalizer.suggestedFilenameStem(
             for: "---\nname: meta\n---\n\n# Projekt: A/B Überblick\nBody"

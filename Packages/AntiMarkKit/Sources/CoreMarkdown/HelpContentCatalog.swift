@@ -148,6 +148,7 @@ public enum HelpContentCatalog {
         AntiMark integrates with macOS's native **Share** menu in both directions:
         - **Share to AntiMark (Incoming Share Extension):** Send text, Markdown, Rich Text (HTML/RTF from Apple Notes or Mail), Safari web links, or files from Finder directly into AntiMark in a single click:
           - Text, HTML, RTF, and web links open as a **new unsaved document** without touching any open window.
+          - *Apple Notes tip:* In Apple Notes' Share popover, switch from **Collaborate** to **Send a Copy** so macOS transfers the full note content (otherwise Apple Notes only passes an iCloud link).
           - Native `.md`, `.mdc`, `.prompt`, and `.txt` files open in place so their sibling `Attachments/` folder and save path stay intact.
           - Shared `.docx`, `.pages`, `.html`, and `.rtf` files launch the standard import dialog; shared `.pdf` files open directly as extracted plain-text Markdown via `PDFKit`.
           - *First-time setup:* Enable **Share to AntiMark** once under *System Settings → General → Login Items & Extensions → Sharing*.
@@ -369,6 +370,7 @@ public enum HelpContentCatalog {
         AntiMark integriert sich in beide Richtungen in das native macOS-**Teilen**-Menü:
         - **An AntiMark senden (Eingehende Share Extension):** Übergib Texte, Markdown, Rich Text (HTML/RTF aus Apple Notizen oder Mail), Safari-Weblinks oder Finder-Dateien per 1-Klick direkt an AntiMark:
           - Texte, HTML, RTF und Weblinks öffnen sich stets als **neues, ungesichertes Dokument**, ohne offene Fenster zu überschreiben.
+          - *Tipp für Apple Notizen:* Stelle im Teilen-Dialog von Apple Notizen oben von **Zusammenarbeiten** auf **Kopie senden** um, damit macOS den vollständigen Notizinhalt übergibt (andernfalls sendet Apple Notizen nur einen iCloud-Link).
           - Native `.md`-, `.mdc`-, `.prompt`- und `.txt`-Dateien öffnen sich direkt im Original, sodass Speicherort und `Attachments/`-Ordner erhalten bleiben.
           - Geteilte `.docx`-, `.pages`-, `.html`- und `.rtf`-Dateien starten den gewohnten Import-Dialog; geteilte `.pdf`-Dateien werden per `PDFKit` direkt als neues Markdown-Dokument geöffnet.
           - *Einmalige Aktivierung:* Aktiviere **An AntiMark senden** einmalig unter *Systemeinstellungen → Allgemein → Anmeldeobjekte & Erweiterungen → Teilen*.

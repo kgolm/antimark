@@ -10,6 +10,11 @@ struct AntiMarkApp: App {
     var body: some Scene {
         DocumentGroup(newDocument: MarkdownDocument.makeForNewWindow()) { file in
             ContentView(document: file.$document, fileURL: file.fileURL)
+                .onOpenURL { url in
+                    if url.scheme?.lowercased() == ShareHandoffStore.urlScheme {
+                        ShareHandoffCoordinator.shared.handleIncomingURL(url)
+                    }
+                }
         }
         .defaultSize(width: 1120, height: 760)
         .commands {

@@ -1,4 +1,7 @@
 "shareExtension.sending" = "Sending to AntiMark…";
 "shareExtension.close" = "Close";
-"shareExtension.error.empty" = "No supported text, link, or file was provided.";
-"shareExtension.error.openFailed" = "Could not open AntiMark to receive the shared content.";
+"shareExtension.error.empty" = "No supported content received.";
+"shareExtension.error.emptyDetail" = "AntiMark accepts text, Markdown, HTML/RTF, web links, and .md, .mdc, .prompt, .txt, .pdf, .docx, .pages, .html, or .rtf files.";
+"shareExtension.error.unsupportedTypes.format" = "Unsupported shared content types: %@";
+"shareExtension.error.openFailed" = "Could not hand off content to AntiMark.";
+"shareExtension.error.invalidHandoffURL" = "Could not build the internal AntiMark handoff URL.";

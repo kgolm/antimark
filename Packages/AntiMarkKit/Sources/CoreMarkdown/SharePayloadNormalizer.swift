@@ -11,9 +11,22 @@ public enum IncomingShareContent: Sendable, Equatable {
 /// Normalizes incoming shared content (Plain Text, Markdown, HTML, Web URLs) into Markdown
 /// while preserving raw Markdown bytes losslessly and providing safe fallback filenames.
 public enum SharePayloadNormalizer {
+    /// Detects iCloud collaboration links shared by Apple Notes when its Share popover defaults
+    /// to "Collaborate" ("Zusammenarbeiten") instead of "Send a Copy" ("Kopie senden").
+    public static func isAppleNotesICloudURL(_ url: URL) -> Bool {
+        guard let host = url.host?.lowercased() else { return false }
+        let isICloud = (host == "icloud.com" || host.hasSuffix(".icloud.com"))
+        guard isICloud else { return false }
+        let path = url.path.lowercased()
+        return path == "/notes" || path.hasPrefix("/notes/")
+    }
+
     /// Converts incoming shared content into Markdown.
     /// Raw `.plainText` and `.markdown` payloads are returned byte-identically without reformatting.
-    public static func normalizeToMarkdown(_ content: IncomingShareContent) -> String {
+    public static func normalizeToMarkdown(
+        _ content: IncomingShareContent,
+        locale: AppLocale = .current
+    ) -> String {
         switch content {
         case .plainText(let text), .markdown(let text):
             return text
@@ -28,22 +41,44 @@ public enum SharePayloadNormalizer {
                 .replacingOccurrences(of: "\n", with: " ")
                 .trimmingCharacters(in: .whitespacesAndNewlines)
 
+            let trimmedExcerpt = excerpt?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let hasDistinctExcerpt = (trimmedExcerpt?.isEmpty == false)
+                && trimmedExcerpt != urlString
+                && trimmedExcerpt != trimmedTitle
+
+            // When Apple Notes shares an iCloud note link alongside actual note text, prefer the text cleanly.
+            if isAppleNotesICloudURL(url), let trimmedExcerpt, hasDistinctExcerpt {
+                return trimmedExcerpt
+            }
+
             let linkLine: String
             if let trimmedTitle, !trimmedTitle.isEmpty, trimmedTitle != urlString {
                 let escapedTitle = trimmedTitle
                     .replacingOccurrences(of: "[", with: "\\[")
                     .replacingOccurrences(of: "]", with: "\\]")
                 linkLine = "[\(escapedTitle)](\(urlString))"
+            } else if isAppleNotesICloudURL(url) {
+                let label = locale == .german ? "Apple Notiz (iCloud-Link)" : "Apple Note (iCloud Link)"
+                linkLine = "[\(label)](\(urlString))"
             } else {
                 linkLine = "<\(urlString)>"
             }
 
-            if let excerpt {
-                let trimmedExcerpt = excerpt.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !trimmedExcerpt.isEmpty, trimmedExcerpt != urlString, trimmedExcerpt != trimmedTitle {
-                    return "\(linkLine)\n\n\(trimmedExcerpt)"
-                }
+            if let trimmedExcerpt, hasDistinctExcerpt {
+                return "\(linkLine)\n\n\(trimmedExcerpt)"
             }
+
+            // Bare Apple Notes iCloud link (Collaborate mode): add a helpful localized hint.
+            if isAppleNotesICloudURL(url) {
+                let hint: String
+                if locale == .german {
+                    hint = "> **Hinweis:** Apple Notizen hat nur einen iCloud-Link („Zusammenarbeiten“) übergeben. Für den vollständigen Notizinhalt wähle im Teilen-Dialog von Apple Notizen **„Kopie senden“** oder nutze **„Als Markdown kopieren“** und in AntiMark **`⇧⌥⌘V`**."
+                } else {
+                    hint = "> **Note:** Apple Notes shared only an iCloud collaboration link. To transfer the full note content, choose **\"Send a Copy\"** in Apple Notes' Share popover or use **\"Copy as Markdown\"** and **`⇧⌥⌘V`** in AntiMark."
+                }
+                return "\(linkLine)\n\n\(hint)"
+            }
+
             return linkLine
         }
     }

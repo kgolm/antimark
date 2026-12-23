@@ -1667,6 +1667,119 @@ final class AntiMarkTests: XCTestCase {
         let remainingJSON = (try? FileManager.default.contentsOfDirectory(at: stagingDir, includingPropertiesForKeys: nil)) ?? []
         XCTAssertTrue(remainingJSON.isEmpty, "V17-S3: No orphan staging files may remain; found: \(remainingJSON)")
 
+        // 9. Regression V1.7-Fix: Apple Notes flat-RTFD, iCloud URL + plain-text priority, bare iCloud URL hint,
+        //    Finder .html file, direct non-file com.adobe.pdf provider, and URL deduplication
+        let rtfdSource = NSMutableAttributedString(
+            string: "Apple Notiz Überschrift\nFetter Absatz",
+            attributes: [.font: NSFont.boldSystemFont(ofSize: 15)]
+        )
+        let rtfdData = try rtfdSource.data(
+            from: NSRange(location: 0, length: rtfdSource.length),
+            documentAttributes: [.documentType: NSAttributedString.DocumentType.rtfd]
+        )
+        let rtfdItem = NSExtensionItem()
+        rtfdItem.attachments = [
+            NSItemProvider(item: rtfdData as NSData, typeIdentifier: UTType.flatRTFD.identifier)
+        ]
+        let rtfdAction = try await roundTrip(rtfdItem)
+        if case .openNewDocument(let rtfdMD) = rtfdAction {
+            XCTAssertTrue(rtfdMD.contains("Apple Notiz Überschrift"), "V17-S3: flat-RTFD must decode cleanly; got: \(rtfdMD)")
+            XCTAssertTrue(rtfdMD.contains("Fetter Absatz"))
+        } else {
+            XCTFail("V17-S3: flat-RTFD share must resolve to .openNewDocument, got \(rtfdAction)")
+        }
+
+        // Apple Notes attaching BOTH an iCloud note URL and plain-text note body -> MUST prefer note text!
+        let notesCombinedItem = NSExtensionItem()
+        notesCombinedItem.attachments = [
+            NSItemProvider(
+                item: NSURL(string: "https://www.icloud.com/notes/000ExampleNoteID000000001")!,
+                typeIdentifier: UTType.url.identifier
+            ),
+            NSItemProvider(
+                item: "# Projekt-Notiz\nWichtiger Inhalt aus Apple Notizen" as NSString,
+                typeIdentifier: UTType.plainText.identifier
+            )
+        ]
+        let notesCombinedAction = try await roundTrip(notesCombinedItem)
+        XCTAssertEqual(
+            notesCombinedAction,
+            .openNewDocument(markdown: "# Projekt-Notiz\nWichtiger Inhalt aus Apple Notizen")
+        )
+
+        // Apple Notes Collaborate-only iCloud URL (no text/RTF/HTML) -> opens with clickable link + localized hint
+        let bareNotesURLItem = NSExtensionItem()
+        bareNotesURLItem.attachments = [
+            NSItemProvider(
+                item: NSURL(string: "https://www.icloud.com/notes/000ExampleNoteID000000002")!,
+                typeIdentifier: UTType.url.identifier
+            )
+        ]
+        let bareExtractedRaw = try await ShareExtensionPayloadExtractor.extractPayload(from: [bareNotesURLItem], stagingStore: store)
+        let bareExtracted = try XCTUnwrap(bareExtractedRaw)
+        let bareActionDE = try await coordinator.resolveAction(for: bareExtracted, locale: .german)
+        if case .openNewDocument(let mdDE) = bareActionDE {
+            XCTAssertTrue(mdDE.contains("https://www.icloud.com/notes/000ExampleNoteID000000002"))
+            XCTAssertTrue(mdDE.contains("Kopie senden"))
+        } else {
+            XCTFail("Expected .openNewDocument for bare Apple Notes iCloud URL")
+        }
+
+        // Finder `.html` file -> routes cleanly to .importWithSaveDialog(format: .html)
+        let htmlFile = workspace.appendingPathComponent("WebExport.html")
+        try "<html><body><h1>Webseite</h1><p>Inhalt</p></body></html>".write(to: htmlFile, atomically: true, encoding: .utf8)
+        let htmlFileItem = NSExtensionItem()
+        htmlFileItem.attachments = [
+            NSItemProvider(item: htmlFile as NSURL, typeIdentifier: UTType.fileURL.identifier)
+        ]
+        let htmlFileAction = try await roundTrip(htmlFileItem)
+        XCTAssertEqual(htmlFileAction, .importWithSaveDialog(sourceURL: htmlFile, format: .html))
+
+        // Direct non-file `com.adobe.pdf` data provider -> staged as .pdf -> extracted via PDFKit -> cleaned up
+        let pdfBytes = try Data(contentsOf: realPDFFile)
+        let directPDFProvider = NSItemProvider()
+        directPDFProvider.registerDataRepresentation(forTypeIdentifier: UTType.pdf.identifier, visibility: .all) { completion in
+            completion(pdfBytes, nil)
+            return nil
+        }
+        let directPDFItem = NSExtensionItem()
+        directPDFItem.attributedTitle = NSAttributedString(string: "Preview PDF")
+        directPDFItem.attachments = [directPDFProvider]
+        let directPDFPayloadRaw = try await ShareExtensionPayloadExtractor.extractPayload(from: [directPDFItem], stagingStore: store)
+        let directPDFPayload = try XCTUnwrap(directPDFPayloadRaw)
+        XCTAssertTrue(directPDFPayload.isStagedFileCopy)
+        let directPDFAction = try await coordinator.resolveAction(for: directPDFPayload)
+        store.cleanupStagedCopyIfNeeded(for: directPDFPayload)
+        if case .openNewDocument(let extractedDirectPDF) = directPDFAction {
+            XCTAssertTrue(extractedDirectPDF.contains("Shared PDF Report"))
+        } else {
+            XCTFail("Expected direct PDF data provider to resolve to .openNewDocument")
+        }
+        if let stagedPath = directPDFPayload.filePath {
+            XCTAssertFalse(FileManager.default.fileExists(atPath: stagedPath), "Staged PDF copy must be deleted after cleanup")
+        }
+
+        // Extension diagnostics for unknown UTI + Host URL deduplication across kAEGetURL / application(_:open:) / onOpenURL
+        let unknownProvider = NSItemProvider()
+        unknownProvider.registerDataRepresentation(forTypeIdentifier: "com.example.proprietary-blob", visibility: .all) { completion in
+            completion(Data([0x01, 0x02]), nil)
+            return nil
+        }
+        let unknownItem = NSExtensionItem()
+        unknownItem.attachments = [unknownProvider]
+        XCTAssertEqual(
+            ShareExtensionPayloadExtractor.registeredTypeIdentifiers(in: [unknownItem]),
+            ["com.example.proprietary-blob"]
+        )
+        let unknownExtracted = try await ShareExtensionPayloadExtractor.extractPayload(from: [unknownItem], stagingStore: store)
+        XCTAssertNil(unknownExtracted, "Unknown proprietary UTI must return nil so ShareViewController shows localized error")
+
+        coordinator.resetDeduplicationStateForTesting()
+        let dedupURL = URL(string: "antimark://share?file=/tmp/AntiMarkShareHandoff/dedup-test.json")!
+        XCTAssertTrue(coordinator.claimIncomingURL(dedupURL), "First delivery must be claimed")
+        XCTAssertFalse(coordinator.claimIncomingURL(dedupURL), "Duplicate system callback for same URL must be ignored")
+        coordinator.resetDeduplicationStateForTesting()
+
         let existingDoc = MarkdownDocument(text: "Existing Open Document")
         PendingDocumentTextQueue.shared.clear()
         PendingDocumentTextQueue.shared.enqueue("Incoming Shared Content")
@@ -1986,6 +2099,12 @@ final class AntiMarkTests: XCTestCase {
         let extDeLoc = try loadStringsDictionary(at: extSources.appendingPathComponent("de.lproj/Localizable.strings"))
         XCTAssertEqual(Set(extEnLoc.keys), Set(extDeLoc.keys))
         XCTAssertFalse(extEnLoc.isEmpty)
+        let formatRegex = try NSRegularExpression(pattern: "%(?:\\d+\\$)?[@df]")
+        for key in extEnLoc.keys {
+            let enSpecs = extractFormatSpecifiers(in: extEnLoc[key] ?? "", regex: formatRegex)
+            let deSpecs = extractFormatSpecifiers(in: extDeLoc[key] ?? "", regex: formatRegex)
+            XCTAssertEqual(enSpecs, deSpecs, "V17-B1: Format specifier mismatch in Share Extension key '\(key)'")
+        }
     }
 
     private func repositoryRootURL() -> URL {

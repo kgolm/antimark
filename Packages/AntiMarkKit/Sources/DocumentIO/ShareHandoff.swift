@@ -6,6 +6,7 @@ public enum SharePayloadKind: String, Codable, Sendable, Equatable {
     case markdown
     case html
     case rtfBase64
+    case rtfdBase64
     case webURL
     case fileURL
 }
@@ -229,14 +230,26 @@ public struct ShareHandoffStore: Sendable {
 
     /// Copies an ephemeral or sandbox-scoped source file into a dedicated staging subfolder
     /// so the main app can still read it after the Share Extension completes.
-    public func stageFileCopy(from sourceURL: URL, payloadID: String) throws -> URL {
+    public func stageFileCopy(from sourceURL: URL, payloadID: String, preferredFilename: String? = nil) throws -> URL {
         let folder = writeDirectory.appendingPathComponent("\(payloadID)-files", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let destination = folder.appendingPathComponent(sourceURL.lastPathComponent, isDirectory: false)
+        let filename = (preferredFilename?.isEmpty == false ? preferredFilename! : sourceURL.lastPathComponent)
+        let destination = folder.appendingPathComponent(filename, isDirectory: false)
         if FileManager.default.fileExists(atPath: destination.path) {
             try FileManager.default.removeItem(at: destination)
         }
         try FileManager.default.copyItem(at: sourceURL, to: destination)
+        return destination
+    }
+
+    /// Writes raw data (e.g. a non-file PDF or HTML representation provided by a macOS app)
+    /// into a dedicated staging subfolder so the host app can import it cleanly.
+    public func stageFileData(_ data: Data, filename: String, payloadID: String) throws -> URL {
+        let folder = writeDirectory.appendingPathComponent("\(payloadID)-files", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let safeFilename = filename.isEmpty ? "SharedFile" : filename
+        let destination = folder.appendingPathComponent(safeFilename, isDirectory: false)
+        try data.write(to: destination, options: .atomic)
         return destination
     }
 
