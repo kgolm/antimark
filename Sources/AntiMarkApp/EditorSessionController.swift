@@ -696,6 +696,29 @@ final class EditorSessionController {
         )
     }
 
+    func shareDocument(format: OutgoingShareFormat, documentText: String, fileURL: URL?) {
+        let currentText = textView?.string ?? documentText
+        let selectedSlice: String?
+        if let textView, textView.selectedRange().length > 0 {
+            selectedSlice = (textView.string as NSString).substring(with: textView.selectedRange())
+        } else {
+            selectedSlice = nil
+        }
+
+        OutgoingShareService.shared.runShareFlow(
+            format: format,
+            markdown: currentText,
+            selectionMarkdown: selectedSlice,
+            sourceDocumentURL: fileURL,
+            onProgress: { [weak self] label in
+                self?.activeOperationLabel = label
+            },
+            onError: { [weak self] message in
+                self?.alertMessage = message
+            }
+        )
+    }
+
     func importDocument() {
         ImportExportCoordinator.shared.runImportFlow(
             onProgress: { [weak self] label in
@@ -802,6 +825,7 @@ struct ActiveEditorActions {
     let pasteAsMarkdown: @MainActor () -> Void
     let saveAs: @MainActor () -> Void
     let exportDocument: @MainActor (DocumentFormat) -> Void
+    let shareDocument: @MainActor (OutgoingShareFormat) -> Void
     let exportAgentContextBundle: @MainActor () -> Void
     let importDocument: @MainActor () -> Void
     let revealAttachmentsFolder: @MainActor () -> Void

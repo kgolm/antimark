@@ -13,6 +13,14 @@
 "menu.file.export.html" = "HTML (eigenständig)…";
 "menu.file.export.rtf" = "Rich Text (RTF)…";
 "menu.file.export.agentBundle" = "Agent-Kontext-Bundle (.xml)…";
+"menu.file.share" = "Teilen";
+"menu.file.share.markdownText" = "Markdown (Text)…";
+"menu.file.share.markdownFile" = "Markdown-Datei (.md)…";
+"menu.file.share.richText" = "Rich Text / HTML (Apple Notizen & Mail)…";
+"menu.file.share.pdf" = "PDF (.pdf)…";
+"menu.file.share.docx" = "Word-Dokument (.docx)…";
+"menu.file.share.pages" = "Apple Pages (.pages)…";
+"menu.file.share.agentXML" = "Agent-Kontext-Bundle (.xml)…";
 "menu.file.revealAttachments" = "Attachments im Finder zeigen";
 
 /* Edit & Find Menu */
@@ -79,6 +87,8 @@
 "toolbar.checklist.help" = "Checkliste (⇧⌘L)";
 "toolbar.link.help" = "Link einfügen (⌘K)";
 "toolbar.search.help" = "Suchen & Ersetzen (⌘F / ⌥⌘F)";
+"toolbar.share.label" = "Teilen";
+"toolbar.share.help" = "Dokument über macOS-Teilen-Menü teilen";
 
 /* Status Bar & Popovers */
 "status.summary.format" = "%d Wörter · %d Zeichen · %d Zeilen";
@@ -182,3 +192,8 @@
 "alert.automation.title" = "Automation-Berechtigung erforderlich";
 "alert.automation.message.format" = "macOS hat den Zugriff von AntiMark auf %@ blockiert (TCC-Fehler -1743).\n\nÖffne Systemeinstellungen → Datenschutz & Sicherheit → Automation und erlaube AntiMark die Steuerung von %@.";
 "alert.automation.openSettings" = "Automation-Einstellungen öffnen";
+"share.incoming.failed.title" = "Übergabe an AntiMark fehlgeschlagen";
+"share.incoming.unsupported.title" = "Nicht unterstützte geteilte Datei";
+"share.incoming.unsupported.format" = "AntiMark kann '%@' (%@) weder öffnen noch importieren. Unterstützte Formate: .md, .mdc, .prompt, .txt, .docx, .pages, .html, .rtf und .pdf.";
+"share.outgoing.progress.format" = "Bereite %@ zum Teilen vor…";
+"share.outgoing.failed.format" = "Dokument konnte nicht zum Teilen vorbereitet werden: %@";

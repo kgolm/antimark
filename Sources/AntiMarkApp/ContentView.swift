@@ -26,6 +26,7 @@ struct ContentView: View {
             ToolbarItemGroup(placement: .primaryAction) {
                 formattingToolbarButtons
                 Spacer()
+                shareToolbarMenu
                 Picker(L10n.string("toolbar.viewMode"), selection: $controller.paneMode) {
                     ForEach(PaneMode.allCases) { mode in
                         Image(systemName: mode.systemImage)
@@ -101,6 +102,9 @@ struct ContentView: View {
                 },
                 exportDocument: { format in
                     controller.exportDocument(format: format, documentText: document.text, fileURL: fileURL)
+                },
+                shareDocument: { format in
+                    controller.shareDocument(format: format, documentText: document.text, fileURL: fileURL)
                 },
                 exportAgentContextBundle: {
                     controller.exportAgentContextBundle(fileURL: fileURL)
@@ -222,6 +226,62 @@ struct ContentView: View {
             Image(systemName: "magnifyingglass")
         }
         .help(L10n.string("toolbar.search.help"))
+    }
+
+    private var shareToolbarMenu: some View {
+        Menu {
+            Button {
+                controller.shareDocument(format: .markdownText, documentText: document.text, fileURL: fileURL)
+            } label: {
+                Label(OutgoingShareFormat.markdownText.localizedTitle, systemImage: OutgoingShareFormat.markdownText.systemImage)
+            }
+
+            Button {
+                controller.shareDocument(format: .markdownFile, documentText: document.text, fileURL: fileURL)
+            } label: {
+                Label(OutgoingShareFormat.markdownFile.localizedTitle, systemImage: OutgoingShareFormat.markdownFile.systemImage)
+            }
+
+            Button {
+                controller.shareDocument(format: .richText, documentText: document.text, fileURL: fileURL)
+            } label: {
+                Label(OutgoingShareFormat.richText.localizedTitle, systemImage: OutgoingShareFormat.richText.systemImage)
+            }
+
+            Divider()
+
+            Button {
+                controller.shareDocument(format: .pdf, documentText: document.text, fileURL: fileURL)
+            } label: {
+                Label(OutgoingShareFormat.pdf.localizedTitle, systemImage: OutgoingShareFormat.pdf.systemImage)
+            }
+
+            Button {
+                controller.shareDocument(format: .docx, documentText: document.text, fileURL: fileURL)
+            } label: {
+                Label(OutgoingShareFormat.docx.localizedTitle, systemImage: OutgoingShareFormat.docx.systemImage)
+            }
+
+            Button {
+                controller.shareDocument(format: .pages, documentText: document.text, fileURL: fileURL)
+            } label: {
+                Label(OutgoingShareFormat.pages.localizedTitle, systemImage: OutgoingShareFormat.pages.systemImage)
+            }
+
+            Divider()
+
+            Button {
+                controller.shareDocument(format: .agentXML, documentText: document.text, fileURL: fileURL)
+            } label: {
+                Label(OutgoingShareFormat.agentXML.localizedTitle, systemImage: OutgoingShareFormat.agentXML.systemImage)
+            }
+        } label: {
+            Image(systemName: "square.and.arrow.up")
+        }
+        .menuIndicator(.hidden)
+        .help(L10n.string("toolbar.share.help"))
+        .accessibilityLabel(L10n.string("toolbar.share.label"))
+        .accessibilityIdentifier("toolbarShareMenu")
     }
 
     private var statusBar: some View {

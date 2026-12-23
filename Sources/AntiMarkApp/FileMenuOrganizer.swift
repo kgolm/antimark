@@ -1,4 +1,5 @@
 import AppKit
+import DocumentIO
 
 /// Forwarding `NSMenuDelegate` proxy on macOS `DocumentGroup`'s **File** menu.
 /// Ensures AntiMark's custom **Save As…** (`⇧⌘S`, with optional `Attachments/` copy)
@@ -185,5 +186,20 @@ final class FileMenuOrganizer: NSObject, NSMenuDelegate {
 final class AntiMarkAppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         FileMenuOrganizer.shared.install()
+        ShareHandoffStore().purgeStaleFiles()
+        OutgoingShareStagingStore().purgeStaleSessions()
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls {
+            if url.scheme?.lowercased() == ShareHandoffStore.urlScheme {
+                ShareHandoffCoordinator.shared.handleIncomingURL(url)
+            } else if url.isFileURL {
+                NSDocumentController.shared.openDocument(
+                    withContentsOf: url,
+                    display: true
+                ) { _, _, _ in }
+            }
+        }
     }
 }

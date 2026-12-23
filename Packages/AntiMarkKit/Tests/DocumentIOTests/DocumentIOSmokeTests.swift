@@ -1301,4 +1301,134 @@ struct DocumentIOTests {
         }
         ctx.closePDF()
     }
+
+    @Test("V17-S1: ShareHandoffStore serializes round-trips, blocks path traversal/foreign paths, and manages OutgoingShareStagingStore safely")
+    func shareHandoffSecurityAndStagingV17S1() throws {
+        let workspace = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: workspace) }
+
+        let stagingRoot = workspace.appendingPathComponent(ShareHandoffStore.stagingDirectoryName, isDirectory: true)
+        let store = ShareHandoffStore(writeDirectory: stagingRoot, allowedBaseDirectories: [stagingRoot])
+
+        // 1. Round-trip with Umlauts/Spaces & RTF payload + immediate JSON cleanup after consumption
+        let rtfSample = Data("{\\rtf1\\ansi Hallo \\'dcberblick}".utf8)
+        let payload = ShareHandoffPayload(
+            kind: .rtfBase64,
+            text: "Notiz mit Umlauten & Leerzeichen",
+            rtfDataBase64: rtfSample.base64EncodedString(),
+            title: "Übung Notiz"
+        )
+        let jsonURL = try store.writePayload(payload)
+        #expect(FileManager.default.fileExists(atPath: jsonURL.path))
+
+        let handoffURL = try #require(store.makeHandoffURL(for: jsonURL))
+        #expect(handoffURL.scheme == "antimark")
+        #expect(handoffURL.host == "share")
+
+        let consumed = try store.consumePayload(from: handoffURL)
+        #expect(consumed.id == payload.id)
+        #expect(consumed.kind == .rtfBase64)
+        #expect(consumed.decodedRTFData == rtfSample)
+        #expect(consumed.title == "Übung Notiz")
+        // Negative assertion: handoff JSON must be deleted immediately after consumePayload
+        #expect(!FileManager.default.fileExists(atPath: jsonURL.path))
+
+        // 2. Negative Assertions: path traversal, foreign path, non-json extension, wrong scheme, missing/corrupt file
+        let foreignURL = URL(string: "antimark://share?file=%2Fetc%2Fpasswd")!
+        #expect(throws: ShareHandoffError.self) {
+            _ = try store.resolveHandoffFileURL(from: foreignURL)
+        }
+
+        let traversalPath = stagingRoot.path + "/../escape.json"
+        let traversalURL = try #require(store.makeHandoffURL(for: URL(fileURLWithPath: traversalPath)))
+        // Construct URL with raw ".." preserved to test literal traversal rejection
+        var rawComps = URLComponents()
+        rawComps.scheme = "antimark"
+        rawComps.host = "share"
+        rawComps.queryItems = [URLQueryItem(name: "file", value: traversalPath)]
+        #expect(throws: ShareHandoffError.self) {
+            _ = try store.resolveHandoffFileURL(from: rawComps.url!)
+        }
+        #expect(throws: ShareHandoffError.self) {
+            _ = try store.resolveHandoffFileURL(from: traversalURL)
+        }
+
+        let nonJSONURL = try #require(store.makeHandoffURL(for: stagingRoot.appendingPathComponent("evil.sh")))
+        #expect(throws: ShareHandoffError.self) {
+            _ = try store.resolveHandoffFileURL(from: nonJSONURL)
+        }
+
+        #expect(throws: ShareHandoffError.self) {
+            _ = try store.resolveHandoffFileURL(from: URL(string: "https://example.com/share?file=/tmp/a.json")!)
+        }
+
+        let missingURL = try #require(store.makeHandoffURL(for: stagingRoot.appendingPathComponent("missing.json")))
+        #expect(throws: ShareHandoffError.self) {
+            _ = try store.consumePayload(from: missingURL)
+        }
+
+        let corruptFile = stagingRoot.appendingPathComponent("corrupt.json")
+        try Data("{broken json".utf8).write(to: corruptFile)
+        let corruptURL = try #require(store.makeHandoffURL(for: corruptFile))
+        #expect(throws: ShareHandoffError.self) {
+            _ = try store.consumePayload(from: corruptURL)
+        }
+        // Corrupt file must also be cleaned up rather than lingering
+        #expect(!FileManager.default.fileExists(atPath: corruptFile.path))
+
+        // 3. OutgoingShareStagingStore preserves active files, deletes cancelled sessions, purges only stale ones
+        let outgoingRoot = workspace.appendingPathComponent("OutgoingShare", isDirectory: true)
+        let outgoingStore = OutgoingShareStagingStore(rootDirectory: outgoingRoot)
+
+        let activeSession = try outgoingStore.createSession(filename: "Report.pdf")
+        try Data("%PDF-1.4".utf8).write(to: activeSession.fileURL)
+        #expect(FileManager.default.fileExists(atPath: activeSession.fileURL.path))
+
+        let cancelledSession = try outgoingStore.createSession(filename: "Cancelled.docx")
+        try Data("zip".utf8).write(to: cancelledSession.fileURL)
+        outgoingStore.cancelSession(cancelledSession)
+        #expect(!FileManager.default.fileExists(atPath: cancelledSession.sessionDirectoryURL.path))
+
+        let staleSession = try outgoingStore.createSession(filename: "Stale.md")
+        try Data("old".utf8).write(to: staleSession.fileURL)
+        let twoDaysAgo = Date().addingTimeInterval(-48 * 3600)
+        try FileManager.default.setAttributes(
+            [.modificationDate: twoDaysAgo],
+            ofItemAtPath: staleSession.sessionDirectoryURL.path
+        )
+
+        let purged = outgoingStore.purgeStaleSessions(olderThan: 24 * 3600)
+        #expect(purged == 1)
+        #expect(!FileManager.default.fileExists(atPath: staleSession.sessionDirectoryURL.path))
+        // Active session MUST remain untouched on disk for async receivers (Mail/AirDrop)
+        #expect(FileManager.default.fileExists(atPath: activeSession.fileURL.path))
+    }
+
+    @Test("V17-S2 (IO): IncomingFileClassifier routes native text, ephemeral copies, PDFKit, Pandoc/Pages dialog formats, and unsupported binaries deterministically")
+    func incomingFileClassificationV17S2() {
+        let base = URL(fileURLWithPath: "/Users/example/Documents")
+
+        for ext in ["md", "markdown", "mdown", "mdc", "prompt", "txt"] {
+            let url = base.appendingPathComponent("note.\(ext)")
+            #expect(IncomingFileClassifier.classify(fileURL: url) == .openExistingFile(url))
+            #expect(IncomingFileClassifier.classify(fileURL: url, isStagedCopy: true) == .openNewDocumentFromFile(url))
+        }
+
+        let containerTmpMD = URL(fileURLWithPath: "/Users/example/Library/Containers/com.apple.Notes/Data/tmp/export.md")
+        #expect(IncomingFileClassifier.classify(fileURL: containerTmpMD) == .openNewDocumentFromFile(containerTmpMD))
+
+        let pdfURL = base.appendingPathComponent("Specs.pdf")
+        #expect(IncomingFileClassifier.classify(fileURL: pdfURL) == .importDirectlyViaPDFKit(pdfURL))
+
+        #expect(IncomingFileClassifier.classify(fileURL: base.appendingPathComponent("Brief.docx")) == .importWithSaveDialog(base.appendingPathComponent("Brief.docx"), .docx))
+        #expect(IncomingFileClassifier.classify(fileURL: base.appendingPathComponent("Draft.pages")) == .importWithSaveDialog(base.appendingPathComponent("Draft.pages"), .pages))
+        #expect(IncomingFileClassifier.classify(fileURL: base.appendingPathComponent("Page.html")) == .importWithSaveDialog(base.appendingPathComponent("Page.html"), .html))
+        #expect(IncomingFileClassifier.classify(fileURL: base.appendingPathComponent("Memo.rtf")) == .importWithSaveDialog(base.appendingPathComponent("Memo.rtf"), .rtf))
+
+        // Negative assertion: unsupported binaries are never treated as plain text
+        let exeURL = base.appendingPathComponent("installer.exe")
+        #expect(IncomingFileClassifier.classify(fileURL: exeURL) == .unsupported(fileExtension: "exe", filename: "installer.exe"))
+        let binURL = base.appendingPathComponent("blob.bin")
+        #expect(IncomingFileClassifier.classify(fileURL: binURL) == .unsupported(fileExtension: "bin", filename: "blob.bin"))
+    }
 }

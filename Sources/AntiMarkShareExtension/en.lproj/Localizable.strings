@@ -1,0 +1,4 @@
+"shareExtension.sending" = "Sending to AntiMark…";
+"shareExtension.close" = "Close";
+"shareExtension.error.empty" = "No supported text, link, or file was provided.";
+"shareExtension.error.openFailed" = "Could not open AntiMark to receive the shared content.";

@@ -3,6 +3,7 @@ import DocumentIO
 import Foundation
 import PDFKit
 import SwiftUI
+import UniformTypeIdentifiers
 import XCTest
 @testable import AntiMark
 
@@ -1215,8 +1216,8 @@ final class AntiMarkTests: XCTestCase {
     func testAboutBoxMetadataCopyrightAndEnglishTaglineV15A1() {
         let model = AboutPanelModel.fromBundle(.main)
         XCTAssertEqual(model.appName, "AntiMark")
-        XCTAssertEqual(model.version, "1.6.0")
-        XCTAssertEqual(model.build, "7")
+        XCTAssertEqual(model.version, "1.7.0")
+        XCTAssertEqual(model.build, "8")
         XCTAssertEqual(model.copyright, "© 2026 Kilian Golm")
         XCTAssertEqual(model.tagline, "A lean, native Markdown editor built for agentic workflows.")
         XCTAssertFalse(model.copyright.contains("All rights reserved"), "V15-A1: Legacy placeholder copyright must be replaced")
@@ -1515,6 +1516,476 @@ final class AntiMarkTests: XCTestCase {
             XCTAssertTrue(exportedHTML.contains("FoldedHeadingSentinel"))
             XCTAssertTrue(exportedHTML.contains("FoldedXmlSentinel"))
         }
+    }
+
+    // MARK: - V1.7 macOS Share Sheet E2E & Bundle Verification (V17-S3, V17-S4, V17-B1)
+
+    @MainActor
+    func testIncomingShareHandoffEndToEndV17S3() async throws {
+        let workspace = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AntiMarkV17S3-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: workspace) }
+
+        let stagingDir = workspace.appendingPathComponent(ShareHandoffStore.stagingDirectoryName, isDirectory: true)
+        let store = ShareHandoffStore(writeDirectory: stagingDir, allowedBaseDirectories: [stagingDir])
+        let coordinator = ShareHandoffCoordinator.shared
+
+        func roundTrip(_ extensionItem: NSExtensionItem) async throws -> ResolvedIncomingShareAction {
+            let extracted = try await ShareExtensionPayloadExtractor.extractPayload(
+                from: [extensionItem],
+                stagingStore: store
+            )
+            let payload = try XCTUnwrap(extracted, "V17-S3: Expected payload from NSExtensionItem")
+            let fileURL = try store.writePayload(payload)
+            let handoffURL = try XCTUnwrap(store.makeHandoffURL(for: fileURL))
+            let consumed = try store.consumePayload(from: handoffURL)
+            XCTAssertFalse(
+                FileManager.default.fileExists(atPath: fileURL.path),
+                "V17-S3: Consumed handoff JSON must be deleted immediately"
+            )
+            return try await coordinator.resolveAction(for: consumed)
+        }
+
+        // 1. Explicit Markdown preserves YAML frontmatter & Apple Notes trailing spaces byte-identically
+        let rawMD = "---\nname: shared-rule\n---\n# Regel  \n  \n- [ ] Prüfen  "
+        let mdItem = NSExtensionItem()
+        mdItem.attachments = [
+            NSItemProvider(item: rawMD as NSString, typeIdentifier: "net.daringfireball.markdown")
+        ]
+        let mdAction = try await roundTrip(mdItem)
+        XCTAssertEqual(mdAction, .openNewDocument(markdown: rawMD))
+
+        // 2. Apple Notes / Safari HTML converts to clean Markdown and strips <script>/<style>
+        let htmlString = "<html><head><style>.x{}</style></head><body><h2>Besprechung</h2><p><strong>Wichtig</strong> <script>evil()</script></p></body></html>"
+        let htmlItem = NSExtensionItem()
+        htmlItem.attachments = [
+            NSItemProvider(item: Data(htmlString.utf8) as NSData, typeIdentifier: UTType.html.identifier)
+        ]
+        let htmlAction = try await roundTrip(htmlItem)
+        if case .openNewDocument(let convertedMD) = htmlAction {
+            XCTAssertTrue(convertedMD.contains("## Besprechung"))
+            XCTAssertTrue(convertedMD.contains("**Wichtig**"))
+            XCTAssertFalse(convertedMD.contains("<script"))
+            XCTAssertFalse(convertedMD.contains("evil()"))
+        } else {
+            XCTFail("V17-S3: HTML share must resolve to .openNewDocument, got \(htmlAction)")
+        }
+
+        // 3. Real AppKit RTF data -> Markdown
+        let rtfAttributed = NSAttributedString(
+            string: "RTF Notiz Überprüfung",
+            attributes: [.font: NSFont.boldSystemFont(ofSize: 14)]
+        )
+        let rtfData = try rtfAttributed.data(
+            from: NSRange(location: 0, length: rtfAttributed.length),
+            documentAttributes: [.documentType: NSAttributedString.DocumentType.rtf]
+        )
+        let rtfItem = NSExtensionItem()
+        rtfItem.attachments = [
+            NSItemProvider(item: rtfData as NSData, typeIdentifier: UTType.rtf.identifier)
+        ]
+        let rtfAction = try await roundTrip(rtfItem)
+        if case .openNewDocument(let rtfMD) = rtfAction {
+            XCTAssertTrue(rtfMD.contains("RTF Notiz Überprüfung"))
+        } else {
+            XCTFail("V17-S3: RTF share must resolve to .openNewDocument, got \(rtfAction)")
+        }
+
+        // 4. Web URL + Title + Excerpt (Safari share)
+        let webItem = NSExtensionItem()
+        webItem.attributedTitle = NSAttributedString(string: "Swift Documentation")
+        webItem.attributedContentText = NSAttributedString(string: "Selected passage.")
+        webItem.attachments = [
+            NSItemProvider(item: NSURL(string: "https://swift.org/documentation/")!, typeIdentifier: UTType.url.identifier)
+        ]
+        let webAction = try await roundTrip(webItem)
+        XCTAssertEqual(
+            webAction,
+            .openNewDocument(markdown: "[Swift Documentation](https://swift.org/documentation/)\n\nSelected passage.")
+        )
+
+        // 5. Real Golden Master `.md` file -> opens original file in place (preserving Attachments/)
+        let goldenDir = try goldenMasterRoot().appendingPathComponent("Attachments Note", isDirectory: true)
+        let goldenMD = goldenDir.appendingPathComponent("Attachments Note.md")
+        let mdFileItem = NSExtensionItem()
+        mdFileItem.attachments = [
+            NSItemProvider(item: goldenMD as NSURL, typeIdentifier: UTType.fileURL.identifier)
+        ]
+        let mdFileAction = try await roundTrip(mdFileItem)
+        XCTAssertEqual(mdFileAction, .openExistingFile(goldenMD))
+
+        // 6. Real generated PDF file -> direct PDFKit extraction into a new unsaved document
+        let realPDFFile = workspace.appendingPathComponent("SharedReport.pdf")
+        try await NativePDFExporter().exportPDF(
+            markdown: "# Shared PDF Report\n\nExtracted text from shared PDF artifact.",
+            sourceDocumentURL: nil,
+            to: realPDFFile,
+            copyAttachments: false
+        )
+        let pdfFileItem = NSExtensionItem()
+        pdfFileItem.attachments = [
+            NSItemProvider(item: realPDFFile as NSURL, typeIdentifier: UTType.fileURL.identifier)
+        ]
+        let pdfAction = try await roundTrip(pdfFileItem)
+        if case .openNewDocument(let pdfMarkdown) = pdfAction {
+            XCTAssertTrue(
+                pdfMarkdown.contains("Shared PDF Report"),
+                "V17-S3: Shared PDF must extract real text via PDFKit; got: \(pdfMarkdown)"
+            )
+            XCTAssertTrue(pdfMarkdown.contains("Extracted text from shared PDF artifact"))
+        } else {
+            XCTFail("V17-S3: Shared PDF must extract directly via PDFKit into .openNewDocument, got \(pdfAction)")
+        }
+
+        // 7. Real `.docx` file -> routes to importWithSaveDialog; unsupported `.bin` -> unsupportedFile
+        let goldenAttachments = goldenDir.appendingPathComponent("Attachments", isDirectory: true)
+        let docxFile = try XCTUnwrap(
+            FileManager.default.contentsOfDirectory(at: goldenAttachments, includingPropertiesForKeys: nil)
+                .first { $0.pathExtension.lowercased() == "docx" }
+        )
+        let docxItem = NSExtensionItem()
+        docxItem.attachments = [
+            NSItemProvider(item: docxFile as NSURL, typeIdentifier: UTType.fileURL.identifier)
+        ]
+        let docxAction = try await roundTrip(docxItem)
+        XCTAssertEqual(docxAction, .importWithSaveDialog(sourceURL: docxFile, format: .docx))
+
+        let unsupportedFile = workspace.appendingPathComponent("payload.bin")
+        try Data([0x00, 0xFF, 0x10]).write(to: unsupportedFile)
+        let binItem = NSExtensionItem()
+        binItem.attachments = [
+            NSItemProvider(item: unsupportedFile as NSURL, typeIdentifier: UTType.fileURL.identifier)
+        ]
+        let binAction = try await roundTrip(binItem)
+        XCTAssertEqual(
+            binAction,
+            .unsupportedFile(fileExtension: "bin", filename: "payload.bin")
+        )
+
+        // 8. Negative Assertion: zero leftover handoff JSON files & existing document untouched by new-doc queue
+        let remainingJSON = (try? FileManager.default.contentsOfDirectory(at: stagingDir, includingPropertiesForKeys: nil)) ?? []
+        XCTAssertTrue(remainingJSON.isEmpty, "V17-S3: No orphan staging files may remain; found: \(remainingJSON)")
+
+        let existingDoc = MarkdownDocument(text: "Existing Open Document")
+        PendingDocumentTextQueue.shared.clear()
+        PendingDocumentTextQueue.shared.enqueue("Incoming Shared Content")
+        let newDoc = MarkdownDocument.makeForNewWindow()
+        XCTAssertEqual(newDoc.text, "Incoming Shared Content")
+        XCTAssertEqual(existingDoc.text, "Existing Open Document", "V17-S3: Existing document must never be overwritten")
+        XCTAssertEqual(MarkdownDocument.makeForNewWindow().text, "")
+    }
+
+    @MainActor
+    func testOutgoingShareArtifactsAndAsyncStagingLifecycleV17S4() async throws {
+        let workspace = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AntiMarkV17S4-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: workspace) }
+
+        let goldenDir = try goldenMasterRoot().appendingPathComponent("Attachments Note", isDirectory: true)
+        let noteCopyDir = workspace.appendingPathComponent("Attachments Note Copy", isDirectory: true)
+        try FileManager.default.copyItem(at: goldenDir, to: noteCopyDir)
+        let sourceMDURL = noteCopyDir.appendingPathComponent("Attachments Note.md")
+        let baseBody = try DocumentStore().readText(at: sourceMDURL)
+
+        let frontmatterMarkdown = """
+        ---
+        name: share-golden-master
+        secret_key: FrontmatterMustStayHiddenInRichText
+        ---
+        # Share Test Überblick
+        \(baseBody)
+        """
+        try DocumentStore().writeText(frontmatterMarkdown, to: sourceMDURL)
+
+        let outgoingRoot = workspace.appendingPathComponent("OutgoingStaging", isDirectory: true)
+        let stagingStore = OutgoingShareStagingStore(rootDirectory: outgoingRoot)
+        let prefsSuite = "de.antimark.tests.v17s4.\(UUID().uuidString)"
+        let prefsDefaults = try XCTUnwrap(UserDefaults(suiteName: prefsSuite))
+        defer { prefsDefaults.removePersistentDomain(forName: prefsSuite) }
+        let prefsStore = ExportPreferencesStore(userDefaults: prefsDefaults)
+
+        let service = OutgoingShareService(
+            stagingStore: stagingStore,
+            preferencesStore: prefsStore
+        )
+
+        // 1. Markdown (Text) respects active selection when present, else full document
+        let selectionPkg = try await service.prepareSharePackage(
+            format: .markdownText,
+            markdown: frontmatterMarkdown,
+            selectionMarkdown: "**Selected Slice**",
+            sourceDocumentURL: sourceMDURL
+        )
+        XCTAssertEqual(selectionPkg.items.first as? String, "**Selected Slice**")
+        XCTAssertNil(selectionPkg.stagedSession)
+        let composeEmailService = try XCTUnwrap(
+            NSSharingService(named: .composeEmail) ?? NSSharingService(named: .composeMessage),
+            "V17-S4: Expected built-in macOS NSSharingService"
+        )
+        XCTAssertTrue(
+            composeEmailService.canPerform(withItems: selectionPkg.items),
+            "V17-S4: macOS NSSharingService must accept plain Markdown text items"
+        )
+        let textShareMenuItem = NSSharingServicePicker(items: selectionPkg.items).standardShareMenuItem
+        XCTAssertFalse(textShareMenuItem.title.isEmpty)
+
+        // 2. Markdown File (.md): unmodified saved file shares original URL; unsaved/modified stages byte-identical copy
+        let savedMDPkg = try await service.prepareSharePackage(
+            format: .markdownFile,
+            markdown: frontmatterMarkdown,
+            sourceDocumentURL: sourceMDURL
+        )
+        XCTAssertEqual(savedMDPkg.items.first as? URL, sourceMDURL)
+        XCTAssertNil(savedMDPkg.stagedSession)
+
+        let unsavedMDPkg = try await service.prepareSharePackage(
+            format: .markdownFile,
+            markdown: frontmatterMarkdown + "\nUnsaved tail",
+            sourceDocumentURL: nil
+        )
+        let unsavedMDURL = try XCTUnwrap(unsavedMDPkg.items.first as? URL)
+        XCTAssertNotNil(unsavedMDPkg.stagedSession)
+        XCTAssertEqual(try String(contentsOf: unsavedMDURL, encoding: .utf8), frontmatterMarkdown + "\nUnsaved tail")
+
+        // 3. Rich Text / HTML (NSAttributedString): omits YAML frontmatter & never leaks antimark-asset://
+        let richPkg = try await service.prepareSharePackage(
+            format: .richText,
+            markdown: frontmatterMarkdown,
+            sourceDocumentURL: sourceMDURL
+        )
+        let attributed = try XCTUnwrap(richPkg.items.first as? NSAttributedString)
+        XCTAssertTrue(attributed.string.contains("Share Test Überblick"))
+        XCTAssertFalse(
+            attributed.string.contains("FrontmatterMustStayHiddenInRichText"),
+            "V17-S4: YAML frontmatter must NOT leak into Rich Text for Apple Notes"
+        )
+        XCTAssertFalse(attributed.string.contains("antimark-asset://"))
+        XCTAssertTrue(
+            composeEmailService.canPerform(withItems: richPkg.items),
+            "V17-S4: macOS NSSharingService must accept NSAttributedString rich-text items"
+        )
+
+        // 4. Native PDF (.pdf): real PDFDocument with content & zero antimark-asset:// leaks
+        let pdfPkg = try await service.prepareSharePackage(
+            format: .pdf,
+            markdown: frontmatterMarkdown,
+            sourceDocumentURL: sourceMDURL
+        )
+        let pdfURL = try XCTUnwrap(pdfPkg.items.first as? URL)
+        let pdfSession = try XCTUnwrap(pdfPkg.stagedSession)
+        let pdfDoc = try XCTUnwrap(PDFDocument(url: pdfURL))
+        XCTAssertGreaterThan(pdfDoc.pageCount, 0)
+        let pdfText = (0..<pdfDoc.pageCount).compactMap { pdfDoc.page(at: $0)?.string }.joined(separator: "\n")
+        XCTAssertTrue(pdfText.contains("Share Test"))
+        for pageIdx in 0..<pdfDoc.pageCount {
+            for annotation in pdfDoc.page(at: pageIdx)?.annotations ?? [] {
+                if let urlStr = annotation.url?.absoluteString {
+                    XCTAssertFalse(urlStr.contains("antimark-asset://"), "V17-S4: PDF link leaked internal scheme: \(urlStr)")
+                }
+            }
+        }
+        // Async receiver protection: staged file MUST remain on disk after prepare AND after choosing a sharing service!
+        XCTAssertTrue(FileManager.default.fileExists(atPath: pdfSession.fileURL.path))
+        XCTAssertTrue(
+            composeEmailService.canPerform(withItems: pdfPkg.items),
+            "V17-S4: macOS NSSharingService must accept staged PDF file URL"
+        )
+        service.handlePickerCompletion(chosenService: composeEmailService, stagedSession: pdfSession)
+        XCTAssertTrue(
+            FileManager.default.fileExists(atPath: pdfSession.fileURL.path),
+            "V17-S4: Staged share file must NOT be deleted when user selects an async sharing service"
+        )
+        // Conversely, dismissing/cancelling the picker (`chosenService == nil`) cleans up immediately
+        let cancelledPkg = try await service.prepareSharePackage(
+            format: .markdownFile,
+            markdown: "# Ephemeral Cancel Test",
+            sourceDocumentURL: nil
+        )
+        let cancelledSession = try XCTUnwrap(cancelledPkg.stagedSession)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: cancelledSession.fileURL.path))
+        service.handlePickerCompletion(chosenService: nil, stagedSession: cancelledSession)
+        XCTAssertFalse(
+            FileManager.default.fileExists(atPath: cancelledSession.sessionDirectoryURL.path),
+            "V17-S4: Dismissing Share picker without choosing a service must clean up temp session"
+        )
+
+        // 5. Agent Context Bundle (.xml): XMLParser-valid, zero /Users/ home directory leak
+        let xmlPkg = try await service.prepareSharePackage(
+            format: .agentXML,
+            markdown: frontmatterMarkdown,
+            sourceDocumentURL: sourceMDURL
+        )
+        let xmlURL = try XCTUnwrap(xmlPkg.items.first as? URL)
+        let xmlText = try String(contentsOf: xmlURL, encoding: .utf8)
+        let parsedDocs = try AgentContextBundleParser.parse(Data(xmlText.utf8))
+        XCTAssertEqual(parsedDocs.count, 1)
+        XCTAssertEqual(parsedDocs.first?.content, frontmatterMarkdown)
+        XCTAssertFalse(
+            parsedDocs.first?.path.contains("/Users/") ?? true,
+            "V17-S4: Agent XML document path must never leak /Users/ home path"
+        )
+
+        // 6. Real DOCX (when pandoc is installed)
+        if PandocLocator.resolveExecutableURL() != nil {
+            let docxPkg = try await service.prepareSharePackage(
+                format: .docx,
+                markdown: frontmatterMarkdown,
+                sourceDocumentURL: sourceMDURL
+            )
+            let docxURL = try XCTUnwrap(docxPkg.items.first as? URL)
+            let docXML = try readZipEntry(at: docxURL, entryPath: "word/document.xml")
+            XCTAssertTrue(docXML.contains("Share Test"))
+            XCTAssertFalse(docXML.contains("antimark-asset://"))
+            XCTAssertTrue(FileManager.default.fileExists(atPath: docxURL.path))
+        }
+
+        // 7. Real Pages (when pandoc + Apple Pages installed, protecting any open user Pages docs)
+        if PandocLocator.resolveExecutableURL() != nil,
+           let pagesInstall = PagesLocator.resolveInstallation() {
+            let openBefore = listOpenPagesDocumentNames(bundleIdentifier: pagesInstall.bundleIdentifier)
+            let pagesPkg = try await service.prepareSharePackage(
+                format: .pages,
+                markdown: frontmatterMarkdown,
+                sourceDocumentURL: sourceMDURL
+            )
+            let pagesURL = try XCTUnwrap(pagesPkg.items.first as? URL)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: pagesURL.path))
+            XCTAssertNoThrow(try PagesFileValidator.validateReadablePagesDocument(at: pagesURL))
+            let openAfter = listOpenPagesDocumentNames(bundleIdentifier: pagesInstall.bundleIdentifier)
+            XCTAssertEqual(openAfter, openBefore, "V17-S4: Pages share must preserve any open user documents")
+        }
+
+        // 8. Negative Assertions: missing pandoc / missing Pages throw AdapterError.toolUnavailable with zero orphan folders
+        let unavailableRoot = workspace.appendingPathComponent("UnavailableStaging", isDirectory: true)
+        let unavailableStaging = OutgoingShareStagingStore(rootDirectory: unavailableRoot)
+        let unavailablePandoc = PandocExportAdapter(executableSearchPaths: ["/nonexistent/antimark-pandoc"])
+        let missingToolService = OutgoingShareService(
+            stagingStore: unavailableStaging,
+            pandocExporter: unavailablePandoc,
+            pagesExporter: PagesExportAdapter(
+                pandocExporter: unavailablePandoc,
+                pagesSearchPaths: ["/nonexistent/AntiMarkPages.app"]
+            ),
+            preferencesStore: prefsStore
+        )
+
+        do {
+            _ = try await missingToolService.prepareSharePackage(format: .docx, markdown: "# Hi")
+            XCTFail("V17-S4: Expected AdapterError.toolUnavailable for missing pandoc")
+        } catch AdapterError.toolUnavailable(let tool) {
+            XCTAssertEqual(tool, "pandoc")
+        }
+
+        do {
+            _ = try await missingToolService.prepareSharePackage(format: .pages, markdown: "# Hi")
+            XCTFail("V17-S4: Expected AdapterError.toolUnavailable for missing pandoc/Pages")
+        } catch AdapterError.toolUnavailable {
+            // expected
+        }
+        let orphanSessions = (try? FileManager.default.contentsOfDirectory(at: unavailableRoot, includingPropertiesForKeys: nil)) ?? []
+        XCTAssertTrue(orphanSessions.isEmpty, "V17-S4: Failed tool checks must not leave orphan staging directories")
+    }
+
+    func testShareExtensionBundleEntitlementsSigningAndLocalizationParityV17B1() throws {
+        let appBundleURL = Bundle.main.bundleURL
+        let appInfo = try XCTUnwrap(Bundle.main.infoDictionary)
+
+        // 1. Host app registers `antimark` custom URL scheme & version 1.7.0 / Build 8
+        let appShortVersion = try XCTUnwrap(appInfo["CFBundleShortVersionString"] as? String)
+        let appBuildVersion = try XCTUnwrap(appInfo["CFBundleVersion"] as? String)
+        XCTAssertEqual(appShortVersion, "1.7.0")
+        XCTAssertEqual(appBuildVersion, "8")
+
+        let urlTypes = try XCTUnwrap(appInfo["CFBundleURLTypes"] as? [[String: Any]])
+        let registeredSchemes = urlTypes.flatMap { ($0["CFBundleURLSchemes"] as? [String]) ?? [] }
+        XCTAssertTrue(registeredSchemes.contains("antimark"), "V17-B1: Host app must register antimark:// URL scheme")
+
+        // 2. Embedded Share Extension bundle exists in Contents/PlugIns
+        let appexURL = appBundleURL
+            .appendingPathComponent("Contents", isDirectory: true)
+            .appendingPathComponent("PlugIns", isDirectory: true)
+            .appendingPathComponent("AntiMarkShareExtension.appex", isDirectory: true)
+        XCTAssertTrue(
+            FileManager.default.fileExists(atPath: appexURL.path),
+            "V17-B1: AntiMarkShareExtension.appex must be embedded in Contents/PlugIns"
+        )
+
+        let appexInfoURL = appexURL.appendingPathComponent("Contents/Info.plist")
+        let appexInfoData = try Data(contentsOf: appexInfoURL)
+        let appexInfo = try XCTUnwrap(
+            PropertyListSerialization.propertyList(from: appexInfoData, format: nil) as? [String: Any]
+        )
+        XCTAssertEqual(
+            appexInfo["CFBundleShortVersionString"] as? String,
+            appShortVersion,
+            "V17-B1: Share Extension version must match host app version"
+        )
+        XCTAssertEqual(
+            appexInfo["CFBundleVersion"] as? String,
+            appBuildVersion,
+            "V17-B1: Share Extension build must match host app build"
+        )
+
+        let nsExtension = try XCTUnwrap(appexInfo["NSExtension"] as? [String: Any])
+        XCTAssertEqual(nsExtension["NSExtensionPointIdentifier"] as? String, "com.apple.share-services")
+        let extAttributes = try XCTUnwrap(nsExtension["NSExtensionAttributes"] as? [String: Any])
+        let activationRule = try XCTUnwrap(extAttributes["NSExtensionActivationRule"] as? [String: Any])
+        XCTAssertEqual(activationRule["NSExtensionActivationSupportsText"] as? Bool, true)
+        XCTAssertGreaterThanOrEqual(activationRule["NSExtensionActivationSupportsFileWithMaxCount"] as? Int ?? 0, 1)
+        XCTAssertGreaterThanOrEqual(activationRule["NSExtensionActivationSupportsWebURLWithMaxCount"] as? Int ?? 0, 1)
+
+        // 3. Verify `.appex` code signature & entitlements: app-sandbox = true, NO App Groups without Developer Team
+        let verifyProc = Process()
+        verifyProc.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
+        verifyProc.arguments = ["--verify", "--strict", appexURL.path]
+        let verifyErr = Pipe()
+        verifyProc.standardError = verifyErr
+        try verifyProc.run()
+        verifyProc.waitUntilExit()
+        XCTAssertEqual(
+            verifyProc.terminationStatus,
+            0,
+            "V17-B1: Share Extension code signature invalid: \(String(data: verifyErr.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? "")"
+        )
+
+        let entProc = Process()
+        entProc.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
+        entProc.arguments = ["-d", "--entitlements", ":-", appexURL.path]
+        let entOut = Pipe()
+        entProc.standardOutput = entOut
+        entProc.standardError = Pipe()
+        try entProc.run()
+        let entData = entOut.fileHandleForReading.readDataToEndOfFile()
+        entProc.waitUntilExit()
+        XCTAssertEqual(entProc.terminationStatus, 0)
+        let entitlements = try XCTUnwrap(
+            PropertyListSerialization.propertyList(from: entData, format: nil) as? [String: Any]
+        )
+        XCTAssertEqual(
+            entitlements["com.apple.security.app-sandbox"] as? Bool,
+            true,
+            "V17-B1: macOS Share Extension MUST have com.apple.security.app-sandbox = true"
+        )
+        XCTAssertNil(
+            entitlements["com.apple.security.application-groups"],
+            "V17-B1: Share Extension must NOT declare App Groups without a paid Developer Team"
+        )
+
+        // 4. EN & DE localization parity for Share Extension (`InfoPlist.strings` + `Localizable.strings`)
+        let repoRoot = repositoryRootURL()
+        let extSources = repoRoot.appendingPathComponent("Sources/AntiMarkShareExtension", isDirectory: true)
+        let extEnInfo = try loadStringsDictionary(at: extSources.appendingPathComponent("en.lproj/InfoPlist.strings"))
+        let extDeInfo = try loadStringsDictionary(at: extSources.appendingPathComponent("de.lproj/InfoPlist.strings"))
+        XCTAssertEqual(Set(extEnInfo.keys), Set(extDeInfo.keys))
+        XCTAssertEqual(extEnInfo["CFBundleDisplayName"], "Share to AntiMark")
+        XCTAssertEqual(extDeInfo["CFBundleDisplayName"], "An AntiMark senden")
+
+        let extEnLoc = try loadStringsDictionary(at: extSources.appendingPathComponent("en.lproj/Localizable.strings"))
+        let extDeLoc = try loadStringsDictionary(at: extSources.appendingPathComponent("de.lproj/Localizable.strings"))
+        XCTAssertEqual(Set(extEnLoc.keys), Set(extDeLoc.keys))
+        XCTAssertFalse(extEnLoc.isEmpty)
     }
 
     private func repositoryRootURL() -> URL {

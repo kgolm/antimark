@@ -8,7 +8,7 @@ struct AntiMarkApp: App {
     @FocusedValue(\.activeEditorActions) private var editorActions
 
     var body: some Scene {
-        DocumentGroup(newDocument: MarkdownDocument()) { file in
+        DocumentGroup(newDocument: MarkdownDocument.makeForNewWindow()) { file in
             ContentView(document: file.$document, fileURL: file.fileURL)
         }
         .defaultSize(width: 1120, height: 760)
@@ -77,6 +77,47 @@ struct AntiMarkApp: App {
                             ImportExportCoordinator.shared.runAgentContextBundleExportFlow(initialDirectoryURL: nil)
                         }
                     }
+                }
+
+                Menu(L10n.string("menu.file.share")) {
+                    Button(OutgoingShareFormat.markdownText.localizedTitle) {
+                        editorActions?.shareDocument(.markdownText)
+                    }
+                    .disabled(editorActions == nil)
+
+                    Button(OutgoingShareFormat.markdownFile.localizedTitle) {
+                        editorActions?.shareDocument(.markdownFile)
+                    }
+                    .disabled(editorActions == nil)
+
+                    Button(OutgoingShareFormat.richText.localizedTitle) {
+                        editorActions?.shareDocument(.richText)
+                    }
+                    .disabled(editorActions == nil)
+
+                    Divider()
+
+                    Button(OutgoingShareFormat.pdf.localizedTitle) {
+                        editorActions?.shareDocument(.pdf)
+                    }
+                    .disabled(editorActions == nil)
+
+                    Button(OutgoingShareFormat.docx.localizedTitle) {
+                        editorActions?.shareDocument(.docx)
+                    }
+                    .disabled(editorActions == nil)
+
+                    Button(OutgoingShareFormat.pages.localizedTitle) {
+                        editorActions?.shareDocument(.pages)
+                    }
+                    .disabled(editorActions == nil)
+
+                    Divider()
+
+                    Button(OutgoingShareFormat.agentXML.localizedTitle) {
+                        editorActions?.shareDocument(.agentXML)
+                    }
+                    .disabled(editorActions == nil)
                 }
 
                 Button(L10n.string("menu.file.revealAttachments")) {

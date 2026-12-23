@@ -13,6 +13,14 @@
 "menu.file.export.html" = "HTML (Self-Contained)…";
 "menu.file.export.rtf" = "Rich Text (RTF)…";
 "menu.file.export.agentBundle" = "Agent Context Bundle (.xml)…";
+"menu.file.share" = "Share";
+"menu.file.share.markdownText" = "Markdown (Text)…";
+"menu.file.share.markdownFile" = "Markdown File (.md)…";
+"menu.file.share.richText" = "Rich Text / HTML (Apple Notes & Mail)…";
+"menu.file.share.pdf" = "PDF (.pdf)…";
+"menu.file.share.docx" = "Word Document (.docx)…";
+"menu.file.share.pages" = "Apple Pages (.pages)…";
+"menu.file.share.agentXML" = "Agent Context Bundle (.xml)…";
 "menu.file.revealAttachments" = "Reveal Attachments in Finder";
 
 /* Edit & Find Menu */
@@ -79,6 +87,8 @@
 "toolbar.checklist.help" = "Checklist (⇧⌘L)";
 "toolbar.link.help" = "Insert Link (⌘K)";
 "toolbar.search.help" = "Find & Replace (⌘F / ⌥⌘F)";
+"toolbar.share.label" = "Share";
+"toolbar.share.help" = "Share Document via macOS Share Sheet";
 
 /* Status Bar & Popovers */
 "status.summary.format" = "%d words · %d chars · %d lines";
@@ -182,3 +192,8 @@
 "alert.automation.title" = "Automation Permission Required";
 "alert.automation.message.format" = "macOS blocked AntiMark from controlling %@ (TCC error -1743).\n\nOpen System Settings → Privacy & Security → Automation and allow AntiMark to control %@.";
 "alert.automation.openSettings" = "Open Automation Settings";
+"share.incoming.failed.title" = "Share to AntiMark Failed";
+"share.incoming.unsupported.title" = "Unsupported Shared File";
+"share.incoming.unsupported.format" = "AntiMark cannot open or import '%@' (%@). Supported formats: .md, .mdc, .prompt, .txt, .docx, .pages, .html, .rtf, and .pdf.";
+"share.outgoing.progress.format" = "Preparing %@ for Sharing…";
+"share.outgoing.failed.format" = "Could not prepare document for sharing: %@";

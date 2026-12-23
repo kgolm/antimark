@@ -176,17 +176,29 @@ final class ImportExportCoordinator {
         openPanel.canChooseDirectories = false
 
         guard openPanel.runModal() == .OK, let sourceURL = openPanel.url else { return }
+        runImportFlow(forSourceURL: sourceURL, onProgress: onProgress, onError: onError)
+    }
+
+    func runImportFlow(
+        forSourceURL sourceURL: URL,
+        onProgress: @escaping @MainActor (String?) -> Void = { _ in },
+        onError: @escaping @MainActor (String) -> Void = { ImportExportCoordinator.presentErrorAlert(title: L10n.string("import.failed.title"), message: $0) },
+        onFinished: @escaping @MainActor () -> Void = {}
+    ) {
         guard let format = DocumentFormat.fromFileExtension(sourceURL.pathExtension) else {
+            onFinished()
             onError(L10n.format("import.unsupported.format", sourceURL.pathExtension))
             return
         }
 
         let requiresPandoc = (format == .docx || format == .html || format == .rtf || format == .pages)
         if requiresPandoc && !pandocImporter.isAvailable() {
+            onFinished()
             Self.presentMissingPandocAlert()
             return
         }
         if format == .pages && pagesImporter.resolvedPagesInstallation() == nil {
+            onFinished()
             Self.presentMissingPagesAlert()
             return
         }
@@ -201,7 +213,10 @@ final class ImportExportCoordinator {
         savePanel.directoryURL = sourceURL.deletingLastPathComponent()
         savePanel.nameFieldStringValue = "\(sourceURL.deletingPathExtension().lastPathComponent).md"
 
-        guard savePanel.runModal() == .OK, let destinationMDURL = savePanel.url else { return }
+        guard savePanel.runModal() == .OK, let destinationMDURL = savePanel.url else {
+            onFinished()
+            return
+        }
 
         let request = DocumentImportRequest(
             sourceURL: sourceURL,
@@ -211,7 +226,10 @@ final class ImportExportCoordinator {
 
         onProgress(L10n.format("import.progress.format", sourceURL.lastPathComponent))
         Task { @MainActor in
-            defer { onProgress(nil) }
+            defer {
+                onProgress(nil)
+                onFinished()
+            }
             do {
                 let result: DocumentImportResult
                 switch format {

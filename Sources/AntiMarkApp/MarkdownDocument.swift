@@ -1,8 +1,32 @@
+import os
 import SwiftUI
 import UniformTypeIdentifiers
 
 extension UTType {
     nonisolated static let markdownDocument = UTType(importedAs: "net.daringfireball.markdown", conformingTo: .plainText)
+}
+
+/// Thread-safe FIFO queue supplying initial Markdown text for new unsaved windows opened via
+/// macOS Share Sheet handoff (`antimark://share?...`) without mutating any existing open window.
+final class PendingDocumentTextQueue: Sendable {
+    static let shared = PendingDocumentTextQueue()
+
+    private let pendingTexts = OSAllocatedUnfairLock<[String]>(initialState: [])
+
+    func enqueue(_ markdown: String) {
+        pendingTexts.withLock { $0.append(markdown) }
+    }
+
+    func dequeue() -> String? {
+        pendingTexts.withLock { queue in
+            guard !queue.isEmpty else { return nil }
+            return queue.removeFirst()
+        }
+    }
+
+    func clear() {
+        pendingTexts.withLock { $0.removeAll() }
+    }
 }
 
 struct MarkdownDocument: FileDocument {
@@ -13,6 +37,15 @@ struct MarkdownDocument: FileDocument {
 
     init(text: String = "") {
         self.text = text
+    }
+
+    /// Factory invoked by SwiftUI's `DocumentGroup(newDocument:)` autoclosure.
+    /// Dequeues any pending Share Extension text so incoming shares open as fresh unsaved documents.
+    static func makeForNewWindow() -> MarkdownDocument {
+        if let queued = PendingDocumentTextQueue.shared.dequeue() {
+            return MarkdownDocument(text: queued)
+        }
+        return MarkdownDocument()
     }
 
     init(configuration: ReadConfiguration) throws {
