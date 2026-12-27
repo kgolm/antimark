@@ -55,6 +55,10 @@ final class EditorSessionController {
     var alertMessage: String?
 
     private var transientStatusClearTask: Task<Void, Never>?
+    private var attachmentInspectionTask: Task<Void, Never>?
+    private var lastInspectedFileURL: URL?
+    /// Tracks how many times filesystem bundle inspection ran (for regression testing).
+    private(set) var bundleInspectionCount: Int = 0
 
     // Inline Search & Replace state (`⌘F` / `⌥⌘F`)
     var isSearchBarVisible: Bool = false
@@ -99,7 +103,9 @@ final class EditorSessionController {
         return L10n.format("search.matchCount.format", searchMatches.count)
     }
 
-    func updateMetadata(text: String, fileURL: URL?) {
+    /// Updates pure in-memory text metrics, frontmatter diagnostics, fold regions, and search matches
+    /// without performing synchronous filesystem I/O on the main thread during typing.
+    func updateTextMetadata(text: String) {
         let lines = text.isEmpty ? 0 : text.components(separatedBy: "\n").count
         let words = text.split { $0.isWhitespace || $0.isNewline }.count
         let chars = text.count
@@ -107,15 +113,49 @@ final class EditorSessionController {
         frontmatterDiagnostics = engine.analyzeFrontmatter(in: text).diagnostics
         syncFoldRegions(for: text)
 
-        if let fileURL {
-            let bundle = store.inspectBundle(markdownFileURL: fileURL)
-            attachmentCount = bundle.attachmentFiles.count
-        } else {
-            attachmentCount = 0
-        }
-
         if isSearchBarVisible {
             refreshSearchMatches(selectFirstIfNeeded: false, explicitSource: text)
+        }
+    }
+
+    /// Asynchronously inspects sibling `Attachments/` off the main thread so keystrokes never stall on disk I/O.
+    func refreshAttachmentCount(for fileURL: URL?) {
+        attachmentInspectionTask?.cancel()
+        lastInspectedFileURL = fileURL
+        guard let fileURL else {
+            attachmentCount = 0
+            return
+        }
+        bundleInspectionCount += 1
+        let store = self.store
+        attachmentInspectionTask = Task { [weak self] in
+            let count = await Task.detached(priority: .utility) {
+                store.inspectBundle(markdownFileURL: fileURL).attachmentFiles.count
+            }.value
+            guard !Task.isCancelled else { return }
+            self?.attachmentCount = count
+        }
+    }
+
+    func updateMetadata(text: String, fileURL: URL?) {
+        updateTextMetadata(text: text)
+        if fileURL != lastInspectedFileURL {
+            refreshAttachmentCount(for: fileURL)
+        }
+    }
+
+    /// Keeps window first responder consistent when hiding/showing the mounted editor pane.
+    func handlePaneModeTransition(from oldMode: PaneMode, to newMode: PaneMode) {
+        guard let textView, let window = textView.window else { return }
+        if newMode == .previewOnly {
+            if window.firstResponder === textView {
+                window.makeFirstResponder(nil)
+            }
+        } else if oldMode == .previewOnly {
+            textView.enclosingScrollView?.isHidden = false
+            if !isSearchBarVisible {
+                window.makeFirstResponder(textView)
+            }
         }
     }
 
@@ -262,6 +302,7 @@ final class EditorSessionController {
     func presentSearchBar(withReplace: Bool) {
         if paneMode == .previewOnly {
             paneMode = .split
+            textView?.enclosingScrollView?.isHidden = false
         }
         if let textView {
             let sel = textView.selectedRange()
@@ -594,6 +635,7 @@ final class EditorSessionController {
     func jumpToLine(_ lineNumber: Int) {
         if paneMode == .previewOnly {
             paneMode = .split
+            textView?.enclosingScrollView?.isHidden = false
         }
         revealLineIfCollapsed(lineNumber)
         guard let textView else { return }
@@ -785,6 +827,7 @@ final class EditorSessionController {
             switch result {
             case .markdown(let snippet):
                 insertTextAtSelection(snippet, documentText: documentText)
+                refreshAttachmentCount(for: fileURL)
             case .requiresSavedDocumentForImage:
                 alertMessage = L10n.string("paste.saveFirstForImage")
             case .empty:

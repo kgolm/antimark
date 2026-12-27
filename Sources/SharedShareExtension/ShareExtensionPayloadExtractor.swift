@@ -193,6 +193,29 @@ public enum ShareExtensionPayloadExtractor {
         return nil
     }
 
+    /// Writes `payload` into `stagingStore`, constructs its `antimark://share?...` URL, and hands it off
+    /// via `openURL`. If constructing or opening the handoff URL fails, removes both the written JSON file
+    /// and any staged file copy so no orphaned temp artifacts remain in the extension sandbox.
+    public static func writeAndDeliverPayload(
+        _ payload: ShareHandoffPayload,
+        stagingStore: ShareHandoffStore = ShareHandoffStore(),
+        openURL: @MainActor (URL) async throws -> Void
+    ) async throws {
+        let payloadFileURL = try stagingStore.writePayload(payload)
+        guard let handoffURL = stagingStore.makeHandoffURL(for: payloadFileURL) else {
+            try? FileManager.default.removeItem(at: payloadFileURL)
+            stagingStore.cleanupStagedCopyIfNeeded(for: payload)
+            throw ShareHandoffError.invalidURL(payloadFileURL.path)
+        }
+        do {
+            try await openURL(handoffURL)
+        } catch {
+            try? FileManager.default.removeItem(at: payloadFileURL)
+            stagingStore.cleanupStagedCopyIfNeeded(for: payload)
+            throw error
+        }
+    }
+
     // MARK: - Helpers
 
     private static func makeFilePayload(

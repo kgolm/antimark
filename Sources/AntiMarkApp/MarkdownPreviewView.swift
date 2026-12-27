@@ -59,6 +59,7 @@ struct MarkdownPreviewView: NSViewRepresentable {
     let documentURL: URL?
     let scrollPosition: ScrollSyncPosition
     var collapsedStartLines: Set<Int> = []
+    var isVisible: Bool = true
     var onToggleCheckbox: (Int) -> Void
     var onToggleFold: ((Int) -> Void)? = nil
 
@@ -81,6 +82,7 @@ struct MarkdownPreviewView: NSViewRepresentable {
         webView.setValue(false, forKey: "drawsBackground")
         webView.setAccessibilityIdentifier("markdownPreview")
         webView.setAccessibilityLabel("Markdown Live Preview")
+        webView.isHidden = !isVisible
 
         context.coordinator.webView = webView
         context.coordinator.schemeHandler = schemeHandler
@@ -94,6 +96,9 @@ struct MarkdownPreviewView: NSViewRepresentable {
 
     func updateNSView(_ webView: WKWebView, context: Context) {
         context.coordinator.parent = self
+        if webView.isHidden != !isVisible {
+            webView.isHidden = !isVisible
+        }
         context.coordinator.schemeHandler?.documentURL = documentURL
         context.coordinator.scheduleRender(
             markdown: markdown,

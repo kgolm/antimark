@@ -1,13 +1,14 @@
 # Projektstatus: AntiMark
 
 ## Git-Stand
-- **Aktueller Branch:** `feat/v1.8-release-pipeline` (ausgehend von `main` / `v1.7.0`, öffentlich auf `github.com/kgolm/antimark` inkl. notarisiertem `AntiMark-1.7.0.zip`)
-- **App-Version in `Info.plist` (App & Share Extension):** `1.7.0` (Build `8`, Copyright `© 2026 Kilian Golm`; Release-Build installiert unter `/Applications/AntiMark.app`)
+- **Aktueller Branch:** `main` (nach Merge von `fix/v1.7.1-macos-hardening`; bereit für Release `v1.7.1`)
+- **App-Version in `Info.plist` (App & Share Extension):** `1.7.1` (Build `9`, Copyright `© 2026 Kilian Golm`)
 - **Build- / Teststatus:**
   - `./scripts/verify.sh`: **GRÜN** (0 eigene Warnings/Errors)
-  - `swift test --package-path Packages/AntiMarkKit`: **GRÜN** (`CoreMarkdownTests` 32/32 inkl. V17-S2; `DocumentIOTests` 27/27 inkl. V17-S1/S2/A1)
-  - `xcodebuild test`: **GRÜN** (`AntiMarkTests` 32/32 inkl. V17-S3/S4/B1/A1; `AntiMarkUITests` 2/2 inkl. Dual-Locale EN & DE `V17-U1`)
-  - **Gesamt:** 93/93 automatisierte Tests grün
+  - `./scripts/release-macos.sh --skip-notarize`: **GRÜN** (SignedRelease mit Hardened Runtime, Secure Timestamp & erhaltenem `com.apple.security.automation.apple-events`-Entitlement)
+  - `swift test --package-path Packages/AntiMarkKit`: **GRÜN** (`CoreMarkdownTests` 32/32; `DocumentIOTests` 27/27 inkl. `/var/folders/` & `/private/var/folders/` Ephemeral-Check)
+  - `xcodebuild test`: **GRÜN** (`AntiMarkTests` 33/33 inkl. Host-App-Entitlements, PDF-Share-Link-Filter, Picker-Concurrency, atomarem `replaceItemAt`, Share-Extension-Failure-Cleanup, IME-/Performance-Guard & `XCTSkip`-Gates; `AntiMarkUITests` 2/2 inkl. Undo nach Pane-Wechsel, Preview-Inhalt & Suche aus `Preview Only`)
+  - **Gesamt:** 94/94 automatisierte Tests grün
 
 ## Abgeschlossene Meilensteine
 - [x] **V1.0 MVP + App-Icon + Verification-Harness (`b57175e`, formal abgenommen)**
@@ -24,14 +25,20 @@
   - **Ausgehendes Share Sheet (`OutgoingShareService` + `ICloudDriveLocator`):** Menü *Ablage → Teilen* (*File → Share*) & Toolbar-Button (`square.and.arrow.up`) mit 7 Formaten über `NSSharingServicePicker`, ergänzt um die direkten Untermenüs **In Standard-App öffnen** (`NSWorkspace.shared.open`) und **In iCloud Drive sichern…** (mit lokalem Fallback) für `.pdf`, `.docx`, `.pages` und `.xml`.
   - **Hilfe & Tests:** Zweisprachige Hilfe (EN/DE) ergänzt; komplette Vorab-Testmatrix **V17-S1–S4**, **V17-B1**, **V17-A1** und **V17-U1** grün in `./scripts/verify.sh`.
   - **Public Release & Notarisierung:** Öffentliches GitHub-Repo (`kgolm/antimark`) inkl. Release `v1.7.0` mit signiertem & Apple-notarisiertem `AntiMark-1.7.0.zip` (`Notarized Developer ID`).
-- [x] **V1.8 Release- & Notarisierungs-Pipeline (`feat/v1.8-release-pipeline`, bereit für Merge nach `main`):**
+- [x] **V1.8 Release- & Notarisierungs-Pipeline (`35d6d0a`, auf `main` gemergt & gepusht):**
   - **Dual-Mode-Signing (`project.yml` + `Config/ReleaseSigning.xcconfig`):** `Debug` und `Release` bleiben für externe GitHub-Nutzer ad-hoc baubar (`CODE_SIGN_IDENTITY = "-"`), während die neue Konfiguration `SignedRelease` `DEVELOPMENT_TEAM = Q5T8G47UPB`, `ENABLE_HARDENED_RUNTIME = YES` und `OTHER_CODE_SIGN_FLAGS = --timestamp` für Host-App und `AntiMarkShareExtension.appex` bereitstellt.
-  - **Reproduzierbares Release-Skript (`scripts/release-macos.sh`):** Liest Version dynamisch aus `Info.plist`, baut `SignedRelease`, signiert von innen nach außen inkl. `--preserve-metadata=entitlements` (und expliziter Prüfung auf `com.apple.security.app-sandbox` der Extension), verifiziert mit `codesign --verify --deep --strict`, notarisiert via `notarytool` (`NOTARY_PROFILE`, Default `antimark-notary`), stapelt & prüft via `stapler` + `spctl`, packt `AntiMark-<VERSION>.zip` und lädt optional per `--upload` über `gh release upload` hoch.
+  - **Reproduzierbares Release-Skript (`scripts/release-macos.sh`):** Liest Version dynamisch aus `Info.plist`, baut `SignedRelease`, signiert von innen nach außen inkl. `--preserve-metadata=entitlements` (und expliziter Prüfung auf `com.apple.security.app-sandbox` der Extension sowie `com.apple.security.automation.apple-events` der Host-App), verifiziert mit `codesign --verify --deep --strict`, notarisiert via `notarytool --output-format json` (`status == "Accepted"` + automatischer Log-Abruf bei Fehler), stapelt & prüft via `stapler` + `spctl`, packt `AntiMark-<VERSION>.zip` und lädt optional per `--upload` (mit Clean-Git- & `verify.sh`-Guard) über `gh release upload` hoch.
   - **Dokumentation:** `README.md` (Download & Release-Skript), `DECISIONS.md` (ADR-015) und `.agents/skills/antimark-release-cycle/SKILL.md` aktualisiert.
+- [x] **V1.7.1 macOS QA-Hardening (`fix/v1.7.1-macos-hardening`, QA-abgenommen):**
+  - `com.apple.security.automation.apple-events = true` in `AntiMark.entitlements` (Apple Pages `osascript` unter Hardened Runtime).
+  - Stabiler View-Baum (`GeometryReader` + `ZStack` + balanciertem Split-Divider-Cursor) über `Split ↔ Editor ↔ Preview` inkl. dediziertem Editor-`UndoManager` und zuverlässiger Suche/Zeilensprung aus `Preview Only`.
+  - PDF-Share ohne `file:///Users/...`-Link-Leak bei `copyAttachments: false`, `webViewWebContentProcessDidTerminate`-Absicherung, isolierte `NSSharingServicePicker`-Session-Map, atomares `replaceItemAt` in `saveArtifactToDestination`.
+  - Share Extension: `/var/folders/`-Staging-Erkennung & Failure-Cleanup; Editor: IME-`hasMarkedText()`-Guard & asynchrone Bundle-Inspektion.
+  - Test-Gates auf 94/94 geschärft (`XCTSkip` statt stiller Returns, Host-App-Entitlement-Check, UI-Test für Undo nach Pane-Wechsel, Preview-Inhalt & Suche aus `Preview Only`).
 
 ## Nächste Arbeitsschritte
-1. **Merge von `feat/v1.8-release-pipeline` nach `main` & Push zu `origin` (`kgolm/antimark`).**
-2. **Künftige Releases (ab V1.8+):** Einfach `./scripts/release-macos.sh` (bzw. `--upload` nach Tagging) nutzen.
+1. **Release `v1.7.1` bauen, notarisieren & veröffentlichen:** `./scripts/release-macos.sh` (bzw. `--upload` nach Tagging `v1.7.1`).
+2. **Weiterentwicklung auf `feat/v2.0-ios-ipados-architecture`:** Nach Sync mit `main` mit V2.0 M3 fortfahren.
 
 ## Offene Fragen / Blocker
-- Keine – `./scripts/verify.sh` (93/93 Tests) und lokaler `SignedRelease`-Dry-Run (`--skip-notarize`) sind grün.
+- Keine – `./scripts/verify.sh` (94/94 Tests) und `./scripts/release-macos.sh --skip-notarize` sind grün.
