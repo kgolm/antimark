@@ -27,7 +27,7 @@ enum iOSOutgoingShareFormat: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .markdownText: return "text.alignleft"
         case .markdownFile: return "doc.text"
-        case .richText: return "richtext.page"
+        case .richText: return "textformat.alt"
         case .pdf: return "doc.richtext"
         case .agentXML: return "chevron.left.forwardslash.chevron.right"
         }

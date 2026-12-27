@@ -41,7 +41,25 @@ IPAD_DIR="${SCREENSHOT_ROOT}/$(slugify "$IPAD_DEVICE")"
 rm -rf "$IPHONE_DIR" "$IPAD_DIR"
 mkdir -p "$IPHONE_DIR" "$IPAD_DIR"
 
-echo "==> [1/3] Building AntiMarkiOSUI (app + XCUITest runner) for iOS Simulator..."
+echo "==> [1/4] Running AntiMarkiOSTests (unit & artifact E2E tests) on '${IPHONE_DEVICE}'..."
+xcrun simctl boot "$IPHONE_DEVICE" 2>/dev/null || true
+if command -v xcbeautify >/dev/null 2>&1; then
+    xcodebuild test \
+        -project AntiMark.xcodeproj \
+        -scheme AntiMarkiOS \
+        -destination "platform=iOS Simulator,name=${IPHONE_DEVICE}" \
+        -derivedDataPath "$DERIVED_DATA" \
+        | xcbeautify --quiet --is-ci
+else
+    xcodebuild test \
+        -project AntiMark.xcodeproj \
+        -scheme AntiMarkiOS \
+        -destination "platform=iOS Simulator,name=${IPHONE_DEVICE}" \
+        -derivedDataPath "$DERIVED_DATA" \
+        -quiet
+fi
+
+echo "==> [2/4] Building AntiMarkiOSUI (app + XCUITest runner) for iOS Simulator..."
 if command -v xcbeautify >/dev/null 2>&1; then
     xcodebuild build-for-testing \
         -project AntiMark.xcodeproj \
@@ -63,7 +81,7 @@ run_device_suite() {
     local device_name="$2"
     local screenshot_dir="$3"
 
-    echo "==> ${step_label} Running AntiMarkiOSUITests on '${device_name}'..."
+    echo "==> ${step_label} Running AntiMarkiOSUITests (DE + EN) on '${device_name}'..."
     xcrun simctl boot "$device_name" 2>/dev/null || true
 
     if command -v xcbeautify >/dev/null 2>&1; then
@@ -93,10 +111,10 @@ run_device_suite() {
     echo "    Captured ${png_count} screenshots -> ${screenshot_dir}"
 }
 
-run_device_suite "[2/3]" "$IPHONE_DEVICE" "$IPHONE_DIR"
-run_device_suite "[3/3]" "$IPAD_DEVICE" "$IPAD_DIR"
+run_device_suite "[3/4]" "$IPHONE_DEVICE" "$IPHONE_DIR"
+run_device_suite "[4/4]" "$IPAD_DEVICE" "$IPAD_DIR"
 
 echo ""
-echo "==> All AntiMarkiOS XCUITests passed!"
+echo "==> All AntiMarkiOS Unit/E2E & XCUITests (DE + EN) passed!"
 echo "    iPhone (${IPHONE_DEVICE}) screenshots: ${IPHONE_DIR}"
 echo "    iPad   (${IPAD_DEVICE}) screenshots:   ${IPAD_DIR}"

@@ -1,11 +1,89 @@
 import XCTest
 
-/// Automated headless UI test matrix for `AntiMarkiOS` running on both compact iPhone and iPad simulators.
-/// Covers DocumentGroup creation, Editor/Preview/Split switching (with anti-truncation checks),
-/// outgoing Share menu & native iOS Share Sheet, and Document Title / Rename menu dismissal without
-/// lingering overlays when returning to the DocumentGroup browser.
-/// Captures PNG screenshots for every core state as both `XCTAttachment` and host filesystem files.
+/// Automated headless UI test matrix for `AntiMarkiOS` running on both compact iPhone and iPad simulators
+/// in both German (`de_DE`) and English (`en_US`) locales.
+/// Covers DocumentGroup creation, iPhone keyboard accessory bar (zero overflow, hittable `Done`),
+/// Editor/Preview/Split switching with Undo-stack preservation, live WKWebView rendering & checkbox toggling,
+/// all 5 outgoing Share/Export formats, real Document Rename + close/reopen persistence, and zero lingering overlays.
 final class AntiMarkiOSUITests: XCTestCase {
+    private struct LocaleProfile {
+        let languageCode: String
+        let localeIdentifier: String
+        let screenshotPrefix: String
+        let createDocumentTitle: String
+        let editorTitle: String
+        let splitTitle: String
+        let previewTitle: String
+        let doneTitle: String
+        let undoTitle: String
+        let redoTitle: String
+        let boldTitle: String
+        let checklistTitle: String
+        let linkTitle: String
+        let renameTitle: String
+        let sampleHeading: String
+        let sampleTaskText: String
+        let sampleMarkdown: String
+        let expectedShareItems: [String]
+        let forbiddenForeignLabels: [String]
+
+        static let german = LocaleProfile(
+            languageCode: "de",
+            localeIdentifier: "de_DE",
+            screenshotPrefix: "",
+            createDocumentTitle: "Dokument erstellen",
+            editorTitle: "Editor",
+            splitTitle: "Geteilt",
+            previewTitle: "Vorschau",
+            doneTitle: "Fertig",
+            undoTitle: "Widerrufen",
+            redoTitle: "Wiederholen",
+            boldTitle: "Fett",
+            checklistTitle: "Checkliste",
+            linkTitle: "Link",
+            renameTitle: "Umbenennen",
+            sampleHeading: "iOS UI-Test",
+            sampleTaskText: "Aufgabe",
+            sampleMarkdown: "# iOS UI-Test\n\n**Fett** und `Code`\n- [ ] Aufgabe #AntiMark",
+            expectedShareItems: [
+                "Markdown (Text)",
+                "Markdown-Datei (.md)",
+                "Rich Text / HTML",
+                "PDF (.pdf)",
+                "Agent-Kontext-Bundle (.xml)"
+            ],
+            forbiddenForeignLabels: ["Preview", "Split", "Markdown File (.md)", "Agent Context Bundle (.xml)"]
+        )
+
+        static let english = LocaleProfile(
+            languageCode: "en",
+            localeIdentifier: "en_US",
+            screenshotPrefix: "en-",
+            createDocumentTitle: "Create Document",
+            editorTitle: "Editor",
+            splitTitle: "Split",
+            previewTitle: "Preview",
+            doneTitle: "Done",
+            undoTitle: "Undo",
+            redoTitle: "Redo",
+            boldTitle: "Bold",
+            checklistTitle: "Checklist",
+            linkTitle: "Link",
+            renameTitle: "Rename",
+            sampleHeading: "iOS UI Test EN",
+            sampleTaskText: "TaskItem",
+            sampleMarkdown: "# iOS UI Test EN\n\n**Bold** and `Code`\n- [ ] TaskItem #AntiMark",
+            expectedShareItems: [
+                "Markdown (Text)",
+                "Markdown File (.md)",
+                "Rich Text / HTML",
+                "PDF (.pdf)",
+                "Agent Context Bundle (.xml)"
+            ],
+            forbiddenForeignLabels: ["Vorschau", "Geteilt", "Markdown-Datei (.md)", "Agent-Kontext-Bundle (.xml)"]
+        )
+    }
+
     private var screenshotDirectory: URL?
 
     override func setUpWithError() throws {
@@ -18,11 +96,27 @@ final class AntiMarkiOSUITests: XCTestCase {
     }
 
     @MainActor
-    func testCoreDocumentFlowsToolbarShareAndRenameNoLingeringOverlay() throws {
+    func testGermanCoreFlowsUndoPreviewShareRenameAndPersistence() throws {
+        try runEndToEndSuite(locale: .german, testAllShareFormats: true, testRenameAndPersistence: true)
+    }
+
+    @MainActor
+    func testEnglishLocaleCoreFlows() throws {
+        try runEndToEndSuite(locale: .english, testAllShareFormats: false, testRenameAndPersistence: false)
+    }
+
+    // MARK: - Core Parameterized E2E Suite
+
+    @MainActor
+    private func runEndToEndSuite(
+        locale: LocaleProfile,
+        testAllShareFormats: Bool,
+        testRenameAndPersistence: Bool
+    ) throws {
         let app = XCUIApplication()
         app.launchArguments += [
-            "-AppleLanguages", "(de)",
-            "-AppleLocale", "de_DE"
+            "-AppleLanguages", "(\(locale.languageCode))",
+            "-AppleLocale", locale.localeIdentifier
         ]
         app.launch()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15), "AntiMarkiOS must launch in foreground")
@@ -30,179 +124,335 @@ final class AntiMarkiOSUITests: XCTestCase {
         let isPad = UIDevice.current.userInterfaceIdiom == .pad
 
         // 1. Ensure we start in the DocumentGroup browser (if iOS restored a previous open document, navigate back first)
-        let createDocButton = findCreateDocumentButton(in: app)
+        let createDocButton = findCreateDocumentButton(in: app, preferredTitle: locale.createDocumentTitle)
         if !waitUntilHittable(createDocButton, timeout: 6) {
             if let backBtn = findNavigationBackButton(in: app), backBtn.exists && backBtn.isHittable {
                 backBtn.tap()
             }
             XCTAssertTrue(
                 waitUntilHittable(createDocButton, timeout: 12),
-                "DocumentGroup browser must display hittable 'Dokument erstellen' button"
+                "DocumentGroup browser must display hittable '\(locale.createDocumentTitle)' button"
             )
         }
-        // Let the DocumentGroup launch animation finish before capturing the browser screenshot
         RunLoop.current.run(until: Date().addingTimeInterval(0.6))
-        captureScreenshot(named: "01-document-browser")
+        if locale.screenshotPrefix.isEmpty {
+            captureScreenshot(named: "01-document-browser")
+        }
 
-        // 2. Create a new document & verify editor opens cleanly (resilient to iOS Simulator fileproviderd indexing race)
+        // 2. Create a new document & verify editor opens cleanly
         let editor = app.textViews["iosMarkdownEditor"].firstMatch
         let opened = createAndOpenDocument(in: app, createButton: createDocButton, editor: editor)
         XCTAssertTrue(opened, "Creating a document must open iosMarkdownEditor")
 
-        // Type realistic German Markdown into the editor
+        // Type realistic Markdown into the editor
         editor.tap()
-        editor.typeText("# iOS UI-Test\n\n**Fett** und `Code`\n- [ ] Aufgabe #AntiMark")
+        editor.typeText(locale.sampleMarkdown)
 
         if !isPad {
-            // Verify iPhone keyboard accessory bar with Undo/Redo & quick formatting appears above keyboard
-            let accessory = app.toolbars["iosKeyboardAccessoryToolbar"].firstMatch
+            // HARD ASSERTIONS: iPhone keyboard accessory bar must keep Done + core actions directly accessible with ZERO overflow
+            let accessory = findKeyboardAccessory(in: app)
             XCTAssertTrue(
                 accessory.waitForExistence(timeout: 5),
-                "Compact iPhone editor must expose iOSKeyboardAccessoryToolbar above the keyboard"
+                "Compact iPhone editor must expose iosKeyboardAccessoryToolbar above the keyboard"
+            )
+
+            let doneButton = accessory.buttons[locale.doneTitle].firstMatch
+            XCTAssertTrue(
+                doneButton.waitForExistence(timeout: 5),
+                "Compact iPhone keyboard accessory must directly show '\(locale.doneTitle)' without overflow"
+            )
+            XCTAssertTrue(
+                doneButton.isHittable,
+                "'\(locale.doneTitle)' in iPhone keyboard accessory must be directly hittable (no ••• overflow)"
+            )
+
+            // Core formatting & undo controls must be exposed directly (not trapped in an overflow menu)
+            for requiredLabel in [locale.undoTitle, locale.boldTitle, locale.checklistTitle, locale.linkTitle] {
+                XCTAssertTrue(
+                    accessory.buttons[requiredLabel].firstMatch.exists,
+                    "Keyboard accessory must directly expose '\(requiredLabel)'"
+                )
+            }
+            let overflowPredicate = NSPredicate(format: "label == 'More' OR label == 'Mehr' OR label CONTAINS '•••' OR label CONTAINS '…'")
+            XCTAssertFalse(
+                accessory.buttons.matching(overflowPredicate).firstMatch.exists,
+                "iPhone keyboard accessory must not collapse actions into a •••/More overflow menu"
+            )
+            XCTAssertTrue(
+                accessory.buttons[locale.undoTitle].firstMatch.isEnabled,
+                "Undo button in keyboard accessory must be enabled after typing"
             )
         }
-        captureScreenshot(named: "02-editor-active")
 
-        // Dismiss keyboard on iPhone via the accessory 'Fertig' button so full canvas & bars are visible
+        captureScreenshot(named: "\(locale.screenshotPrefix)02-editor-active")
+
         if !isPad {
-            let doneButton = app.toolbars["iosKeyboardAccessoryToolbar"].buttons["Fertig"].firstMatch
-            if doneButton.exists && doneButton.isHittable {
-                doneButton.tap()
-            }
+            // Hard dismiss via pinned Done button
+            let accessory = findKeyboardAccessory(in: app)
+            let doneButton = accessory.buttons[locale.doneTitle].firstMatch
+            XCTAssertTrue(doneButton.exists && doneButton.isHittable)
+            doneButton.tap()
+            XCTAssertTrue(
+                doneButton.waitForNonExistence(timeout: 5),
+                "Tapping '\(locale.doneTitle)' must dismiss the keyboard and accessory bar"
+            )
         }
 
-        // 3. Verify Pane Mode Switcher labels are NOT truncated (Editor | Vorschau on iPhone; Editor | Geteilt | Vorschau on iPad)
+        // 3. Verify Pane Mode Switcher labels (localized, untruncated, no foreign locale leaks)
         let segmentedPicker = app.segmentedControls["iosPaneModePicker"].firstMatch
         XCTAssertTrue(segmentedPicker.waitForExistence(timeout: 5), "Pane mode segmented control must exist")
 
-        let editorSegment = segmentedPicker.buttons["Editor"].firstMatch
-        let previewSegment = segmentedPicker.buttons["Vorschau"].firstMatch
-        XCTAssertTrue(editorSegment.exists, "Segmented picker must contain full 'Editor' label")
-        XCTAssertTrue(previewSegment.exists, "Segmented picker must contain full 'Vorschau' label")
+        let editorSegment = segmentedPicker.buttons[locale.editorTitle].firstMatch
+        let previewSegment = segmentedPicker.buttons[locale.previewTitle].firstMatch
+        XCTAssertTrue(editorSegment.exists, "Segmented picker must contain full '\(locale.editorTitle)' label")
+        XCTAssertTrue(previewSegment.exists, "Segmented picker must contain full '\(locale.previewTitle)' label")
+        XCTAssertFalse(previewSegment.label.contains("..."), "Preview label must not truncate with '...'")
+        XCTAssertFalse(previewSegment.label.contains("…"), "Preview label must not truncate with '…'")
+        XCTAssertGreaterThanOrEqual(previewSegment.frame.width, 70)
+        XCTAssertGreaterThanOrEqual(editorSegment.frame.width, 60)
 
-        // Negative assertions against truncation (`Vorsch...` / cramped segments)
-        XCTAssertFalse(previewSegment.label.contains("..."), "Vorschau label must not truncate with '...'")
-        XCTAssertFalse(previewSegment.label.contains("…"), "Vorschau label must not truncate with '…'")
-        XCTAssertGreaterThanOrEqual(
-            previewSegment.frame.width,
-            75,
-            "Vorschau segment width (\(previewSegment.frame.width)) must be wide enough to render without truncation"
-        )
-        XCTAssertGreaterThanOrEqual(
-            editorSegment.frame.width,
-            60,
-            "Editor segment width (\(editorSegment.frame.width)) must be wide enough to render without truncation"
-        )
-
-        // Verify iPhone nav bar has NO overflow `•••` / More button caused by crowded items
-        if !isPad {
-            let navBar = app.navigationBars.firstMatch
-            XCTAssertTrue(navBar.exists)
-            XCTAssertLessThan(
-                editorSegment.frame.minY,
-                editor.frame.minY + 20,
-                "On iPhone, compact mode bar should sit cleanly above the editor canvas"
-            )
-            XCTAssertGreaterThanOrEqual(
-                editorSegment.frame.minY,
-                navBar.frame.maxY - 6,
-                "On iPhone, compact mode bar must sit below the navigation bar, not inside .principal"
+        for foreign in locale.forbiddenForeignLabels {
+            XCTAssertFalse(
+                segmentedPicker.buttons[foreign].firstMatch.exists,
+                "Foreign locale label '\(foreign)' must not appear in \(locale.languageCode) mode"
             )
         }
 
-        // Switch to Preview mode and verify offline WKWebView appears
+        if !isPad {
+            let navBar = app.navigationBars.firstMatch
+            XCTAssertTrue(navBar.exists)
+            XCTAssertLessThan(editorSegment.frame.minY, editor.frame.minY + 20)
+            XCTAssertGreaterThanOrEqual(editorSegment.frame.minY, navBar.frame.maxY - 6)
+        }
+
+        // 4. Switch to Preview-only mode: verify Undo is disabled, rendered HTML appears, and checkbox toggle mutates source to `- [x]`
+        let iPadUndoButton = app.buttons["iosUndoButton"].firstMatch
+        let iPadRedoButton = app.buttons["iosRedoButton"].firstMatch
+        if isPad {
+            XCTAssertTrue(iPadUndoButton.waitForExistence(timeout: 5), "iPad toolbar must expose iosUndoButton")
+            XCTAssertTrue(iPadUndoButton.isEnabled, "Undo must be enabled on iPad after typing")
+        }
+
         previewSegment.tap()
+
+        // Verify Undo is cleanly disabled in Preview-only mode
+        if isPad {
+            XCTAssertTrue(
+                waitUntil({ !iPadUndoButton.isEnabled }, timeout: 5),
+                "iPad Undo button must be disabled in Preview-only mode"
+            )
+        } else {
+            let formatButton = app.buttons["iosFormatMenuButton"].firstMatch
+            XCTAssertTrue(formatButton.waitForExistence(timeout: 5))
+            formatButton.tap()
+            let menuUndo = app.buttons[locale.undoTitle].firstMatch
+            XCTAssertTrue(menuUndo.waitForExistence(timeout: 5), "Format menu on iPhone must list Undo")
+            XCTAssertFalse(menuUndo.isEnabled, "Undo in Format menu must be disabled in Preview-only mode")
+            dismissPopoverOrMenu(in: app, fallbackTarget: nil)
+            XCTAssertTrue(menuUndo.waitForNonExistence(timeout: 5))
+        }
+
         let previewWebView = app.webViews["iosMarkdownPreview"].firstMatch
         let fallbackWebView = app.webViews.firstMatch
         XCTAssertTrue(
             previewWebView.waitForExistence(timeout: 5) || fallbackWebView.waitForExistence(timeout: 5),
-            "Switching to 'Vorschau' must display offline WKWebView preview"
+            "Switching to '\(locale.previewTitle)' must display offline WKWebView preview"
         )
-        // Small settle wait for WKWebView initial render before capturing screenshot
-        RunLoop.current.run(until: Date().addingTimeInterval(0.6))
-        captureScreenshot(named: "03-preview-mode")
+        let activePreview = previewWebView.exists ? previewWebView : fallbackWebView
 
-        // On iPad, also verify Split View (`Geteilt`) shows Editor and Preview side-by-side
+        // Verify actual rendered HTML content inside WKWebView
+        let renderedHeading = activePreview.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS[c] %@", locale.sampleHeading)
+        ).firstMatch
+        XCTAssertTrue(
+            renderedHeading.waitForExistence(timeout: 8),
+            "Offline WKWebView preview must render heading text '\(locale.sampleHeading)'"
+        )
+        captureScreenshot(named: "\(locale.screenshotPrefix)03-preview-mode")
+
+        // Toggle interactive checkbox directly in WKWebView preview and confirm `- [x]` updates in source
+        let previewCheckbox = findPreviewCheckbox(in: activePreview)
+        XCTAssertTrue(
+            previewCheckbox.waitForExistence(timeout: 6),
+            "WKWebView preview must expose interactive task checkbox"
+        )
+        previewCheckbox.tap()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.6))
+
+        // 5. Switch back from Preview -> Split (iPad) / Editor (iPhone) and verify BOTH `- [x]` and Undo-stack survival!
         if isPad {
-            let splitSegment = segmentedPicker.buttons["Geteilt"].firstMatch
-            XCTAssertTrue(splitSegment.exists, "iPad segmented picker must expose 'Geteilt'")
+            let splitSegment = segmentedPicker.buttons[locale.splitTitle].firstMatch
+            XCTAssertTrue(splitSegment.exists, "iPad segmented picker must expose '\(locale.splitTitle)'")
             XCTAssertFalse(splitSegment.label.contains("…"))
-            XCTAssertGreaterThanOrEqual(splitSegment.frame.width, 70)
+            XCTAssertGreaterThanOrEqual(splitSegment.frame.width, 65)
             splitSegment.tap()
             XCTAssertTrue(editor.waitForExistence(timeout: 5), "Split view must show editor")
-            XCTAssertTrue(
-                previewWebView.waitForExistence(timeout: 5) || fallbackWebView.waitForExistence(timeout: 5),
-                "Split view must show preview alongside editor"
-            )
-            let activePreview = previewWebView.exists ? previewWebView : fallbackWebView
+            XCTAssertTrue(activePreview.waitForExistence(timeout: 5), "Split view must show preview alongside editor")
             XCTAssertLessThanOrEqual(
                 editor.frame.maxX,
                 activePreview.frame.minX + 8,
                 "In iPad Split View, editor and preview must be laid out side-by-side"
             )
             RunLoop.current.run(until: Date().addingTimeInterval(0.4))
-            captureScreenshot(named: "03b-split-mode")
+            captureScreenshot(named: "\(locale.screenshotPrefix)03b-split-mode")
+        } else {
+            editorSegment.tap()
+            XCTAssertTrue(editor.waitForExistence(timeout: 5), "Returning to Editor must show iosMarkdownEditor")
         }
 
-        // Return to Editor mode
-        editorSegment.tap()
-        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        // Verify checkbox toggle mutated the Markdown source to `- [x]`
+        let textAfterCheckboxToggle = (editor.value as? String) ?? ""
+        XCTAssertTrue(
+            textAfterCheckboxToggle.contains("- [x]"),
+            "Tapping checkbox in WKWebView preview must update Markdown source to '- [x]' (actual: \(textAfterCheckboxToggle))"
+        )
 
-        // 4. Outgoing Share Menu & Native Share Sheet (UIActivityViewController)
+        // Verify UITextView Undo stack survived Editor -> Preview -> Split/Editor switch!
+        if isPad {
+            XCTAssertTrue(
+                waitUntil({ iPadUndoButton.isEnabled }, timeout: 5),
+                "iPad Undo button must remain enabled after Preview -> Split transition"
+            )
+            iPadUndoButton.tap()
+            XCTAssertTrue(
+                waitUntil({ ((editor.value as? String) ?? "") != textAfterCheckboxToggle }, timeout: 5),
+                "Tapping Undo after switching modes must revert the prior edit (proving UITextView Undo stack survived)"
+            )
+            XCTAssertTrue(iPadRedoButton.isEnabled, "Redo must become enabled after Undo")
+            iPadRedoButton.tap()
+            XCTAssertTrue(
+                waitUntil({ ((editor.value as? String) ?? "") == textAfterCheckboxToggle }, timeout: 5),
+                "Tapping Redo must restore the reverted edit cleanly"
+            )
+        } else {
+            editor.tap()
+            let accessory = findKeyboardAccessory(in: app)
+            XCTAssertTrue(accessory.waitForExistence(timeout: 5))
+            let accessoryUndo = accessory.buttons[locale.undoTitle].firstMatch
+            let accessoryRedo = accessory.buttons[locale.redoTitle].firstMatch
+            let accessoryDone = accessory.buttons[locale.doneTitle].firstMatch
+            XCTAssertTrue(
+                accessoryUndo.isEnabled,
+                "iPhone keyboard Undo button must stay enabled after Editor -> Preview -> Editor transition"
+            )
+            accessoryUndo.tap()
+            XCTAssertTrue(
+                waitUntil({ ((editor.value as? String) ?? "") != textAfterCheckboxToggle }, timeout: 5),
+                "iPhone Undo after mode switch must actually revert editor text"
+            )
+            XCTAssertTrue(accessoryRedo.isEnabled, "iPhone Redo must become enabled after Undo")
+            accessoryRedo.tap()
+            XCTAssertTrue(
+                waitUntil({ ((editor.value as? String) ?? "") == textAfterCheckboxToggle }, timeout: 5),
+                "iPhone Redo must restore the reverted text cleanly"
+            )
+            XCTAssertTrue(accessoryDone.exists && accessoryDone.isHittable)
+            accessoryDone.tap()
+            XCTAssertTrue(accessoryDone.waitForNonExistence(timeout: 5))
+        }
+
+        // On iPad, also verify Editor-only transition keeps Undo stack alive
+        if isPad {
+            editorSegment.tap()
+            XCTAssertTrue(editor.waitForExistence(timeout: 5))
+            XCTAssertTrue(
+                iPadUndoButton.isEnabled,
+                "Switching Split -> Editor must keep UITextView and its Undo stack intact"
+            )
+        }
+
+        // 6. Outgoing Share Menu & Native Share Sheet (UIActivityViewController)
         let shareButton = app.buttons["iosShareMenuButton"].firstMatch
         XCTAssertTrue(shareButton.waitForExistence(timeout: 5), "Share menu button must exist in toolbar")
         shareButton.tap()
 
-        let expectedShareItems = [
-            "Markdown (Text)",
-            "Markdown-Datei (.md)",
-            "Rich Text / HTML",
-            "PDF (.pdf)",
-            "Agent-Kontext-Bundle (.xml)"
-        ]
-        for title in expectedShareItems {
+        for title in locale.expectedShareItems {
             let item = app.buttons[title].firstMatch
             XCTAssertTrue(
                 item.waitForExistence(timeout: 5),
                 "Share menu must expose localized format '\(title)'"
             )
         }
-        // Negative assertion: no unlocalized key leaks
+        // Negative assertions: no unlocalized keys and no foreign locale leaks
         let leakedKeyPredicate = NSPredicate(format: "label BEGINSWITH 'share.' OR label BEGINSWITH 'toolbar.'")
         XCTAssertFalse(
             app.buttons.matching(leakedKeyPredicate).firstMatch.exists,
             "Unlocalized keys must not leak into Share menu"
         )
-        captureScreenshot(named: "04-share-menu")
+        for foreign in locale.forbiddenForeignLabels {
+            XCTAssertFalse(
+                app.buttons[foreign].firstMatch.exists,
+                "Foreign locale share item '\(foreign)' must not leak into \(locale.languageCode) Share menu"
+            )
+        }
+        captureScreenshot(named: "\(locale.screenshotPrefix)04-share-menu")
 
-        // Trigger real `.md` artifact share and verify native iOS Share Sheet (`UIActivityViewController`) opens
-        app.buttons["Markdown-Datei (.md)"].firstMatch.tap()
-        let shareSheetVisible = waitForShareSheet(in: app, timeout: 8)
-        XCTAssertTrue(shareSheetVisible, "Selecting 'Markdown-Datei (.md)' must present native UIActivityViewController share sheet")
-        captureScreenshot(named: "05-share-sheet")
-        dismissShareSheet(in: app)
+        let formatsToTrigger = testAllShareFormats
+            ? locale.expectedShareItems
+            : [locale.expectedShareItems[1]] // `.md` artifact in EN pass
 
-        // Ensure editor is interactive again after dismissing share sheet
+        for (index, formatTitle) in formatsToTrigger.enumerated() {
+            if index > 0 {
+                XCTAssertTrue(waitUntilHittable(shareButton, timeout: 8), "Share button must be hittable before testing '\(formatTitle)'")
+                shareButton.tap()
+                XCTAssertTrue(app.buttons[formatTitle].firstMatch.waitForExistence(timeout: 5))
+            }
+            app.buttons[formatTitle].firstMatch.tap()
+            let sheetTimeout: TimeInterval = formatTitle.contains("PDF") ? 15 : 10
+            let shareSheetVisible = waitForShareSheet(in: app, timeout: sheetTimeout)
+            XCTAssertTrue(
+                shareSheetVisible,
+                "Selecting '\(formatTitle)' must present native UIActivityViewController share sheet"
+            )
+            if locale.screenshotPrefix.isEmpty && formatTitle.contains(".md") {
+                captureScreenshot(named: "05-share-sheet")
+            }
+            dismissShareSheet(in: app)
+            XCTAssertTrue(
+                waitUntil({ !self.isShareSheetVisible(in: app) }, timeout: 6),
+                "Share sheet for '\(formatTitle)' must dismiss cleanly"
+            )
+        }
+
         XCTAssertTrue(shareButton.waitForExistence(timeout: 5))
 
-        // 5. Open & close system Document Title / Rename menu, then navigate back to DocumentGroup browser
-        if let titleMenuButton = findDocumentTitleMenuButton(in: app) {
-            titleMenuButton.tap()
-            let renameItem = findRenameAction(in: app)
-            XCTAssertTrue(
-                renameItem.waitForExistence(timeout: 5),
-                "Tapping the DocumentGroup title button must open system menu containing 'Umbenennen'"
-            )
+        // 7. Document Title / Rename Menu (+ real Rename + Close/Reopen Persistence in full DE run)
+        guard let titleMenuButton = findDocumentTitleMenuButton(in: app) else {
+            XCTFail("Could not locate DocumentGroup title/rename button in navigation bar. NavBar buttons: \(app.navigationBars.firstMatch.buttons.allElementsBoundByIndex.map(\.label))")
+            return
+        }
+        titleMenuButton.tap()
+        let renameItem = findRenameAction(in: app, preferredTitle: locale.renameTitle)
+        XCTAssertTrue(
+            renameItem.waitForExistence(timeout: 5),
+            "Tapping the DocumentGroup title button must open system menu containing '\(locale.renameTitle)'"
+        )
+        if locale.screenshotPrefix.isEmpty {
             captureScreenshot(named: "06-title-menu-open")
+        }
 
-            // Dismiss title menu cleanly without leaving a floating rename pill
+        var renamedDocumentTitle: String?
+        if testRenameAndPersistence {
+            // Pure lowercase ASCII suffix so software-keyboard typing works identically on DE/EN layouts
+            let letters = Array("abcdefghjkmnpqrstuvwxyz")
+            let seed = Int(Date().timeIntervalSince1970)
+            let suffix = String([
+                letters[(seed / 529) % letters.count],
+                letters[(seed / 23) % letters.count],
+                letters[seed % letters.count]
+            ])
+            let uniqueName = "antimarkqa\(suffix)"
+            renameItem.tap()
+            RunLoop.current.run(until: Date().addingTimeInterval(0.6))
+            let renameError = performDocumentRename(in: app, to: uniqueName)
+            XCTAssertNil(renameError, "Real DocumentGroup rename flow must succeed: \(renameError ?? "")")
+            renamedDocumentTitle = uniqueName
+        } else {
             dismissPopoverOrMenu(in: app, fallbackTarget: editor)
             XCTAssertTrue(
                 renameItem.waitForNonExistence(timeout: 5),
-                "'Umbenennen' menu item must dismiss cleanly before navigating back"
+                "'\(locale.renameTitle)' menu item must dismiss cleanly before navigating back"
             )
-        } else {
-            XCTFail("Could not locate DocumentGroup title/rename button in navigation bar. NavBar buttons: \(app.navigationBars.firstMatch.buttons.allElementsBoundByIndex.map(\.label))")
         }
 
         // Navigate back to DocumentGroup browser
@@ -216,26 +466,235 @@ final class AntiMarkiOSUITests: XCTestCase {
             createDocButton.waitForExistence(timeout: 10),
             "Tapping Back must return cleanly to the DocumentGroup browser"
         )
-        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
-        captureScreenshot(named: "07-browser-after-back")
+        RunLoop.current.run(until: Date().addingTimeInterval(0.6))
+        if locale.screenshotPrefix.isEmpty {
+            captureScreenshot(named: "07-browser-after-back")
+        }
 
         // Negative assertion: ZERO lingering 'Umbenennen' / 'Rename' overlay pill in the browser!
         let renamePredicate = NSPredicate(format: "label == 'Umbenennen' OR label == 'Rename'")
         XCTAssertFalse(
             app.buttons.matching(renamePredicate).firstMatch.exists,
-            "No 'Umbenennen' overlay pill may linger after returning to DocumentGroup browser"
+            "No 'Umbenennen'/'Rename' overlay pill may linger after returning to DocumentGroup browser"
         )
         XCTAssertFalse(
             app.staticTexts.matching(renamePredicate).firstMatch.exists,
-            "No 'Umbenennen' label may linger in the DocumentGroup browser"
+            "No 'Umbenennen'/'Rename' label may linger in the DocumentGroup browser"
         )
+
+        // 8. Reopen renamed document from browser and assert edited content (including `- [x]`) persisted to disk!
+        if let renamedDocumentTitle {
+            let reopened = reopenDocument(named: renamedDocumentTitle, in: app, editor: editor)
+            XCTAssertTrue(reopened, "Renamed document '\(renamedDocumentTitle)' must be reopenable from DocumentGroup browser")
+
+            let persistedText = (editor.value as? String) ?? ""
+            XCTAssertTrue(
+                persistedText.contains(locale.sampleHeading),
+                "Persisted document must retain heading '\(locale.sampleHeading)' after close & reopen (got: \(persistedText))"
+            )
+            XCTAssertTrue(
+                persistedText.contains("- [x]"),
+                "Persisted document must retain toggled checkbox '- [x]' after close & reopen (got: \(persistedText))"
+            )
+
+            // Leave app back in browser so subsequent tests start cleanly
+            if let returnBack = findNavigationBackButton(in: app), returnBack.exists && returnBack.isHittable {
+                returnBack.tap()
+                _ = createDocButton.waitForExistence(timeout: 8)
+            }
+        }
     }
 
     // MARK: - Helpers
 
-    /// Taps `Dokument erstellen` and waits for `iosMarkdownEditor`. If iOS Simulator's `fileproviderd`
-    /// hits its transient local-storage bookmark race (`com.apple.DocumentManager` error 1), dismisses
-    /// the system alert and retries once or opens the freshly created document cell directly.
+    @MainActor
+    private func findKeyboardAccessory(in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any)["iosKeyboardAccessoryToolbar"].firstMatch
+    }
+
+    @MainActor
+    private func findPreviewCheckbox(in webView: XCUIElement) -> XCUIElement {
+        let switchEl = webView.switches.firstMatch
+        if switchEl.exists { return switchEl }
+        let checkBoxEl = webView.checkBoxes.firstMatch
+        if checkBoxEl.exists { return checkBoxEl }
+        return webView.switches.firstMatch
+    }
+
+    /// Dismisses the first-run iOS Simulator QuickPath swipe-typing onboarding sheet if it covers the keyboard.
+    /// On iOS 26 the onboarding banner may be hosted inside the app, `com.apple.InputUI`, or `com.apple.UIKit.OverlayUI`.
+    @MainActor
+    private func dismissKeyboardOnboardingIfPresent(in app: XCUIApplication) {
+        let hosts = [
+            app,
+            XCUIApplication(bundleIdentifier: "com.apple.InputUI"),
+            XCUIApplication(bundleIdentifier: "com.apple.UIKit.OverlayUI")
+        ]
+        for host in hosts {
+            for label in ["Fortfahren", "Continue"] {
+                let button = host.buttons[label].firstMatch
+                if button.exists && button.isHittable {
+                    button.tap()
+                    RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+                    return
+                }
+            }
+        }
+    }
+
+    /// Performs the real iOS/iPadOS 26 DocumentGroup rename flow.
+    /// Supports both in-process `UITextField` / alert inputs and iOS 26's out-of-process
+    /// `com.apple.UIKit.OverlayUI` navigation-bar rename field.
+    /// Returns `nil` on success or a diagnostic message on failure.
+    @MainActor
+    private func performDocumentRename(in app: XCUIApplication, to newName: String) -> String? {
+        dismissKeyboardOnboardingIfPresent(in: app)
+
+        let overlayApp = XCUIApplication(bundleIdentifier: "com.apple.UIKit.OverlayUI")
+        let inputUIApp = XCUIApplication(bundleIdentifier: "com.apple.InputUI")
+
+        let navTextField = app.navigationBars.firstMatch.textFields.firstMatch
+        let alertTextField = app.alerts.firstMatch.textFields.firstMatch
+        let anyTextField = app.textFields.firstMatch
+        // iOS 26 `com.apple.UIKit.OverlayUI` can retain inactive TextFields from earlier rename sessions;
+        // always target the currently keyboard-focused TextField!
+        let focusedOverlayTextField = overlayApp.textFields
+            .matching(NSPredicate(format: "hasKeyboardFocus == true"))
+            .firstMatch
+        let fallbackOverlayTextField = overlayApp.textFields.firstMatch
+        let overlaySearchField = overlayApp.searchFields.firstMatch
+
+        let fieldAppeared = waitUntil({
+            navTextField.exists || alertTextField.exists || anyTextField.exists
+                || focusedOverlayTextField.exists || fallbackOverlayTextField.exists || overlaySearchField.exists
+        }, timeout: 6)
+
+        if fieldAppeared {
+            dismissKeyboardOnboardingIfPresent(in: app)
+            let targetField: XCUIElement
+            if navTextField.exists {
+                targetField = navTextField
+            } else if alertTextField.exists {
+                targetField = alertTextField
+            } else if anyTextField.exists {
+                targetField = anyTextField
+            } else if focusedOverlayTextField.exists {
+                targetField = focusedOverlayTextField
+            } else if overlayApp.textFields.count > 0 {
+                targetField = overlayApp.textFields.element(boundBy: overlayApp.textFields.count - 1)
+            } else {
+                targetField = overlaySearchField
+            }
+
+            let clearButton = targetField.buttons.firstMatch
+            if clearButton.exists && clearButton.isHittable {
+                clearButton.tap()
+            } else {
+                targetField.tap()
+                if let existing = targetField.value as? String, !existing.isEmpty {
+                    let deleteString = String(repeating: XCUIKeyboardKey.delete.rawValue, count: existing.count + 4)
+                    targetField.typeText(deleteString)
+                }
+            }
+            targetField.typeText("\(newName)\n")
+
+            let alert = app.alerts.firstMatch
+            if alert.exists {
+                for confirmLabel in ["Umbenennen", "Rename", "OK", "Fertig", "Done"] {
+                    let btn = alert.buttons[confirmLabel].firstMatch
+                    if btn.exists && btn.isHittable {
+                        btn.tap()
+                        break
+                    }
+                }
+            }
+            _ = waitUntil({ !focusedOverlayTextField.exists }, timeout: 5)
+        } else {
+            // Fallback: drive the live software keyboard hosted in `app` or `com.apple.InputUI`
+            dismissKeyboardOnboardingIfPresent(in: app)
+            let appKeyboard = app.keyboards.firstMatch
+            let inputKeyboard = inputUIApp.keyboards.firstMatch
+            guard waitUntil({ appKeyboard.exists || inputKeyboard.exists }, timeout: 5) else {
+                return "No rename textField or keyboard found in app/OverlayUI/InputUI"
+            }
+            let keyboard = appKeyboard.exists ? appKeyboard : inputKeyboard
+            for char in newName {
+                let lower = String(char).lowercased()
+                let upper = String(char).uppercased()
+                let lowerKey = keyboard.keys[lower].firstMatch
+                let upperKey = keyboard.keys[upper].firstMatch
+                if lowerKey.exists && lowerKey.isHittable {
+                    lowerKey.tap()
+                } else if upperKey.exists && upperKey.isHittable {
+                    upperKey.tap()
+                } else {
+                    return "Could not find keyboard key '\(lower)'/'\(upper)' while typing '\(newName)'"
+                }
+            }
+            let commitCandidates = ["Fertig", "Done", "Return", "return", "Eingabe", "Öffnen", "Go"]
+            var committed = false
+            for label in commitCandidates {
+                let btn = keyboard.buttons[label].firstMatch
+                if btn.exists && btn.isHittable {
+                    btn.tap()
+                    committed = true
+                    break
+                }
+            }
+            if !committed {
+                keyboard.coordinate(withNormalizedOffset: CGVector(dx: 0.90, dy: 0.88)).tap()
+            }
+        }
+
+        // Wait for navigation bar title button to reflect the renamed document
+        let titleUpdated = waitUntil({
+            let navBar = app.navigationBars.firstMatch
+            return navBar.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", newName)).firstMatch.exists
+                || navBar.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", newName)).firstMatch.exists
+        }, timeout: 8)
+        if !titleUpdated {
+            return "Title did not update to '\(newName)' (navBar buttons: \(app.navigationBars.firstMatch.buttons.allElementsBoundByIndex.map(\.label)))"
+        }
+        return nil
+    }
+
+    @MainActor
+    private func reopenDocument(named name: String, in app: XCUIApplication, editor: XCUIElement) -> Bool {
+        let predicate = NSPredicate(format: "label CONTAINS[c] %@", name)
+        let fileCollection = app.collectionViews["File View"].firstMatch
+        let candidateCell = fileCollection.cells.matching(predicate).firstMatch
+        let fallbackCell = app.cells.matching(predicate).firstMatch
+        let fallbackLabel = app.staticTexts.matching(predicate).firstMatch
+
+        let found = waitUntil({
+            candidateCell.exists || fallbackCell.exists || fallbackLabel.exists
+        }, timeout: 10)
+        guard found else { return false }
+
+        let target = candidateCell.exists ? candidateCell : (fallbackCell.exists ? fallbackCell : fallbackLabel)
+        target.tap()
+
+        // Retry once if iOS Simulator fileproviderd briefly shows a transient alert
+        let deadline = Date().addingTimeInterval(10)
+        while Date() < deadline {
+            if editor.exists { return true }
+            let alert = app.alerts.firstMatch
+            if alert.exists {
+                let okBtn = alert.buttons["OK"].firstMatch
+                if okBtn.exists && okBtn.isHittable {
+                    okBtn.tap()
+                    RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+                    if target.exists && target.isHittable {
+                        target.tap()
+                    }
+                }
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        }
+        return editor.exists
+    }
+
+    /// Taps `Create Document` / `Dokument erstellen` and waits for `iosMarkdownEditor`.
     @MainActor
     private func createAndOpenDocument(
         in app: XCUIApplication,
@@ -264,7 +723,6 @@ final class AntiMarkiOSUITests: XCTestCase {
             }
             if editor.exists { return true }
 
-            // On the final attempt, if the file was created in File View while the simulator bookmark raced, tap it directly
             if attempt >= 1 {
                 let firstDocCell = app.collectionViews["File View"].cells.firstMatch
                 if firstDocCell.exists && firstDocCell.isHittable {
@@ -279,18 +737,22 @@ final class AntiMarkiOSUITests: XCTestCase {
     }
 
     @MainActor
-    private func waitUntilHittable(_ element: XCUIElement, timeout: TimeInterval) -> Bool {
+    private func waitUntil(_ condition: () -> Bool, timeout: TimeInterval) -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
-            if element.exists && element.isHittable {
-                let frame = element.frame
-                if frame.width > 10 && frame.height > 10 && frame.minX >= 0 && frame.minY >= 0 {
-                    return true
-                }
-            }
-            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+            if condition() { return true }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.15))
         }
-        return false
+        return condition()
+    }
+
+    @MainActor
+    private func waitUntilHittable(_ element: XCUIElement, timeout: TimeInterval) -> Bool {
+        waitUntil({
+            guard element.exists && element.isHittable else { return false }
+            let frame = element.frame
+            return frame.width > 10 && frame.height > 10 && frame.minX >= 0 && frame.minY >= 0
+        }, timeout: timeout)
     }
 
     @MainActor
@@ -309,11 +771,9 @@ final class AntiMarkiOSUITests: XCTestCase {
     }
 
     @MainActor
-    private func findCreateDocumentButton(in app: XCUIApplication) -> XCUIElement {
-        let deButton = app.buttons["Dokument erstellen"].firstMatch
-        if deButton.exists { return deButton }
-        let enButton = app.buttons["Create Document"].firstMatch
-        if enButton.exists { return enButton }
+    private func findCreateDocumentButton(in app: XCUIApplication, preferredTitle: String) -> XCUIElement {
+        let preferred = app.buttons[preferredTitle].firstMatch
+        if preferred.exists { return preferred }
         return app.buttons.matching(
             NSPredicate(format: "label CONTAINS[c] 'Dokument erstellen' OR label CONTAINS[c] 'Create Document'")
         ).firstMatch
@@ -337,6 +797,8 @@ final class AntiMarkiOSUITests: XCTestCase {
         let excludedIdentifiers: Set<String> = [
             "iosFormatMenuButton",
             "iosShareMenuButton",
+            "iosUndoButton",
+            "iosRedoButton",
             "BackButton"
         ]
         let excludedLabels: Set<String> = [
@@ -357,52 +819,81 @@ final class AntiMarkiOSUITests: XCTestCase {
     }
 
     @MainActor
-    private func findRenameAction(in app: XCUIApplication) -> XCUIElement {
-        let predicate = NSPredicate(format: "label == 'Umbenennen' OR label == 'Rename'")
-        let btn = app.buttons.matching(predicate).firstMatch
+    private func findRenameAction(in app: XCUIApplication, preferredTitle: String) -> XCUIElement {
+        let btn = app.buttons[preferredTitle].firstMatch
         if btn.exists { return btn }
+        let predicate = NSPredicate(format: "label == 'Umbenennen' OR label == 'Rename'")
+        let fallbackBtn = app.buttons.matching(predicate).firstMatch
+        if fallbackBtn.exists { return fallbackBtn }
         return app.collectionViews.buttons.matching(predicate).firstMatch
     }
 
     @MainActor
+    private func isShareSheetVisible(in app: XCUIApplication) -> Bool {
+        app.otherElements["ActivityListView"].exists
+            || app.navigationBars["UIActivityContentView"].exists
+            || app.buttons["Schließen"].exists
+            || app.buttons["Close"].exists
+            || app.cells["Kopieren"].exists
+            || app.cells["Copy"].exists
+    }
+
+    @MainActor
     private func waitForShareSheet(in app: XCUIApplication, timeout: TimeInterval) -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if app.otherElements["ActivityListView"].exists { return true }
-            if app.navigationBars["UIActivityContentView"].exists { return true }
-            if app.buttons["Schließen"].exists || app.buttons["Close"].exists { return true }
-            if app.cells["Kopieren"].exists || app.cells["Copy"].exists { return true }
-            if app.buttons["Kopieren"].exists || app.buttons["Copy"].exists { return true }
-            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
-        }
-        return false
+        waitUntil({
+            self.isShareSheetVisible(in: app)
+                || app.buttons["Kopieren"].exists
+                || app.buttons["Copy"].exists
+        }, timeout: timeout)
     }
 
     @MainActor
     private func dismissShareSheet(in app: XCUIApplication) {
-        let closeButtons = [
-            app.buttons["Schließen"].firstMatch,
-            app.buttons["Close"].firstMatch,
-            app.buttons["Abbrechen"].firstMatch,
-            app.buttons["Cancel"].firstMatch
-        ]
-        for button in closeButtons where button.exists && button.isHittable {
-            button.tap()
-            RunLoop.current.run(until: Date().addingTimeInterval(0.4))
-            return
+        let isPad = UIDevice.current.userInterfaceIdiom == .pad
+        // Let the sheet/popover presentation animation settle before dismissing
+        RunLoop.current.run(until: Date().addingTimeInterval(0.35))
+
+        for attempt in 0..<3 {
+            let closeButtons = [
+                app.buttons["Schließen"].firstMatch,
+                app.buttons["Close"].firstMatch,
+                app.buttons["Abbrechen"].firstMatch,
+                app.buttons["Cancel"].firstMatch
+            ]
+            var tappedClose = false
+            for button in closeButtons where button.exists && button.isHittable {
+                button.tap()
+                tappedClose = true
+                break
+            }
+
+            if !tappedClose {
+                if isPad {
+                    // Tap well away from top-right popover and top-left back button
+                    app.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5)).tap()
+                } else if attempt == 0 {
+                    // iOS 26 presents a half-height sheet without a Close button; tap the dimmed scrim above it
+                    app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.28)).tap()
+                } else {
+                    // Fallback: swipe down on the sheet grabber area
+                    let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65))
+                    let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.96))
+                    start.press(forDuration: 0.05, thenDragTo: end)
+                }
+            }
+
+            if waitUntil({ !self.isShareSheetVisible(in: app) }, timeout: 2.5) {
+                return
+            }
         }
-        // Fallback: tap outside the popover on iPad or swipe down on iPhone sheet
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.1)).tap()
-        RunLoop.current.run(until: Date().addingTimeInterval(0.4))
     }
 
     @MainActor
-    private func dismissPopoverOrMenu(in app: XCUIApplication, fallbackTarget: XCUIElement) {
-        // Tapping outside the UIMenu/popover dismisses it reliably on both iPhone and iPad
+    private func dismissPopoverOrMenu(in app: XCUIApplication, fallbackTarget: XCUIElement?) {
         let dismissCoord = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
         dismissCoord.tap()
         RunLoop.current.run(until: Date().addingTimeInterval(0.4))
-        if findRenameAction(in: app).exists && fallbackTarget.exists {
+        if let fallbackTarget, fallbackTarget.exists && fallbackTarget.isHittable {
             fallbackTarget.tap()
             RunLoop.current.run(until: Date().addingTimeInterval(0.3))
         }

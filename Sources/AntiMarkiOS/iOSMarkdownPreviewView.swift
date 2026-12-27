@@ -63,6 +63,7 @@ final class iOSLocalAssetSchemeHandler: NSObject, WKURLSchemeHandler {
 struct iOSMarkdownPreviewView: UIViewRepresentable {
     let markdown: String
     let documentURL: URL?
+    var isVisible: Bool = true
     var onToggleCheckbox: (Int) -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -85,6 +86,7 @@ struct iOSMarkdownPreviewView: UIViewRepresentable {
         webView.backgroundColor = .systemBackground
         webView.scrollView.backgroundColor = .systemBackground
         webView.accessibilityIdentifier = "iosMarkdownPreview"
+        webView.isHidden = !isVisible
 
         context.coordinator.webView = webView
         context.coordinator.schemeHandler = schemeHandler
@@ -94,6 +96,9 @@ struct iOSMarkdownPreviewView: UIViewRepresentable {
 
     func updateUIView(_ webView: WKWebView, context: Context) {
         context.coordinator.parent = self
+        if webView.isHidden != !isVisible {
+            webView.isHidden = !isVisible
+        }
         context.coordinator.schemeHandler?.documentURL = documentURL
         context.coordinator.scheduleRender(markdown: markdown, documentURL: documentURL)
     }

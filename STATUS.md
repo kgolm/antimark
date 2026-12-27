@@ -1,16 +1,16 @@
 # Projektstatus: AntiMark
 
 ## Git-Stand
-- **Aktueller Branch:** `feat/v2.0-ios-ipados-architecture` (ausgehend von `main` @ `35d6d0a`; **V2.0 M1 & M2** umgesetzt & verifiziert)
+- **Aktueller Branch:** `feat/v2.0-ios-ipados-architecture` (ausgehend von `main` @ `35d6d0a`; **V2.0 M1, M2 & QA-Hardening** umgesetzt & verifiziert)
 - **App-Version:** macOS `AntiMark` & `AntiMarkShareExtension`: `1.7.0` (Build `8`, Release-Build unter `/Applications/AntiMark.app`); iOS/iPadOS `AntiMarkiOS`: `2.0.0` (Build `1`, Bundle-ID `de.antimark.ios`)
 - **Build- / Teststatus:**
   - `./scripts/verify.sh`: **GRÜN** (4 Gates, 0 eigene Warnings/Errors)
-  - `./scripts/verify-ios-ui.sh`: **GRÜN** (`AntiMarkiOSUITests` headless auf **iPhone 17e** mit 7 Screenshots + **iPad Pro 13-inch (M5)** mit 8 Screenshots unter `/tmp/antimark-ios-screenshots/`)
+  - `./scripts/verify-ios-ui.sh`: **GRÜN** (`AntiMarkiOSTests` 13/13 live auf Simulator + `AntiMarkiOSUITests` Dual-Locale DE & EN headless auf **iPhone 17e** mit 10 Screenshots + **iPad Pro 13-inch (M5)** mit 12 Screenshots unter `/tmp/antimark-ios-screenshots/`)
   - `swift test --package-path Packages/AntiMarkKit`: **GRÜN** (`CoreMarkdownTests` 32/32; `DocumentIOTests` 28/28 inkl. `V20-M1-3`)
   - `AntiMarkKit` iOS 26 Simulator SDK (`build-for-testing`): **GRÜN** (`CoreMarkdown`, `DocumentIO`, `CoreMarkdownTests`, `DocumentIOTests`)
-  - `AntiMarkiOS` iOS 26 Simulator App & Tests (`build-for-testing` in `verify.sh` + Live-Run auf `iPad Pro 13-inch (M5)` & `iPhone 18 Pro Max`): **GRÜN** (`AntiMarkiOSTests` 10/10 + `AntiMarkiOSUITests` 2/2 Geräte-Matrix)
+  - `AntiMarkiOS` iOS 26 Simulator App & Tests (`xcodebuild test` in `verify-ios-ui.sh` + `build-for-testing` in `verify.sh`): **GRÜN** (`AntiMarkiOSTests` 13/13 + `AntiMarkiOSUITests` 4/4 — DE & EN auf iPhone 17e & iPad Pro 13-inch (M5))
   - `xcodebuild test` (macOS): **GRÜN** (`AntiMarkTests` 32/32; `AntiMarkUITests` 2/2 Dual-Locale EN & DE)
-  - **Gesamt:** 106/106 automatisierte Tests (94 macOS/SwiftPM + 10 iOS-Unit/E2E + 2 iOS/iPadOS-XCUITest-Läufe) grün
+  - **Gesamt:** 111/111 automatisierte Tests (94 macOS/SwiftPM + 13 iOS-Unit/E2E + 4 iOS/iPadOS-XCUITest-Läufe) grün
 
 ## Dauerhafte iOS-/iPadOS-Qualitätsregel
 - Für `AntiMarkiOS` gilt ab sofort verbindlich: **Kein Meilenstein ohne grüne XCUITests (`./scripts/verify-ios-ui.sh`) + automatisch geprüfte Screenshots für iPhone & iPad** (getrennt vom schnellen Pre-Commit-Gate `./scripts/verify.sh`).

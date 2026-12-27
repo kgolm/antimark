@@ -1,5 +1,6 @@
 import CoreMarkdown
 import DocumentIO
+import os
 import PDFKit
 import SwiftUI
 import UIKit
@@ -54,7 +55,7 @@ final class AntiMarkiOSTests: XCTestCase {
 
     // MARK: - Lossless UITextView Syntax Highlighting & Controller
 
-    func testSyntaxHighlightingPreservesExactSourceTextAndSelection() {
+    func testSyntaxHighlightingPreservesExactSourceTextAndSelection() throws {
         let source = """
         ---
         role: reviewer
@@ -80,11 +81,89 @@ final class AntiMarkiOSTests: XCTestCase {
         let yamlColor = textView.textStorage.attribute(.foregroundColor, at: yamlKeyRange.location, effectiveRange: nil) as? UIColor
         XCTAssertEqual(yamlColor, UIColor.systemBlue)
 
+        // Verify #Tag uses high-contrast amber in Light Mode instead of low-contrast systemYellow
+        let tagRange = (source as NSString).range(of: "#Tag")
+        let tagColor = try XCTUnwrap(
+            textView.textStorage.attribute(.foregroundColor, at: tagRange.location, effectiveRange: nil) as? UIColor
+        )
+        let lightTraits = UITraitCollection(userInterfaceStyle: .light)
+        let resolvedLightTag = tagColor.resolvedColor(with: lightTraits)
+        let resolvedSystemYellow = UIColor.systemYellow.resolvedColor(with: lightTraits)
+        XCTAssertNotEqual(resolvedLightTag, resolvedSystemYellow, "#Tag must not use low-contrast systemYellow on light backgrounds.")
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+        XCTAssertTrue(resolvedLightTag.getRed(&red, green: &green, blue: &blue, alpha: &alpha))
+        let relativeLuminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue
+        XCTAssertLessThan(relativeLuminance, 0.55, "Light-mode #Tag amber must be dark enough for crisp readability on white.")
+
         // Turning highlighting off resets to uniform base label color without mutating text
         iOSSyntaxHighlightApplier.apply(to: textView, enabled: false)
         XCTAssertEqual(textView.text, source)
         let resetColor = textView.textStorage.attribute(.foregroundColor, at: yamlKeyRange.location, effectiveRange: nil) as? UIColor
         XCTAssertEqual(resetColor, UIColor.label)
+    }
+
+    func testObservableSelectionStateUpdatesShareableMarkdownText() {
+        let controller = iOSEditorSessionController()
+        let documentText = "# Title\n\nSelected slice and trailing text."
+        XCTAssertEqual(controller.shareableMarkdownText(for: documentText), documentText)
+
+        let observationFired = OSAllocatedUnfairLock(initialState: false)
+        withObservationTracking {
+            _ = controller.shareableMarkdownText(for: documentText)
+        } onChange: {
+            observationFired.withLock { $0 = true }
+        }
+
+        let sliceRange = (documentText as NSString).range(of: "Selected slice")
+        controller.updateSelection(sliceRange)
+        XCTAssertTrue(observationFired.withLock { $0 }, "Updating active selection must notify SwiftUI observers (e.g. ShareLink).")
+        XCTAssertEqual(controller.shareableMarkdownText(for: documentText), "Selected slice")
+
+        // Clearing selection restores full document sharing and fires observation again
+        let clearFired = OSAllocatedUnfairLock(initialState: false)
+        withObservationTracking {
+            _ = controller.shareableMarkdownText(for: documentText)
+        } onChange: {
+            clearFired.withLock { $0 = true }
+        }
+        controller.updateSelection(NSRange(location: 0, length: 0))
+        XCTAssertTrue(clearFired.withLock { $0 })
+        XCTAssertEqual(controller.shareableMarkdownText(for: documentText), documentText)
+    }
+
+    func testUndoStackSurvivesVisibilityToggle() {
+        let controller = iOSEditorSessionController()
+        let hostView = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+            .first?.rootViewController?.view
+        let textView = UITextView(usingTextLayoutManager: false)
+        hostView?.addSubview(textView)
+        defer { textView.removeFromSuperview() }
+
+        var text = "Hello world"
+        textView.text = text
+        controller.textView = textView
+        controller.onExternalTextSync = { updated in text = updated }
+
+        textView.selectedRange = (text as NSString).range(of: "world")
+        controller.applyFormatting(.bold, documentText: &text)
+        XCTAssertEqual(text, "Hello **world**")
+        XCTAssertTrue(controller.canUndo)
+
+        // Simulate switching to Preview Only (hiding UITextView without tearing it down) and back
+        textView.isHidden = true
+        XCTAssertTrue(textView.undoManager?.canUndo ?? false)
+        textView.isHidden = false
+        controller.refreshUndoState()
+        XCTAssertTrue(controller.canUndo, "Undo stack must remain intact across Editor <-> Preview visibility toggles.")
+
+        controller.undo()
+        XCTAssertEqual(text, "Hello world", "Undo after returning from Preview must revert the prior edit.")
+        XCTAssertTrue(controller.canRedo)
+
+        controller.redo()
+        XCTAssertEqual(text, "Hello **world**")
     }
 
     func testControllerMetadataFormattingAndCheckboxToggle() {
@@ -151,8 +230,20 @@ final class AntiMarkiOSTests: XCTestCase {
         accessory.updateUndoState(canUndo: true, canRedo: true)
         XCTAssertTrue(accessory.undoButton.isEnabled)
         XCTAssertTrue(accessory.redoButton.isEnabled)
-        XCTAssertGreaterThanOrEqual(accessory.items?.count ?? 0, 8)
+        XCTAssertEqual(accessory.allActionButtons.count, 8)
         XCTAssertFalse(didUndo || didRedo || didDismiss || lastCommand != nil)
+
+        // Verify compact 375 pt iPhone layout keeps Done pinned on-screen with zero overflow
+        accessory.frame = CGRect(x: 0, y: 0, width: 375, height: 44)
+        accessory.layoutIfNeeded()
+        XCTAssertGreaterThanOrEqual(accessory.doneButton.frame.width, 40)
+        XCTAssertLessThanOrEqual(accessory.doneButton.frame.maxX, 375)
+        XCTAssertGreaterThanOrEqual(accessory.doneButton.frame.minX, 0)
+
+        accessory.checklistButton.sendActions(for: .touchUpInside)
+        XCTAssertEqual(lastCommand, .checklist)
+        accessory.doneButton.sendActions(for: .touchUpInside)
+        XCTAssertTrue(didDismiss)
 
         // Verify coordinator attaches inputAccessoryView only when compact keyboard bar is enabled
         var text = "Hello"
@@ -231,14 +322,29 @@ final class AntiMarkiOSTests: XCTestCase {
         XCTAssertFalse(plain.contains("antimark-asset://"), "Internal asset scheme must never leak into Rich Text share output.")
     }
 
-    func testOutgoingShareNativePDFProducesValidPDFWithoutInternalLinks() async throws {
+    func testOutgoingShareFormatsUseDistinctValidSFSymbols() throws {
+        let formats = iOSOutgoingShareFormat.allCases
+        let symbolNames = formats.map(\.systemImage)
+        XCTAssertEqual(Set(symbolNames).count, formats.count, "Every share format must use a distinct SF Symbol name.")
+
+        for format in formats {
+            let image = UIImage(systemName: format.systemImage)
+            XCTAssertNotNil(image, "SF Symbol '\(format.systemImage)' for \(format.rawValue) must exist on iOS 26.")
+        }
+
+        let richTextPNG = try XCTUnwrap(UIImage(systemName: iOSOutgoingShareFormat.richText.systemImage)?.pngData())
+        let pdfPNG = try XCTUnwrap(UIImage(systemName: iOSOutgoingShareFormat.pdf.systemImage)?.pngData())
+        XCTAssertNotEqual(richTextPNG, pdfPNG, "Rich Text / HTML and PDF share items must render visually distinct icons.")
+    }
+
+    func testOutgoingShareNativePDFProducesValidPDFWithoutInternalOrSandboxFileLinks() async throws {
         let stagingStore = OutgoingShareStagingStore(rootDirectory: tempRoot.appendingPathComponent("staging-pdf"))
         let service = iOSOutgoingShareService(stagingStore: stagingStore)
         let sourceURL = tempRoot.appendingPathComponent("ExportTest.md")
         let markdown = """
         # iPadOS PDF Export Prüfung
 
-        Ein Absatz mit **Fettdruck**, `Code` und [Apple](https://www.apple.com).
+        Ein Absatz mit **Fettdruck**, `Code`, [Apple](https://www.apple.com), [Spec](docs/spec.md), [Report](Attachments/Report.pdf) und [SandboxLink](file:///var/mobile/Containers/Data/Application/SECRET/doc.txt).
 
         - [x] Erledigt
         - [ ] Offen
@@ -256,21 +362,37 @@ final class AntiMarkiOSTests: XCTestCase {
 
         let extractedText = pdfDoc.string ?? ""
         XCTAssertTrue(extractedText.contains("iPadOS PDF Export Prüfung"), "PDF must contain rendered heading text.")
+        XCTAssertTrue(extractedText.contains("Spec"), "Relative link display text must remain readable in exported PDF.")
+        XCTAssertTrue(extractedText.contains("Report"), "Attachment link display text must remain readable in exported PDF.")
         XCTAssertFalse(extractedText.contains("antimark-asset://"))
+        XCTAssertFalse(extractedText.contains("file:///"))
 
-        // Negative assertion: inspect all PDF link annotations
+        // Inspect all PDF link annotations: external HTTPS link preserved, zero internal/sandbox file:// links
+        var foundAppleExternalLink = false
         for pageIndex in 0..<pdfDoc.pageCount {
             if let page = pdfDoc.page(at: pageIndex) {
                 for annotation in page.annotations {
                     if let urlString = annotation.url?.absoluteString {
+                        if urlString.hasPrefix("https://www.apple.com") {
+                            foundAppleExternalLink = true
+                        }
                         XCTAssertFalse(
                             urlString.hasPrefix("antimark-asset://"),
                             "PDF link annotations must never leak internal antimark-asset:// scheme."
+                        )
+                        XCTAssertFalse(
+                            urlString.lowercased().hasPrefix("file:"),
+                            "PDF link annotations on iOS must never emit absolute sandbox file:/// URLs (got \(urlString))."
+                        )
+                        XCTAssertFalse(
+                            urlString.contains(tempRoot.path),
+                            "PDF link annotations must never leak local container path (got \(urlString))."
                         )
                     }
                 }
             }
         }
+        XCTAssertTrue(foundAppleExternalLink, "External HTTPS links must remain clickable in exported PDFs.")
     }
 
     func testOutgoingShareAgentXMLProducesValidXMLWithoutHomePathLeak() async throws {

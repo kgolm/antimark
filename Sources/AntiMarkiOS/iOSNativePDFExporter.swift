@@ -37,8 +37,6 @@ final class iOSNativePDFExporter: NSObject, WKNavigationDelegate {
             self.schemeHandler = nil
         }
 
-        let baseDir = sourceDocumentURL?.deletingLastPathComponent().standardizedFileURL
-        let linkResolver = baseDir.map { AssetResolver(baseDirectoryURL: $0) }
         let options = HTMLRenderOptions(
             mode: .printPDF,
             assetURLResolver: { rawDestination in
@@ -49,13 +47,12 @@ final class iOSNativePDFExporter: NSObject, WKNavigationDelegate {
                 return iOSLocalAssetSchemeHandler.assetURLString(for: rawDestination)
             },
             linkURLResolver: { rawDestination in
-                if AssetResolver.isExternalDestination(rawDestination) || rawDestination.hasPrefix("#") {
-                    return rawDestination
+                let trimmed = rawDestination.trimmingCharacters(in: .whitespacesAndNewlines)
+                if AssetResolver.isExternalDestination(trimmed) || trimmed.hasPrefix("#") {
+                    return trimmed
                 }
-                if let linkResolver {
-                    return linkResolver.resolveForWebPreview(rawDestination)
-                }
-                return rawDestination
+                // Never resolve relative or local file links to absolute iOS sandbox `file:///` paths in PDFs.
+                return ""
             }
         )
         let html = engine.renderPreviewDocument(markdown, options: options)
@@ -65,7 +62,14 @@ final class iOSNativePDFExporter: NSObject, WKNavigationDelegate {
             view.loadHTMLString(html, baseURL: nil)
         }
 
-        let waitImagesJS = """
+        let prepareForPDFJS = """
+        for (const anchor of document.querySelectorAll('a[href]')) {
+            const rawHref = (anchor.getAttribute('href') || '').trim();
+            const lower = rawHref.toLowerCase();
+            if (!rawHref || lower.startsWith('file:') || lower.startsWith('antimark-asset:')) {
+                anchor.removeAttribute('href');
+            }
+        }
         await Promise.all(Array.from(document.images).map(img => {
             if (img.complete) return Promise.resolve();
             return new Promise(resolve => {
@@ -77,7 +81,7 @@ final class iOSNativePDFExporter: NSObject, WKNavigationDelegate {
         return true;
         """
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            view.callAsyncJavaScript(waitImagesJS, arguments: [:], in: nil, in: .page) { _ in
+            view.callAsyncJavaScript(prepareForPDFJS, arguments: [:], in: nil, in: .page) { _ in
                 continuation.resume()
             }
         }

@@ -59,6 +59,14 @@ enum iOSSyntaxHighlightApplier {
         }
     }
 
+    /// High-contrast amber matching `MarkdownHTMLRenderer`'s `--tag-fg` (`#A16C00` light / `#FFD60A` dark).
+    static let appleTagColor = UIColor { traits in
+        if traits.userInterfaceStyle == .dark {
+            return UIColor(red: 1.0, green: 0.839, blue: 0.039, alpha: 1.0)
+        }
+        return UIColor(red: 0.631, green: 0.424, blue: 0.0, alpha: 1.0)
+    }
+
     private static func attributes(
         for kind: SyntaxHighlightKind,
         baseFont: UIFont
@@ -120,7 +128,7 @@ enum iOSSyntaxHighlightApplier {
             return [.foregroundColor: UIColor.secondaryLabel]
         case .appleTag:
             return [
-                .foregroundColor: UIColor.systemYellow,
+                .foregroundColor: appleTagColor,
                 .font: UIFont.monospacedSystemFont(ofSize: baseFontSize, weight: .semibold)
             ]
         case .tableDelimiter:
@@ -148,12 +156,23 @@ enum iOSSyntaxHighlightApplier {
     }
 }
 
-/// Compact keyboard accessory toolbar for iPhone providing quick Undo/Redo and Markdown formatting
-/// without crowding the top navigation bar.
+/// Compact keyboard accessory bar for iPhone providing quick Undo/Redo and Markdown formatting
+/// without triggering iOS 26 `UIToolbar` Liquid Glass `•••` overflow on compact 375–390 pt widths.
+/// Action buttons live in a horizontal scroll strip while `Done` stays pinned to the trailing edge.
 @MainActor
-final class iOSKeyboardAccessoryToolbar: UIToolbar {
-    let undoButton: UIBarButtonItem
-    let redoButton: UIBarButtonItem
+final class iOSKeyboardAccessoryToolbar: UIInputView {
+    let undoButton: UIButton
+    let redoButton: UIButton
+    let boldButton: UIButton
+    let italicButton: UIButton
+    let headingButton: UIButton
+    let checklistButton: UIButton
+    let linkButton: UIButton
+    let doneButton: UIButton
+
+    var allActionButtons: [UIButton] {
+        [undoButton, redoButton, boldButton, italicButton, headingButton, checklistButton, linkButton, doneButton]
+    }
 
     init(
         onUndo: @escaping @MainActor () -> Void,
@@ -161,58 +180,124 @@ final class iOSKeyboardAccessoryToolbar: UIToolbar {
         onFormat: @escaping @MainActor (MarkdownFormattingCommand) -> Void,
         onDismiss: @escaping @MainActor () -> Void
     ) {
-        self.undoButton = UIBarButtonItem(
-            image: UIImage(systemName: "arrow.uturn.backward"),
-            primaryAction: UIAction(title: iOSL10n.string("toolbar.undo")) { _ in onUndo() }
+        self.undoButton = Self.makeActionButton(
+            systemName: "arrow.uturn.backward",
+            accessibilityLabel: iOSL10n.string("toolbar.undo"),
+            accessibilityIdentifier: "iosKeyboardUndoButton",
+            action: onUndo
         )
-        self.redoButton = UIBarButtonItem(
-            image: UIImage(systemName: "arrow.uturn.forward"),
-            primaryAction: UIAction(title: iOSL10n.string("toolbar.redo")) { _ in onRedo() }
+        self.redoButton = Self.makeActionButton(
+            systemName: "arrow.uturn.forward",
+            accessibilityLabel: iOSL10n.string("toolbar.redo"),
+            accessibilityIdentifier: "iosKeyboardRedoButton",
+            action: onRedo
         )
-        super.init(frame: CGRect(x: 0, y: 0, width: 320, height: 44))
+        self.boldButton = Self.makeActionButton(
+            systemName: "bold",
+            accessibilityLabel: iOSL10n.string("toolbar.bold"),
+            accessibilityIdentifier: "iosKeyboardBoldButton",
+            action: { onFormat(.bold) }
+        )
+        self.italicButton = Self.makeActionButton(
+            systemName: "italic",
+            accessibilityLabel: iOSL10n.string("toolbar.italic"),
+            accessibilityIdentifier: "iosKeyboardItalicButton",
+            action: { onFormat(.italic) }
+        )
+        self.headingButton = Self.makeActionButton(
+            systemName: "textformat.size",
+            accessibilityLabel: iOSL10n.string("toolbar.heading"),
+            accessibilityIdentifier: "iosKeyboardHeadingButton",
+            action: { onFormat(.heading2) }
+        )
+        self.checklistButton = Self.makeActionButton(
+            systemName: "checklist",
+            accessibilityLabel: iOSL10n.string("toolbar.checklist"),
+            accessibilityIdentifier: "iosKeyboardChecklistButton",
+            action: { onFormat(.checklist) }
+        )
+        self.linkButton = Self.makeActionButton(
+            systemName: "link",
+            accessibilityLabel: iOSL10n.string("toolbar.link"),
+            accessibilityIdentifier: "iosKeyboardLinkButton",
+            action: { onFormat(.link(url: nil)) }
+        )
+        self.doneButton = Self.makeActionButton(
+            systemName: "keyboard.chevron.compact.down",
+            accessibilityLabel: iOSL10n.string("toolbar.done"),
+            accessibilityIdentifier: "iosKeyboardDoneButton",
+            width: 44,
+            action: onDismiss
+        )
+
+        super.init(frame: CGRect(x: 0, y: 0, width: 375, height: 44), inputViewStyle: .keyboard)
         autoresizingMask = [.flexibleWidth]
+        allowsSelfSizing = false
         accessibilityIdentifier = "iosKeyboardAccessoryToolbar"
 
-        undoButton.accessibilityLabel = iOSL10n.string("toolbar.undo")
-        redoButton.accessibilityLabel = iOSL10n.string("toolbar.redo")
+        let topHairline = UIView()
+        topHairline.backgroundColor = .separator
+        topHairline.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(topHairline)
 
-        let boldButton = UIBarButtonItem(
-            image: UIImage(systemName: "bold"),
-            primaryAction: UIAction(title: iOSL10n.string("toolbar.bold")) { _ in onFormat(.bold) }
-        )
-        let italicButton = UIBarButtonItem(
-            image: UIImage(systemName: "italic"),
-            primaryAction: UIAction(title: iOSL10n.string("toolbar.italic")) { _ in onFormat(.italic) }
-        )
-        let headingButton = UIBarButtonItem(
-            image: UIImage(systemName: "textformat.size"),
-            primaryAction: UIAction(title: iOSL10n.string("toolbar.heading")) { _ in onFormat(.heading2) }
-        )
-        let checklistButton = UIBarButtonItem(
-            image: UIImage(systemName: "checklist"),
-            primaryAction: UIAction(title: iOSL10n.string("toolbar.checklist")) { _ in onFormat(.checklist) }
-        )
-        let linkButton = UIBarButtonItem(
-            image: UIImage(systemName: "link"),
-            primaryAction: UIAction(title: iOSL10n.string("toolbar.link")) { _ in onFormat(.link(url: nil)) }
-        )
-        let dismissButton = UIBarButtonItem(
-            image: UIImage(systemName: "keyboard.chevron.compact.down"),
-            primaryAction: UIAction(title: iOSL10n.string("toolbar.done")) { _ in onDismiss() }
-        )
+        let scrollView = UIScrollView()
+        scrollView.showsHorizontalScrollIndicator = false
+        scrollView.showsVerticalScrollIndicator = false
+        scrollView.alwaysBounceHorizontal = false
+        scrollView.delaysContentTouches = false
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(scrollView)
 
-        items = [
+        let groupDivider = Self.makeVerticalDivider()
+        let actionStack = UIStackView(arrangedSubviews: [
             undoButton,
             redoButton,
-            UIBarButtonItem(barButtonSystemItem: .flexibleSpace, target: nil, action: nil),
+            groupDivider,
             boldButton,
             italicButton,
             headingButton,
             checklistButton,
-            linkButton,
-            UIBarButtonItem(barButtonSystemItem: .flexibleSpace, target: nil, action: nil),
-            dismissButton
-        ]
+            linkButton
+        ])
+        actionStack.axis = .horizontal
+        actionStack.alignment = .center
+        actionStack.spacing = 4
+        actionStack.translatesAutoresizingMaskIntoConstraints = false
+        scrollView.addSubview(actionStack)
+
+        let trailingDivider = Self.makeVerticalDivider()
+        addSubview(trailingDivider)
+        doneButton.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(doneButton)
+
+        NSLayoutConstraint.activate([
+            topHairline.topAnchor.constraint(equalTo: topAnchor),
+            topHairline.leadingAnchor.constraint(equalTo: leadingAnchor),
+            topHairline.trailingAnchor.constraint(equalTo: trailingAnchor),
+            topHairline.heightAnchor.constraint(equalToConstant: 0.5),
+
+            doneButton.trailingAnchor.constraint(equalTo: safeAreaLayoutGuide.trailingAnchor, constant: -6),
+            doneButton.centerYAnchor.constraint(equalTo: centerYAnchor),
+            doneButton.widthAnchor.constraint(equalToConstant: 44),
+            doneButton.heightAnchor.constraint(equalToConstant: 36),
+
+            trailingDivider.trailingAnchor.constraint(equalTo: doneButton.leadingAnchor, constant: -4),
+            trailingDivider.centerYAnchor.constraint(equalTo: centerYAnchor),
+            trailingDivider.widthAnchor.constraint(equalToConstant: 1),
+            trailingDivider.heightAnchor.constraint(equalToConstant: 20),
+
+            scrollView.leadingAnchor.constraint(equalTo: safeAreaLayoutGuide.leadingAnchor, constant: 6),
+            scrollView.trailingAnchor.constraint(equalTo: trailingDivider.leadingAnchor, constant: -4),
+            scrollView.topAnchor.constraint(equalTo: topAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: bottomAnchor),
+
+            actionStack.leadingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.leadingAnchor),
+            actionStack.trailingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.trailingAnchor),
+            actionStack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor),
+            actionStack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor),
+            actionStack.heightAnchor.constraint(equalTo: scrollView.frameLayoutGuide.heightAnchor)
+        ])
+
         updateUndoState(canUndo: false, canRedo: false)
     }
 
@@ -225,6 +310,43 @@ final class iOSKeyboardAccessoryToolbar: UIToolbar {
         undoButton.isEnabled = canUndo
         redoButton.isEnabled = canRedo
     }
+
+    private static func makeActionButton(
+        systemName: String,
+        accessibilityLabel: String,
+        accessibilityIdentifier: String,
+        width: CGFloat = 38,
+        action: @escaping @MainActor () -> Void
+    ) -> UIButton {
+        var config = UIButton.Configuration.plain()
+        config.image = UIImage(
+            systemName: systemName,
+            withConfiguration: UIImage.SymbolConfiguration(pointSize: 16, weight: .medium)
+        )
+        config.baseForegroundColor = .label
+        config.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 6, bottom: 6, trailing: 6)
+
+        let button = UIButton(configuration: config, primaryAction: UIAction { _ in action() })
+        button.accessibilityLabel = accessibilityLabel
+        button.accessibilityIdentifier = accessibilityIdentifier
+        button.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            button.widthAnchor.constraint(equalToConstant: width),
+            button.heightAnchor.constraint(equalToConstant: 36)
+        ])
+        return button
+    }
+
+    private static func makeVerticalDivider() -> UIView {
+        let divider = UIView()
+        divider.backgroundColor = .separator
+        divider.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            divider.widthAnchor.constraint(equalToConstant: 1),
+            divider.heightAnchor.constraint(equalToConstant: 20)
+        ])
+        return divider
+    }
 }
 
 /// Lossless `UITextView`-backed Markdown source editor for iPadOS and iOS.
@@ -234,6 +356,7 @@ struct iOSMarkdownEditorView: UIViewRepresentable {
     @Binding var text: String
     let isSyntaxHighlightingEnabled: Bool
     let showsKeyboardAccessoryToolbar: Bool
+    var isVisible: Bool = true
     let controller: iOSEditorSessionController
 
     func makeCoordinator() -> Coordinator {
@@ -259,12 +382,15 @@ struct iOSMarkdownEditorView: UIViewRepresentable {
         textView.smartInsertDeleteType = .no
 
         textView.accessibilityIdentifier = "iosMarkdownEditor"
+        textView.isHidden = !isVisible
         textView.text = text
 
         controller.textView = textView
+        context.coordinator.bindControllerSync()
         context.coordinator.configureKeyboardAccessory(for: textView, enabled: showsKeyboardAccessoryToolbar)
         iOSSyntaxHighlightApplier.apply(to: textView, enabled: isSyntaxHighlightingEnabled)
         controller.updateMetadata(for: text)
+        controller.updateSelection(textView.selectedRange)
 
         context.coordinator.lastHighlightingEnabled = isSyntaxHighlightingEnabled
         return textView
@@ -274,6 +400,10 @@ struct iOSMarkdownEditorView: UIViewRepresentable {
         context.coordinator.parent = self
         if controller.textView !== textView {
             controller.textView = textView
+        }
+        context.coordinator.bindControllerSync()
+        if textView.isHidden != !isVisible {
+            textView.isHidden = !isVisible
         }
         context.coordinator.configureKeyboardAccessory(for: textView, enabled: showsKeyboardAccessoryToolbar)
 
@@ -289,6 +419,7 @@ struct iOSMarkdownEditorView: UIViewRepresentable {
             textView.selectedRange = NSRange(location: clampedLocation, length: clampedLength)
             iOSSyntaxHighlightApplier.apply(to: textView, enabled: isSyntaxHighlightingEnabled)
             controller.updateMetadata(for: text)
+            controller.updateSelection(textView.selectedRange)
         } else if highlightToggleChanged {
             iOSSyntaxHighlightApplier.apply(to: textView, enabled: isSyntaxHighlightingEnabled)
         }
@@ -307,6 +438,21 @@ struct iOSMarkdownEditorView: UIViewRepresentable {
 
         init(parent: iOSMarkdownEditorView) {
             self.parent = parent
+        }
+
+        func bindControllerSync() {
+            parent.controller.onExternalTextSync = { [weak self] updatedText in
+                guard let self else { return }
+                if self.parent.text != updatedText {
+                    self.isUpdatingFromDelegate = true
+                    self.parent.text = updatedText
+                    self.isUpdatingFromDelegate = false
+                }
+                if let tv = self.parent.controller.textView {
+                    iOSSyntaxHighlightApplier.apply(to: tv, enabled: self.parent.isSyntaxHighlightingEnabled)
+                    self.syncAccessoryUndoState(for: tv)
+                }
+            }
         }
 
         func configureKeyboardAccessory(for textView: UITextView, enabled: Bool) {
@@ -364,6 +510,7 @@ struct iOSMarkdownEditorView: UIViewRepresentable {
             let currentText = textView.text ?? ""
             parent.text = currentText
             parent.controller.updateMetadata(for: currentText)
+            parent.controller.updateSelection(textView.selectedRange)
             syncAccessoryUndoState(for: textView)
             isUpdatingFromDelegate = false
 
@@ -377,7 +524,7 @@ struct iOSMarkdownEditorView: UIViewRepresentable {
         }
 
         func textViewDidChangeSelection(_ textView: UITextView) {
-            parent.controller.refreshUndoState()
+            parent.controller.updateSelection(textView.selectedRange)
             syncAccessoryUndoState(for: textView)
         }
     }

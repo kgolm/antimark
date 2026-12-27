@@ -46,6 +46,18 @@ struct iOSDocumentEditorView: View {
         iOSEditorToolbarLayout(isCompact: horizontalSizeClass == .compact)
     }
 
+    private var effectiveMode: iOSPaneMode {
+        layout.effectivePaneMode(for: controller.paneMode)
+    }
+
+    private var isEditorVisible: Bool {
+        effectiveMode == .editorOnly || effectiveMode == .split
+    }
+
+    private var isPreviewVisible: Bool {
+        effectiveMode == .previewOnly || effectiveMode == .split
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             if layout.showsCompactModeBar {
@@ -71,6 +83,9 @@ struct iOSDocumentEditorView: View {
                     .frame(width: 260)
                     .accessibilityIdentifier("iosPaneModePicker")
                 }
+                .sharedBackgroundVisibility(.hidden)
+
+                ToolbarSpacer(.fixed, placement: .topBarTrailing)
             }
 
             ToolbarItemGroup(placement: .topBarTrailing) {
@@ -80,16 +95,18 @@ struct iOSDocumentEditorView: View {
                     } label: {
                         Label(iOSL10n.string("toolbar.undo"), systemImage: "arrow.uturn.backward")
                     }
-                    .disabled(!controller.canUndo)
+                    .disabled(!isEditorVisible || !controller.canUndo)
                     .keyboardShortcut("z", modifiers: .command)
+                    .accessibilityIdentifier("iosUndoButton")
 
                     Button {
                         controller.redo()
                     } label: {
                         Label(iOSL10n.string("toolbar.redo"), systemImage: "arrow.uturn.forward")
                     }
-                    .disabled(!controller.canRedo)
+                    .disabled(!isEditorVisible || !controller.canRedo)
                     .keyboardShortcut("z", modifiers: [.command, .shift])
+                    .accessibilityIdentifier("iosRedoButton")
                 }
 
                 formattingMenu
@@ -110,6 +127,13 @@ struct iOSDocumentEditorView: View {
         .onChange(of: horizontalSizeClass) { _, newClass in
             if newClass == .compact && controller.paneMode == .split {
                 controller.paneMode = .editorOnly
+            }
+        }
+        .onChange(of: effectiveMode) { _, newMode in
+            if newMode == .previewOnly {
+                controller.dismissKeyboard()
+            } else {
+                controller.refreshUndoState()
             }
         }
         .alert(
@@ -140,21 +164,44 @@ struct iOSDocumentEditorView: View {
         .accessibilityIdentifier("iosPaneModePicker")
     }
 
-    @ViewBuilder
     private var contentArea: some View {
-        switch layout.effectivePaneMode(for: controller.paneMode) {
-        case .editorOnly:
-            editorPane
-        case .previewOnly:
-            previewPane
-        case .split:
-            HStack(spacing: 0) {
+        GeometryReader { proxy in
+            let totalWidth = max(proxy.size.width, 1)
+            let totalHeight = max(proxy.size.height, 1)
+            let showEditor = isEditorVisible
+            let showPreview = isPreviewVisible
+            let isSplit = showEditor && showPreview
+            let dividerWidth: CGFloat = 1
+            let editorWidth = isSplit ? max(1, floor((totalWidth - dividerWidth) / 2)) : totalWidth
+            let previewWidth = isSplit ? max(1, totalWidth - dividerWidth - editorWidth) : totalWidth
+
+            // Keep both `editorPane` (`UITextView`) and `previewPane` (`WKWebView`) permanently mounted
+            // with stable structural identity so switching Editor <-> Preview <-> Split never tears down
+            // `UITextView`'s Undo/Redo stack, cursor position, or scroll offset.
+            ZStack(alignment: .leading) {
                 editorPane
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                Divider()
+                    .frame(width: editorWidth, height: totalHeight)
+                    .opacity(showEditor ? 1 : 0)
+                    .allowsHitTesting(showEditor)
+                    .accessibilityHidden(!showEditor)
+                    .zIndex(showEditor ? 1 : 0)
+
+                if isSplit {
+                    Divider()
+                        .frame(width: dividerWidth, height: totalHeight)
+                        .offset(x: editorWidth)
+                        .zIndex(2)
+                }
+
                 previewPane
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(width: previewWidth, height: totalHeight)
+                    .offset(x: isSplit ? editorWidth + dividerWidth : 0)
+                    .opacity(showPreview ? 1 : 0)
+                    .allowsHitTesting(showPreview)
+                    .accessibilityHidden(!showPreview)
+                    .zIndex(showPreview ? (isSplit ? 1 : 2) : 0)
             }
+            .frame(width: totalWidth, height: totalHeight, alignment: .leading)
         }
     }
 
@@ -163,6 +210,7 @@ struct iOSDocumentEditorView: View {
             text: $document.text,
             isSyntaxHighlightingEnabled: controller.isSyntaxHighlightingEnabled,
             showsKeyboardAccessoryToolbar: layout.showsKeyboardAccessoryToolbar,
+            isVisible: isEditorVisible,
             controller: controller
         )
     }
@@ -171,6 +219,7 @@ struct iOSDocumentEditorView: View {
         iOSMarkdownPreviewView(
             markdown: document.text,
             documentURL: fileURL,
+            isVisible: isPreviewVisible,
             onToggleCheckbox: { index in
                 controller.toggleCheckbox(at: index, documentText: &document.text)
             }
@@ -185,14 +234,14 @@ struct iOSDocumentEditorView: View {
                 } label: {
                     Label(iOSL10n.string("toolbar.undo"), systemImage: "arrow.uturn.backward")
                 }
-                .disabled(!controller.canUndo)
+                .disabled(!isEditorVisible || !controller.canUndo)
 
                 Button {
                     controller.redo()
                 } label: {
                     Label(iOSL10n.string("toolbar.redo"), systemImage: "arrow.uturn.forward")
                 }
-                .disabled(!controller.canRedo)
+                .disabled(!isEditorVisible || !controller.canRedo)
 
                 Divider()
             }
@@ -202,6 +251,7 @@ struct iOSDocumentEditorView: View {
             } label: {
                 Label(iOSL10n.string("toolbar.bold"), systemImage: "bold")
             }
+            .disabled(!isEditorVisible)
             .keyboardShortcut("b", modifiers: .command)
 
             Button {
@@ -209,6 +259,7 @@ struct iOSDocumentEditorView: View {
             } label: {
                 Label(iOSL10n.string("toolbar.italic"), systemImage: "italic")
             }
+            .disabled(!isEditorVisible)
             .keyboardShortcut("i", modifiers: .command)
 
             Button {
@@ -216,18 +267,21 @@ struct iOSDocumentEditorView: View {
             } label: {
                 Label(iOSL10n.string("toolbar.heading"), systemImage: "textformat.size")
             }
+            .disabled(!isEditorVisible)
 
             Button {
                 controller.applyFormatting(.checklist, documentText: &document.text)
             } label: {
                 Label(iOSL10n.string("toolbar.checklist"), systemImage: "checklist")
             }
+            .disabled(!isEditorVisible)
 
             Button {
                 controller.applyFormatting(.link(url: nil), documentText: &document.text)
             } label: {
                 Label(iOSL10n.string("toolbar.link"), systemImage: "link")
             }
+            .disabled(!isEditorVisible)
             .keyboardShortcut("k", modifiers: .command)
 
             Divider()
@@ -243,8 +297,8 @@ struct iOSDocumentEditorView: View {
 
     private var shareMenu: some View {
         Menu {
-            // Native SwiftUI ShareLink for instant Markdown plain-text sharing
-            ShareLink(item: controller.selectedMarkdown(in: document.text) ?? document.text) {
+            // Native SwiftUI ShareLink for instant Markdown plain-text sharing (reactive to observable selection)
+            ShareLink(item: controller.shareableMarkdownText(for: document.text)) {
                 Label(iOSOutgoingShareFormat.markdownText.localizedTitle, systemImage: iOSOutgoingShareFormat.markdownText.systemImage)
             }
 
