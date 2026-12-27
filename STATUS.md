@@ -1,7 +1,7 @@
 # Projektstatus: AntiMark
 
 ## Git-Stand
-- **Aktueller Branch:** `main` (V1.7.0 **formal abgenommen** & getaggt als `v1.7.0`, gemergt aus `feat/v1.7-macos-share-sheet`)
+- **Aktueller Branch:** `feat/v1.8-release-pipeline` (ausgehend von `main` / `v1.7.0`, öffentlich auf `github.com/kgolm/antimark` inkl. notarisiertem `AntiMark-1.7.0.zip`)
 - **App-Version in `Info.plist` (App & Share Extension):** `1.7.0` (Build `8`, Copyright `© 2026 Kilian Golm`; Release-Build installiert unter `/Applications/AntiMark.app`)
 - **Build- / Teststatus:**
   - `./scripts/verify.sh`: **GRÜN** (0 eigene Warnings/Errors)
@@ -23,10 +23,15 @@
   - **Eingehende Share Extension (`AntiMarkShareExtension.appex` + `ShareHandoffCoordinator`):** Deklarativ über `project.yml` eingebettet (`Contents/PlugIns/`, `app-sandbox = true`, Version `1.7.0` / Build `8`, EN *Share to AntiMark* / DE *An AntiMark senden*). Direkte 1-Klick-Übergabe via `await NSWorkspace.shared.open(_:configuration:)` + `kAEGetURL`/`application(_:open:)`/`.onOpenURL` (dedupliziert) + `os.Logger` + lokalisierter Fehler-UI (EN/DE). Unterstützt Plain Text, Markdown, HTML, RTF, Apple-Notizen-`flat-RTFD`/RTFD, formatierten `attributedContentText`, Web-URLs, direkte `com.adobe.pdf`-Daten sowie Finder-Dateien (`.md`/`.mdc`/`.prompt`/`.txt` direkt im Original; `.pdf` via `PDFKit`; `.docx`/`.pages`/`.html`/`.rtf` über den Import-Save-Dialog).
   - **Ausgehendes Share Sheet (`OutgoingShareService` + `ICloudDriveLocator`):** Menü *Ablage → Teilen* (*File → Share*) & Toolbar-Button (`square.and.arrow.up`) mit 7 Formaten über `NSSharingServicePicker`, ergänzt um die direkten Untermenüs **In Standard-App öffnen** (`NSWorkspace.shared.open`) und **In iCloud Drive sichern…** (mit lokalem Fallback) für `.pdf`, `.docx`, `.pages` und `.xml`.
   - **Hilfe & Tests:** Zweisprachige Hilfe (EN/DE) ergänzt; komplette Vorab-Testmatrix **V17-S1–S4**, **V17-B1**, **V17-A1** und **V17-U1** grün in `./scripts/verify.sh`.
+  - **Public Release & Notarisierung:** Öffentliches GitHub-Repo (`kgolm/antimark`) inkl. Release `v1.7.0` mit signiertem & Apple-notarisiertem `AntiMark-1.7.0.zip` (`Notarized Developer ID`).
+- [x] **V1.8 Release- & Notarisierungs-Pipeline (`feat/v1.8-release-pipeline`, bereit für Merge nach `main`):**
+  - **Dual-Mode-Signing (`project.yml` + `Config/ReleaseSigning.xcconfig`):** `Debug` und `Release` bleiben für externe GitHub-Nutzer ad-hoc baubar (`CODE_SIGN_IDENTITY = "-"`), während die neue Konfiguration `SignedRelease` `DEVELOPMENT_TEAM = Q5T8G47UPB`, `ENABLE_HARDENED_RUNTIME = YES` und `OTHER_CODE_SIGN_FLAGS = --timestamp` für Host-App und `AntiMarkShareExtension.appex` bereitstellt.
+  - **Reproduzierbares Release-Skript (`scripts/release-macos.sh`):** Liest Version dynamisch aus `Info.plist`, baut `SignedRelease`, signiert von innen nach außen inkl. `--preserve-metadata=entitlements` (und expliziter Prüfung auf `com.apple.security.app-sandbox` der Extension), verifiziert mit `codesign --verify --deep --strict`, notarisiert via `notarytool` (`NOTARY_PROFILE`, Default `antimark-notary`), stapelt & prüft via `stapler` + `spctl`, packt `AntiMark-<VERSION>.zip` und lädt optional per `--upload` über `gh release upload` hoch.
+  - **Dokumentation:** `README.md` (Download & Release-Skript), `DECISIONS.md` (ADR-015) und `.agents/skills/antimark-release-cycle/SKILL.md` aktualisiert.
 
 ## Nächste Arbeitsschritte
-1. **V1.7.0 formal abgenommen & getaggt (`v1.7.0`):** Alle Meilensteine V1.0–V1.7 sind abgenommen und als Release `1.7.0` (Build `8`) unter `/Applications/AntiMark.app` installiert.
-2. **Optionale Folge-Ausbaustufen (bei Bedarf):** Signierte/notarisierte Distribution (sobald Apple Developer Team vorliegt), Cross-Platform-Portierung entlang `docs/PORTABILITY.md` oder weitere Wublitz-Suite-Apps anhand `docs/design/BRAND_ASSETS_GUIDE.md`.
+1. **Merge von `feat/v1.8-release-pipeline` nach `main` & Push zu `origin` (`kgolm/antimark`).**
+2. **Künftige Releases (ab V1.8+):** Einfach `./scripts/release-macos.sh` (bzw. `--upload` nach Tagging) nutzen.
 
 ## Offene Fragen / Blocker
-- Keine – V1.7.0 ist formal abgenommen und als `v1.7.0` auf `main` getaggt.
+- Keine – `./scripts/verify.sh` (93/93 Tests) und lokaler `SignedRelease`-Dry-Run (`--skip-notarize`) sind grün.

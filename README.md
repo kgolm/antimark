@@ -4,18 +4,44 @@ Natives macOS-Markdown-Editorprojekt (Swift 6 / SwiftUI / AppKit, macOS 26.0+), 
 
 > *A lean, native Markdown editor built for agentic workflows — engineered for lossless round-trips with Apple Notes, offline preview, pandoc/Pages/PDF bridges, and bidirectional macOS Share Sheet integration.*
 
-## Voraussetzungen & Schnellstart
+## Download & Installation (macOS)
+
+Fertig signierte und von Apple notarisierte Builds (`Notarized Developer ID`) stehen auf den [GitHub Releases](https://github.com/kgolm/antimark/releases) bereit (z. B. `AntiMark-1.7.0.zip`):
+
+1. `AntiMark-<VERSION>.zip` herunterladen, entpacken und `AntiMark.app` nach `/Applications` ziehen.
+2. Optional für das eingehende Share Sheet: Unter *Systemeinstellungen → Allgemein → Anmeldeobjekte & Erweiterungen → Teilen* einmalig **An AntiMark senden** (*Share to AntiMark*) aktivieren.
+
+## Voraussetzungen & Schnellstart (Selbst bauen)
 
 - **Pflicht:** macOS 26.0+ (Apple Silicon / Intel), aktuelle Xcode-Toolchain (`swift` 6.0+)
 - **Optional (für DOCX/HTML/RTF/Pages-Konvertierung & Projekt-Regenerierung):**
   ```bash
   brew install pandoc xcodegen xcbeautify
   ```
-- **Build & vollständige Test-Suite:**
+- **Lokaler Build & vollständige Test-Suite (ohne Apple-Developer-Zertifikat, ad-hoc signiert):**
   ```bash
   ./scripts/verify.sh
   ```
   *(Ohne lokal installiertes `pandoc`, Apple Pages oder `xcbeautify` überspringen die entsprechenden E2E-Adapter-Tests sauber und alle Core-/PDF-/XML-/Share-Tests laufen trotzdem grün durch. `AntiMarkUITests` erfordern eine aktive macOS-GUI-Session; rein headless lassen sich `swift test --package-path Packages/AntiMarkKit` und `xcodebuild test -project AntiMark.xcodeproj -scheme AntiMark -only-testing:AntiMarkTests` ausführen.)*
+
+### Signiertes & notarisiertes macOS-Release bauen (Maintainer)
+
+Die Standard-Konfigurationen `Debug` und `Release` bleiben für lokale Builds ohne Zertifikat bewusst ad-hoc signiert (`CODE_SIGN_IDENTITY = "-"`). Für signierte Distribution-Builds kombiniert die separate Konfiguration **`SignedRelease`** ([Config/ReleaseSigning.xcconfig](Config/ReleaseSigning.xcconfig)) Developer ID Signing, Hardened Runtime und `--timestamp` mit [scripts/release-macos.sh](scripts/release-macos.sh):
+
+```bash
+# Einmalig lokal ein notarytool-Keychain-Profil anlegen (z. B. "antimark-notary"):
+xcrun notarytool store-credentials "antimark-notary" \
+  --apple-id "<APPLE_ID>" --team-id "<TEAM_ID>" --password "<APP_SPECIFIC_PASSWORD>"
+
+# Signieren (innen nach außen inkl. --preserve-metadata=entitlements), notarisieren, stapeln, spctl prüfen & zippen:
+./scripts/release-macos.sh
+
+# Optional direkt ans passende GitHub-Release (v<VERSION>) hochladen:
+./scripts/release-macos.sh --upload
+
+# Eigene Overrides für Forks (Team, Identity, Profil):
+DEVELOPMENT_TEAM="<TEAM_ID>" NOTARY_PROFILE="<PROFIL>" ./scripts/release-macos.sh
+```
 
 ---
 
@@ -26,6 +52,7 @@ AntiMark trennt Core-Logik, Dateisystem/Adapter und UI strikt in drei Module (lo
 ```text
 antimark/
 ├── project.yml                      # Deklarative Xcode-Projektdefinition (xcodegen)
+├── Config/ReleaseSigning.xcconfig   # Developer-ID-/Hardened-Runtime-Signing (SignedRelease)
 ├── AntiMark.xcodeproj               # Generiertes Xcode-Projekt
 ├── Fixtures/
 │   ├── GoldenMaster/                # Anonymisierte Apple-Notizen-Regressionstests

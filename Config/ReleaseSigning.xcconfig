@@ -1,0 +1,13 @@
+// Developer ID & Notarization Signing Configuration for AntiMark (SignedRelease).
+// Used by `scripts/release-macos.sh` so external contributors building `Debug` or
+// `Release` locally without a Developer ID certificate continue using ad-hoc signing.
+//
+// Override via environment variables in `scripts/release-macos.sh` or `xcodebuild` args:
+//   DEVELOPMENT_TEAM=<TEAM_ID> CODE_SIGN_IDENTITY="Developer ID Application"
+
+CODE_SIGN_STYLE = Manual
+CODE_SIGN_IDENTITY = Developer ID Application
+DEVELOPMENT_TEAM = Q5T8G47UPB
+ENABLE_HARDENED_RUNTIME = YES
+OTHER_CODE_SIGN_FLAGS = --timestamp
+CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO
