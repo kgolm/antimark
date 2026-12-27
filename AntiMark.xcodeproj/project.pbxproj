@@ -108,6 +108,7 @@
 		AFD15A3358DB8D027BFF0563 /* FileMenuOrganizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileMenuOrganizer.swift; sourceTree = "<group>"; };
 		B1ABBC5841518DC3CF4BA31D /* EditorSessionController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorSessionController.swift; sourceTree = "<group>"; };
 		B288952541DC7FF3C950D359 /* AntiMarkKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = AntiMarkKit; path = Packages/AntiMarkKit; sourceTree = SOURCE_ROOT; };
+		C133F95EAE70E93C70732ABF /* ReleaseSigning.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = ReleaseSigning.xcconfig; sourceTree = "<group>"; };
 		C1CBB8B77FB481FB027D8F37 /* GoldenMaster */ = {isa = PBXFileReference; lastKnownFileType = folder; name = GoldenMaster; path = Fixtures/GoldenMaster; sourceTree = SOURCE_ROOT; };
 		C788EF96E9F40EBD7E5231C0 /* NativePDFExporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativePDFExporter.swift; sourceTree = "<group>"; };
 		CC0BE1DB259828E1EC95D8E8 /* AntiMarkTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AntiMarkTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -231,6 +232,7 @@
 				3F66BEDC89F55AE860BCF2AA /* AntiMarkShareExtension */,
 				1D4307CA9F56BDAFF1558EC5 /* AntiMarkTests */,
 				930DD57CC50F044373C9C9D0 /* AntiMarkUITests */,
+				8C5EDDAD5C12A29B039B0DA6 /* Config */,
 				4E05F4CBE6C6894CCD061E29 /* Packages */,
 				112E3CEED63E93FED3695AAE /* SharedShareExtension */,
 				878C27256F352FCA3A38E5C8 /* Products */,
@@ -246,6 +248,14 @@
 				506D14726605C2DF8CA2F4AF /* AntiMarkUITests.xctest */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		8C5EDDAD5C12A29B039B0DA6 /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				C133F95EAE70E93C70732ABF /* ReleaseSigning.xcconfig */,
+			);
+			path = Config;
 			sourceTree = "<group>";
 		};
 		930DD57CC50F044373C9C9D0 /* AntiMarkUITests */ = {
@@ -353,20 +363,16 @@
 				LastUpgradeCheck = 2720;
 				TargetAttributes = {
 					2B974655B5689B13427645A1 = {
-						DevelopmentTeam = "";
 						ProvisioningStyle = Manual;
 						TestTargetID = 6B8EE8016158BF3907C97F5D;
 					};
 					3FC3215832E1136B413D7443 = {
-						DevelopmentTeam = "";
 						ProvisioningStyle = Manual;
 					};
 					6B8EE8016158BF3907C97F5D = {
-						DevelopmentTeam = "";
 						ProvisioningStyle = Manual;
 					};
 					8343215F9A6888DDFF7313A5 = {
-						DevelopmentTeam = "";
 						ProvisioningStyle = Manual;
 					};
 				};
@@ -538,6 +544,23 @@
 /* End PBXVariantGroup section */
 
 /* Begin XCBuildConfiguration section */
+		139F992DFC5D011A4D6BBED6 /* SignedRelease */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				COMBINE_HIDPI_IMAGES = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@loader_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = de.antimark.tests;
+				SDKROOT = macosx;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/AntiMark.app/Contents/MacOS/AntiMark";
+			};
+			name = SignedRelease;
+		};
 		169CE2B5AF4C10EFDD59775B /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -589,6 +612,24 @@
 				TEST_TARGET_NAME = AntiMark;
 			};
 			name = Release;
+		};
+		331D2B20B2121D10529289B0 /* SignedRelease */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Sources/AntiMarkShareExtension/AntiMarkShareExtension.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				INFOPLIST_FILE = Sources/AntiMarkShareExtension/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = de.antimark.app.ShareExtension;
+				PRODUCT_NAME = AntiMarkShareExtension;
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+			};
+			name = SignedRelease;
 		};
 		49F732A5E2EC4B1A550E8854 /* Release */ = {
 			isa = XCBuildConfiguration;
@@ -758,6 +799,100 @@
 			};
 			name = Release;
 		};
+		CF7CC063E4BE33134AE64C55 /* SignedRelease */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Sources/AntiMarkApp/AntiMark.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				INFOPLIST_FILE = Sources/AntiMarkApp/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = de.antimark.app;
+				PRODUCT_NAME = AntiMark;
+				SDKROOT = macosx;
+			};
+			name = SignedRelease;
+		};
+		D69030CE1773565CB067FE2F /* SignedRelease */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = C133F95EAE70E93C70732ABF /* ReleaseSigning.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_TREAT_WARNINGS_AS_ERRORS = NO;
+				SWIFT_VERSION = 6.0;
+			};
+			name = SignedRelease;
+		};
+		D8FCBDC428B5CD741035C659 /* SignedRelease */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				COMBINE_HIDPI_IMAGES = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = de.antimark.uitests;
+				SDKROOT = macosx;
+				TEST_TARGET_NAME = AntiMark;
+			};
+			name = SignedRelease;
+		};
 		E74FAF6E050DAA62657526A7 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -817,6 +952,7 @@
 			buildConfigurations = (
 				ECED330491AE06BE8EE2D56A /* Debug */,
 				FAA9D3C81066B876EDFFEA00 /* Release */,
+				CF7CC063E4BE33134AE64C55 /* SignedRelease */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
@@ -826,6 +962,7 @@
 			buildConfigurations = (
 				1E3E4276C455DA4014DCC54A /* Debug */,
 				BB12446D269823350F8BE61E /* Release */,
+				331D2B20B2121D10529289B0 /* SignedRelease */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
@@ -835,6 +972,7 @@
 			buildConfigurations = (
 				7BBBCC1A5FE129904B846246 /* Debug */,
 				49F732A5E2EC4B1A550E8854 /* Release */,
+				D69030CE1773565CB067FE2F /* SignedRelease */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
@@ -844,6 +982,7 @@
 			buildConfigurations = (
 				169CE2B5AF4C10EFDD59775B /* Debug */,
 				E74FAF6E050DAA62657526A7 /* Release */,
+				139F992DFC5D011A4D6BBED6 /* SignedRelease */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
@@ -853,6 +992,7 @@
 			buildConfigurations = (
 				82EAD0D535319365F7059517 /* Debug */,
 				2CB76427B31290D5CCC71DC2 /* Release */,
+				D8FCBDC428B5CD741035C659 /* SignedRelease */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;

@@ -19,10 +19,11 @@ description: >-
 4. **Commit & Merge:**
    - Commit on feature branch (`feat/...`) through `.githooks/pre-commit` (never `--no-verify`).
    - Merge `--no-ff` into `main`.
-5. **Release Build & Install to `/Applications/AntiMark.app`:**
-   - `xcodebuild build -project AntiMark.xcodeproj -scheme AntiMark -configuration Release -destination platform=macOS,arch=arm64 -derivedDataPath build -quiet`
-   - `codesign --verify --deep --strict build/Build/Products/Release/AntiMark.app`
-   - `rm -rf /Applications/AntiMark.app` && `ditto build/Build/Products/Release/AntiMark.app /Applications/AntiMark.app`
-   - Verify signature (`codesign --verify --deep --strict /Applications/AntiMark.app`), version/build via `plutil`, and presence of `de.lproj/` + `en.lproj/`.
+5. **Local Release Build & Install to `/Applications/AntiMark.app`:**
+   - Ad-hoc local build (no Developer ID cert needed):
+     `xcodebuild build -project AntiMark.xcodeproj -scheme AntiMark -configuration Release -destination platform=macOS,arch=arm64 -derivedDataPath build -quiet`
+   - Signed & notarized distribution build (`SignedRelease`, Hardened Runtime + Timestamp + inside-out `--preserve-metadata=entitlements` + `notarytool` + `stapler` + `spctl`):
+     `./scripts/release-macos.sh` (add `--upload` to attach `AntiMark-<VERSION>.zip` to GitHub release `v<VERSION>`).
+   - Install to `/Applications/AntiMark.app` via `rm -rf /Applications/AntiMark.app && ditto <APP_PATH> /Applications/AntiMark.app` and verify `codesign --verify --deep --strict /Applications/AntiMark.app`, `plutil` versions, `de.lproj/` + `en.lproj/`, and `pluginkit -a`.
 6. **Formal Sign-Off & Tagging:**
    - Only after explicit manual sign-off: update `STATUS.md`, commit through `.githooks/pre-commit`, and create annotated tag `git tag -a vX.Y.Z -m "..."` on `main`.
