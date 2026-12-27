@@ -135,12 +135,12 @@ targets:
         GENERATE_INFOPLIST_FILE: NO
       configs:
         Debug:
-          CODE_SIGN_STYLE: Automatic
-          CODE_SIGN_IDENTITY: ""
+          CODE_SIGN_STYLE: Manual
+          CODE_SIGN_IDENTITY: "-"
           DEVELOPMENT_TEAM: ""
         Release:
-          CODE_SIGN_STYLE: Automatic
-          CODE_SIGN_IDENTITY: ""
+          CODE_SIGN_STYLE: Manual
+          CODE_SIGN_IDENTITY: "-"
           DEVELOPMENT_TEAM: ""
         SignedRelease:
           CODE_SIGN_STYLE: Automatic
@@ -169,12 +169,12 @@ targets:
         BUNDLE_LOADER: "$(TEST_HOST)"
       configs:
         Debug:
-          CODE_SIGN_STYLE: Automatic
-          CODE_SIGN_IDENTITY: ""
+          CODE_SIGN_STYLE: Manual
+          CODE_SIGN_IDENTITY: "-"
           DEVELOPMENT_TEAM: ""
         Release:
-          CODE_SIGN_STYLE: Automatic
-          CODE_SIGN_IDENTITY: ""
+          CODE_SIGN_STYLE: Manual
+          CODE_SIGN_IDENTITY: "-"
           DEVELOPMENT_TEAM: ""
         SignedRelease:
           CODE_SIGN_STYLE: Automatic
@@ -186,6 +186,36 @@ targets:
         product: CoreMarkdown
       - package: AntiMarkKit
         product: DocumentIO
+
+  AntiMarkiOSUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "26.0"
+    sources:
+      - path: Sources/AntiMarkiOSUITests
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: de.antimark.ios.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: AntiMarkiOS
+        IPHONEOS_DEPLOYMENT_TARGET: "26.0"
+        ENABLE_HARDENED_RUNTIME: NO
+        OTHER_CODE_SIGN_FLAGS: ""
+      configs:
+        Debug:
+          CODE_SIGN_STYLE: Manual
+          CODE_SIGN_IDENTITY: "-"
+          DEVELOPMENT_TEAM: ""
+        Release:
+          CODE_SIGN_STYLE: Manual
+          CODE_SIGN_IDENTITY: "-"
+          DEVELOPMENT_TEAM: ""
+        SignedRelease:
+          CODE_SIGN_STYLE: Automatic
+          CODE_SIGN_IDENTITY: "Apple Development"
+          DEVELOPMENT_TEAM: Q5T8G47UPB
+    dependencies:
+      - target: AntiMarkiOS
 
 schemes:
   AntiMark:
@@ -213,3 +243,15 @@ schemes:
       config: Debug
       targets:
         - AntiMarkiOSTests
+
+  AntiMarkiOSUI:
+    build:
+      targets:
+        AntiMarkiOS: all
+        AntiMarkiOSUITests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - AntiMarkiOSUITests

@@ -116,7 +116,8 @@ final class AntiMarkiOSTests: XCTestCase {
     func testAdaptiveToolbarLayoutPreventsCompactOverflowAndMovesUndoToAccessoryBar() {
         let compactLayout = iOSEditorToolbarLayout(isCompact: true)
         XCTAssertTrue(compactLayout.showsCompactModeBar)
-        XCTAssertFalse(compactLayout.showsPrincipalModePicker, "iPhone compact nav bar must not place a segmented picker in .principal alongside the document title.")
+        XCTAssertFalse(compactLayout.showsTopBarModePicker)
+        XCTAssertFalse(compactLayout.usesPrincipalSlot, "Must never occupy .principal inside iOS/iPadOS 26 DocumentGroup.")
         XCTAssertFalse(compactLayout.showsTopBarUndoRedo, "iPhone compact nav bar must not crowd top bar with Undo/Redo buttons.")
         XCTAssertTrue(compactLayout.showsKeyboardAccessoryToolbar)
         XCTAssertEqual(compactLayout.availablePaneModes, [.editorOnly, .previewOnly])
@@ -124,7 +125,8 @@ final class AntiMarkiOSTests: XCTestCase {
 
         let regularLayout = iOSEditorToolbarLayout(isCompact: false)
         XCTAssertFalse(regularLayout.showsCompactModeBar)
-        XCTAssertTrue(regularLayout.showsPrincipalModePicker)
+        XCTAssertTrue(regularLayout.showsTopBarModePicker)
+        XCTAssertFalse(regularLayout.usesPrincipalSlot, "iPadOS DocumentGroup must also keep .principal free for the system title/rename menu.")
         XCTAssertTrue(regularLayout.showsTopBarUndoRedo)
         XCTAssertFalse(regularLayout.showsKeyboardAccessoryToolbar)
         XCTAssertEqual(regularLayout.availablePaneModes, [.editorOnly, .split, .previewOnly])

@@ -2,8 +2,9 @@ import CoreMarkdown
 import SwiftUI
 
 /// Describes the adaptive toolbar & switcher placement for compact (iPhone) vs. regular (iPadOS) widths.
-/// Keeps the iPhone navigation bar free of `.principal` / `.topBarLeading` crowding so `DocumentGroup`'s
-/// system title & Rename menu stay unobstructed and `Editor | Preview` (`Editor | Vorschau`) never truncates.
+/// Never occupies `.principal` inside a SwiftUI `DocumentGroup`, because iOS/iPadOS 26 attaches the system
+/// Document Title & Rename menu to `navigationItem.titleView` (`.principal`). Keeping `.principal` free
+/// prevents title-menu collisions on both iPhone and iPadOS while keeping `Editor | Vorschau` untruncated.
 struct iOSEditorToolbarLayout: Equatable, Sendable {
     let isCompact: Bool
 
@@ -12,9 +13,12 @@ struct iOSEditorToolbarLayout: Equatable, Sendable {
     }
 
     /// On iPhone (compact), the segmented `Editor | Preview` switcher sits in a dedicated full-width bar
-    /// below the navigation bar; on iPadOS (regular), it sits cleanly centered in `.principal`.
+    /// below the navigation bar; on iPadOS (regular), it sits in its own `.topBarTrailing` group so
+    /// `DocumentGroup`'s leading document title & Rename menu remain 100% unobstructed.
     var showsCompactModeBar: Bool { isCompact }
-    var showsPrincipalModePicker: Bool { !isCompact }
+    var showsTopBarModePicker: Bool { !isCompact }
+    /// Always `false`: `.principal` belongs exclusively to `DocumentGroup`'s document title & Rename menu.
+    var usesPrincipalSlot: Bool { false }
 
     /// On iPhone (compact), Undo/Redo live in the keyboard accessory bar + Format menu instead of the nav bar.
     var showsTopBarUndoRedo: Bool { !isCompact }
@@ -56,8 +60,8 @@ struct iOSDocumentEditorView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarRole(.editor)
         .toolbar {
-            if layout.showsPrincipalModePicker {
-                ToolbarItem(placement: .principal) {
+            if layout.showsTopBarModePicker {
+                ToolbarItem(placement: .topBarTrailing) {
                     Picker(iOSL10n.string("toolbar.viewMode"), selection: $controller.paneMode) {
                         ForEach(layout.availablePaneModes) { mode in
                             Text(mode.localizedTitle).tag(mode)
@@ -234,6 +238,7 @@ struct iOSDocumentEditorView: View {
         } label: {
             Label(iOSL10n.string("toolbar.format"), systemImage: "textformat")
         }
+        .accessibilityIdentifier("iosFormatMenuButton")
     }
 
     private var shareMenu: some View {
@@ -263,6 +268,7 @@ struct iOSDocumentEditorView: View {
             Text(controller.statusSummary)
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
+                .accessibilityIdentifier("iosStatusBarSummary")
 
             if let opLabel = controller.activeOperationLabel {
                 HStack(spacing: 6) {
