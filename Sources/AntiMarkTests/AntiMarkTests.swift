@@ -539,7 +539,7 @@ final class AntiMarkTests: XCTestCase {
         let pandocExporter = PandocExportAdapter()
         let pandocImporter = PandocImportAdapter()
         guard pandocExporter.isAvailable(), pandocImporter.isAvailable() else {
-            return
+            throw XCTSkip("Pandoc not installed locally; skipping real Pandoc HTML/DOCX/RTF E2E matrix.")
         }
 
         // 2. EXPORT SELF-CONTAINED HTML into a separate directory with copyAttachments = true
@@ -714,7 +714,7 @@ final class AntiMarkTests: XCTestCase {
         guard pagesExporter.isAvailable(),
               pagesImporter.isAvailable(),
               let installedPages = pagesExporter.resolvedPagesInstallation() else {
-            return
+            throw XCTSkip("Pandoc or Apple Pages not installed locally; skipping live Apple Pages bridge E2E tests (T4–T6).")
         }
 
         let initialOpenPagesDocs = listOpenPagesDocumentNames(bundleIdentifier: installedPages.bundleIdentifier)
@@ -1216,8 +1216,8 @@ final class AntiMarkTests: XCTestCase {
     func testAboutBoxMetadataCopyrightAndEnglishTaglineV15A1() {
         let model = AboutPanelModel.fromBundle(.main)
         XCTAssertEqual(model.appName, "AntiMark")
-        XCTAssertEqual(model.version, "1.7.0")
-        XCTAssertEqual(model.build, "8")
+        XCTAssertEqual(model.version, "1.7.1")
+        XCTAssertEqual(model.build, "9")
         XCTAssertEqual(model.copyright, "© 2026 Kilian Golm")
         XCTAssertEqual(model.tagline, "A lean, native Markdown editor built for agentic workflows.")
         XCTAssertFalse(model.copyright.contains("All rights reserved"), "V15-A1: Legacy placeholder copyright must be replaced")
@@ -1501,21 +1501,22 @@ final class AntiMarkTests: XCTestCase {
         XCTAssertEqual(parsed.first?.content, markdown)
 
         // 5. Negative Assertion (Real Pandoc HTML export when installed): always 100% complete
-        if PandocLocator.resolveExecutableURL() != nil {
-            let htmlOut = workspace.appendingPathComponent("Brief.html")
-            let pandoc = PandocExportAdapter()
-            try await pandoc.exportAsync(DocumentExportRequest(
-                markdown: markdown,
-                sourceDocumentURL: mdURL,
-                destinationURL: htmlOut,
-                format: .html,
-                embedResources: true,
-                copyAttachments: false
-            ))
-            let exportedHTML = try String(contentsOf: htmlOut, encoding: .utf8)
-            XCTAssertTrue(exportedHTML.contains("FoldedHeadingSentinel"))
-            XCTAssertTrue(exportedHTML.contains("FoldedXmlSentinel"))
+        guard PandocLocator.resolveExecutableURL() != nil else {
+            throw XCTSkip("Pandoc not installed locally; skipping Pandoc folded-HTML completeness check.")
         }
+        let htmlOut = workspace.appendingPathComponent("Brief.html")
+        let pandoc = PandocExportAdapter()
+        try await pandoc.exportAsync(DocumentExportRequest(
+            markdown: markdown,
+            sourceDocumentURL: mdURL,
+            destinationURL: htmlOut,
+            format: .html,
+            embedResources: true,
+            copyAttachments: false
+        ))
+        let exportedHTML = try String(contentsOf: htmlOut, encoding: .utf8)
+        XCTAssertTrue(exportedHTML.contains("FoldedHeadingSentinel"))
+        XCTAssertTrue(exportedHTML.contains("FoldedXmlSentinel"))
     }
 
     // MARK: - V1.7 macOS Share Sheet E2E & Bundle Verification (V17-S3, V17-S4, V17-B1)
@@ -1544,6 +1545,9 @@ final class AntiMarkTests: XCTestCase {
                 FileManager.default.fileExists(atPath: fileURL.path),
                 "V17-S3: Consumed handoff JSON must be deleted immediately"
             )
+            defer {
+                store.cleanupStagedCopyIfNeeded(for: consumed)
+            }
             return try await coordinator.resolveAction(for: consumed)
         }
 
@@ -1725,7 +1729,7 @@ final class AntiMarkTests: XCTestCase {
             XCTFail("Expected .openNewDocument for bare Apple Notes iCloud URL")
         }
 
-        // Finder `.html` file -> routes cleanly to .importWithSaveDialog(format: .html)
+        // Ephemeral `.html` file in `/var/folders/...` -> staged copy created and routed cleanly to `.importWithSaveDialog(format: .html)`
         let htmlFile = workspace.appendingPathComponent("WebExport.html")
         try "<html><body><h1>Webseite</h1><p>Inhalt</p></body></html>".write(to: htmlFile, atomically: true, encoding: .utf8)
         let htmlFileItem = NSExtensionItem()
@@ -1733,7 +1737,37 @@ final class AntiMarkTests: XCTestCase {
             NSItemProvider(item: htmlFile as NSURL, typeIdentifier: UTType.fileURL.identifier)
         ]
         let htmlFileAction = try await roundTrip(htmlFileItem)
-        XCTAssertEqual(htmlFileAction, .importWithSaveDialog(sourceURL: htmlFile, format: .html))
+        if case .importWithSaveDialog(let resolvedHTMLURL, let format) = htmlFileAction {
+            XCTAssertEqual(format, .html)
+            XCTAssertEqual(resolvedHTMLURL.lastPathComponent, "WebExport.html")
+        } else {
+            XCTFail("Expected .importWithSaveDialog for shared .html file, got \(htmlFileAction)")
+        }
+
+        // Failure cleanup regression: if NSWorkspace.open(handoffURL) fails, both handoff JSON and staged temp copy are removed
+        let failStagingDir = workspace.appendingPathComponent("FailDeliveryStaging", isDirectory: true)
+        let failStore = ShareHandoffStore(writeDirectory: failStagingDir, allowedBaseDirectories: [failStagingDir])
+        let stagedFailURL = try failStore.stageFileData(Data("PDF".utf8), filename: "BrokenOpen.pdf", payloadID: "fail-id-1")
+        let failPayload = ShareHandoffPayload(
+            id: "fail-id-1",
+            kind: .fileURL,
+            filePath: stagedFailURL.path,
+            isStagedFileCopy: true,
+            originalFilename: "BrokenOpen.pdf"
+        )
+        do {
+            try await ShareExtensionPayloadExtractor.writeAndDeliverPayload(failPayload, stagingStore: failStore) { _ in
+                throw CocoaError(.fileReadNoPermission)
+            }
+            XCTFail("Expected writeAndDeliverPayload to rethrow open failure")
+        } catch {
+            // expected
+        }
+        let leftoverFailFiles = (try? FileManager.default.contentsOfDirectory(at: failStagingDir, includingPropertiesForKeys: nil)) ?? []
+        XCTAssertTrue(
+            leftoverFailFiles.isEmpty,
+            "Failed NSWorkspace.open(handoffURL) must clean up both JSON envelope and staged temp copy; found: \(leftoverFailFiles)"
+        )
 
         // Direct non-file `com.adobe.pdf` data provider -> staged as .pdf -> extracted via PDFKit -> cleaned up
         let pdfBytes = try Data(contentsOf: realPDFFile)
@@ -1808,6 +1842,9 @@ final class AntiMarkTests: XCTestCase {
         secret_key: FrontmatterMustStayHiddenInRichText
         ---
         # Share Test Überblick
+
+        External reference: [Apple](https://www.apple.com)
+
         \(baseBody)
         """
         try DocumentStore().writeText(frontmatterMarkdown, to: sourceMDURL)
@@ -1880,7 +1917,7 @@ final class AntiMarkTests: XCTestCase {
             "V17-S4: macOS NSSharingService must accept NSAttributedString rich-text items"
         )
 
-        // 4. Native PDF (.pdf): real PDFDocument with content & zero antimark-asset:// leaks
+        // 4. Native PDF (.pdf): real PDFDocument with content, clickable external links, and ZERO file:/// or /Users/ leaks
         let pdfPkg = try await service.prepareSharePackage(
             format: .pdf,
             markdown: frontmatterMarkdown,
@@ -1892,13 +1929,21 @@ final class AntiMarkTests: XCTestCase {
         XCTAssertGreaterThan(pdfDoc.pageCount, 0)
         let pdfText = (0..<pdfDoc.pageCount).compactMap { pdfDoc.page(at: $0)?.string }.joined(separator: "\n")
         XCTAssertTrue(pdfText.contains("Share Test"))
+        var foundExternalHTTPSLink = false
         for pageIdx in 0..<pdfDoc.pageCount {
             for annotation in pdfDoc.page(at: pageIdx)?.annotations ?? [] {
                 if let urlStr = annotation.url?.absoluteString {
+                    if urlStr.hasPrefix("https://www.apple.com") {
+                        foundExternalHTTPSLink = true
+                    }
                     XCTAssertFalse(urlStr.contains("antimark-asset://"), "V17-S4: PDF link leaked internal scheme: \(urlStr)")
+                    XCTAssertFalse(urlStr.lowercased().hasPrefix("file:"), "V17-S4: Shared PDF must never leak absolute file:/// path: \(urlStr)")
+                    XCTAssertFalse(urlStr.contains("/Users/"), "V17-S4: Shared PDF must never leak /Users/ path: \(urlStr)")
+                    XCTAssertFalse(urlStr.contains("/var/"), "V17-S4: Shared PDF must never leak /var/ temp path: \(urlStr)")
                 }
             }
         }
+        XCTAssertTrue(foundExternalHTTPSLink, "V17-S4: External HTTPS links must remain clickable in shared PDFs")
         // Async receiver protection: staged file MUST remain on disk after prepare AND after choosing a sharing service!
         XCTAssertTrue(FileManager.default.fileExists(atPath: pdfSession.fileURL.path))
         XCTAssertTrue(
@@ -1910,6 +1955,36 @@ final class AntiMarkTests: XCTestCase {
             FileManager.default.fileExists(atPath: pdfSession.fileURL.path),
             "V17-S4: Staged share file must NOT be deleted when user selects an async sharing service"
         )
+
+        // Concurrency regression: overlapping NSSharingServicePickers must track independent staged sessions
+        let overlapPkgA = try await service.prepareSharePackage(
+            format: .markdownFile,
+            markdown: "# Overlap A",
+            sourceDocumentURL: nil
+        )
+        let overlapPkgB = try await service.prepareSharePackage(
+            format: .markdownFile,
+            markdown: "# Overlap B",
+            sourceDocumentURL: nil
+        )
+        let sessionA = try XCTUnwrap(overlapPkgA.stagedSession)
+        let sessionB = try XCTUnwrap(overlapPkgB.stagedSession)
+        let pickerA = NSSharingServicePicker(items: overlapPkgA.items)
+        let pickerB = NSSharingServicePicker(items: overlapPkgB.items)
+        service.registerPicker(pickerA, stagedSession: sessionA)
+        service.registerPicker(pickerB, stagedSession: sessionB)
+        XCTAssertEqual(service.activePickerCountForTesting, 2)
+
+        // Cancelling pickerA deletes ONLY sessionA; sessionB stays intact until pickerB finishes
+        service.sharingServicePicker(pickerA, didChoose: nil)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: sessionA.sessionDirectoryURL.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: sessionB.fileURL.path))
+        XCTAssertEqual(service.activePickerCountForTesting, 1)
+
+        // Completing pickerB preserves sessionB for async receivers and clears active picker tracking
+        service.sharingServicePicker(pickerB, didChoose: composeEmailService)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: sessionB.fileURL.path))
+        XCTAssertEqual(service.activePickerCountForTesting, 0)
         // Conversely, dismissing/cancelling the picker (`chosenService == nil`) cleans up immediately
         let cancelledPkg = try await service.prepareSharePackage(
             format: .markdownFile,
@@ -1940,37 +2015,7 @@ final class AntiMarkTests: XCTestCase {
             "V17-S4: Agent XML document path must never leak /Users/ home path"
         )
 
-        // 6. Real DOCX (when pandoc is installed)
-        if PandocLocator.resolveExecutableURL() != nil {
-            let docxPkg = try await service.prepareSharePackage(
-                format: .docx,
-                markdown: frontmatterMarkdown,
-                sourceDocumentURL: sourceMDURL
-            )
-            let docxURL = try XCTUnwrap(docxPkg.items.first as? URL)
-            let docXML = try readZipEntry(at: docxURL, entryPath: "word/document.xml")
-            XCTAssertTrue(docXML.contains("Share Test"))
-            XCTAssertFalse(docXML.contains("antimark-asset://"))
-            XCTAssertTrue(FileManager.default.fileExists(atPath: docxURL.path))
-        }
-
-        // 7. Real Pages (when pandoc + Apple Pages installed, protecting any open user Pages docs)
-        if PandocLocator.resolveExecutableURL() != nil,
-           let pagesInstall = PagesLocator.resolveInstallation() {
-            let openBefore = listOpenPagesDocumentNames(bundleIdentifier: pagesInstall.bundleIdentifier)
-            let pagesPkg = try await service.prepareSharePackage(
-                format: .pages,
-                markdown: frontmatterMarkdown,
-                sourceDocumentURL: sourceMDURL
-            )
-            let pagesURL = try XCTUnwrap(pagesPkg.items.first as? URL)
-            XCTAssertTrue(FileManager.default.fileExists(atPath: pagesURL.path))
-            XCTAssertNoThrow(try PagesFileValidator.validateReadablePagesDocument(at: pagesURL))
-            let openAfter = listOpenPagesDocumentNames(bundleIdentifier: pagesInstall.bundleIdentifier)
-            XCTAssertEqual(openAfter, openBefore, "V17-S4: Pages share must preserve any open user documents")
-        }
-
-        // 8. Negative Assertions: missing pandoc / missing Pages throw AdapterError.toolUnavailable with zero orphan folders
+        // 6. Negative Assertions: missing pandoc / missing Pages throw AdapterError.toolUnavailable with zero orphan folders
         let unavailableRoot = workspace.appendingPathComponent("UnavailableStaging", isDirectory: true)
         let unavailableStaging = OutgoingShareStagingStore(rootDirectory: unavailableRoot)
         let unavailablePandoc = PandocExportAdapter(executableSearchPaths: ["/nonexistent/antimark-pandoc"])
@@ -1999,6 +2044,37 @@ final class AntiMarkTests: XCTestCase {
         }
         let orphanSessions = (try? FileManager.default.contentsOfDirectory(at: unavailableRoot, includingPropertiesForKeys: nil)) ?? []
         XCTAssertTrue(orphanSessions.isEmpty, "V17-S4: Failed tool checks must not leave orphan staging directories")
+
+        // 7. Real DOCX (requires Pandoc)
+        guard PandocLocator.resolveExecutableURL() != nil else {
+            throw XCTSkip("Pandoc not installed locally; skipping real DOCX/Pages outgoing share artifact checks.")
+        }
+        let docxPkg = try await service.prepareSharePackage(
+            format: .docx,
+            markdown: frontmatterMarkdown,
+            sourceDocumentURL: sourceMDURL
+        )
+        let docxURL = try XCTUnwrap(docxPkg.items.first as? URL)
+        let docXML = try readZipEntry(at: docxURL, entryPath: "word/document.xml")
+        XCTAssertTrue(docXML.contains("Share Test"))
+        XCTAssertFalse(docXML.contains("antimark-asset://"))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: docxURL.path))
+
+        // 8. Real Pages (requires Apple Pages alongside Pandoc, protecting any open user Pages docs)
+        guard let pagesInstall = PagesLocator.resolveInstallation() else {
+            throw XCTSkip("Apple Pages not installed locally; skipping real .pages outgoing share artifact check.")
+        }
+        let openBefore = listOpenPagesDocumentNames(bundleIdentifier: pagesInstall.bundleIdentifier)
+        let pagesPkg = try await service.prepareSharePackage(
+            format: .pages,
+            markdown: frontmatterMarkdown,
+            sourceDocumentURL: sourceMDURL
+        )
+        let pagesURL = try XCTUnwrap(pagesPkg.items.first as? URL)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: pagesURL.path))
+        XCTAssertNoThrow(try PagesFileValidator.validateReadablePagesDocument(at: pagesURL))
+        let openAfter = listOpenPagesDocumentNames(bundleIdentifier: pagesInstall.bundleIdentifier)
+        XCTAssertEqual(openAfter, openBefore, "V17-S4: Pages share must preserve any open user documents")
     }
 
     @MainActor
@@ -2151,6 +2227,20 @@ final class AntiMarkTests: XCTestCase {
         let savedXMLDocs = try AgentContextBundleParser.parse(Data(contentsOf: destXML))
         XCTAssertEqual(savedXMLDocs.first?.content, sampleMD)
 
+        // Atomic overwrite check: saving updated content to existing destination replaces atomically with zero temp leftovers
+        let updatedMD = "# Updated Atomic Artifact\n\nReplaced via replaceItemAt."
+        _ = try await saveService.saveArtifactToDestination(
+            format: .agentXML,
+            markdown: updatedMD,
+            sourceDocumentURL: sourceMDURL,
+            destinationURL: destXML
+        )
+        let overwrittenXMLDocs = try AgentContextBundleParser.parse(Data(contentsOf: destXML))
+        XCTAssertEqual(overwrittenXMLDocs.first?.content, updatedMD)
+        let leftoverTempFiles = (try FileManager.default.contentsOfDirectory(atPath: fakeICloudDir.path))
+            .filter { $0.contains(".antimark-tmp-") }
+        XCTAssertTrue(leftoverTempFiles.isEmpty, "Atomic replaceItemAt must leave zero temp files in destination folder")
+
         if PandocLocator.resolveExecutableURL() != nil {
             let destDOCX = fakeICloudDir.appendingPathComponent("ArtifactCheck.docx")
             _ = try await saveService.saveArtifactToDestination(
@@ -2166,17 +2256,21 @@ final class AntiMarkTests: XCTestCase {
         // After copying to destination, all temporary staging folders in `saveStagingRoot` must be cleaned up
         let saveStagingLeftovers = (try? FileManager.default.contentsOfDirectory(at: saveStagingRoot, includingPropertiesForKeys: nil)) ?? []
         XCTAssertTrue(saveStagingLeftovers.isEmpty, "V17-A1: Staging must be cleaned up after copy to destination completes")
+
+        if PandocLocator.resolveExecutableURL() == nil {
+            throw XCTSkip("Pandoc not installed locally; skipped optional DOCX save-to-destination assertion.")
+        }
     }
 
     func testShareExtensionBundleEntitlementsSigningAndLocalizationParityV17B1() throws {
         let appBundleURL = Bundle.main.bundleURL
         let appInfo = try XCTUnwrap(Bundle.main.infoDictionary)
 
-        // 1. Host app registers `antimark` custom URL scheme & version 1.7.0 / Build 8
+        // 1. Host app registers `antimark` custom URL scheme & version 1.7.1 / Build 9
         let appShortVersion = try XCTUnwrap(appInfo["CFBundleShortVersionString"] as? String)
         let appBuildVersion = try XCTUnwrap(appInfo["CFBundleVersion"] as? String)
-        XCTAssertEqual(appShortVersion, "1.7.0")
-        XCTAssertEqual(appBuildVersion, "8")
+        XCTAssertEqual(appShortVersion, "1.7.1")
+        XCTAssertEqual(appBuildVersion, "9")
 
         let urlTypes = try XCTUnwrap(appInfo["CFBundleURLTypes"] as? [[String: Any]])
         let registeredSchemes = urlTypes.flatMap { ($0["CFBundleURLSchemes"] as? [String]) ?? [] }
@@ -2253,6 +2347,45 @@ final class AntiMarkTests: XCTestCase {
             "V17-B1: Share Extension must NOT declare App Groups without a paid Developer Team"
         )
 
+        // 3b. Verify HOST APP (`AntiMark.app`) code signature & entitlements:
+        //     `com.apple.security.automation.apple-events = true` is REQUIRED under Hardened Runtime for Apple Pages automation!
+        let hostVerifyProc = Process()
+        hostVerifyProc.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
+        hostVerifyProc.arguments = ["--verify", "--strict", appBundleURL.path]
+        let hostVerifyErr = Pipe()
+        hostVerifyProc.standardError = hostVerifyErr
+        try hostVerifyProc.run()
+        hostVerifyProc.waitUntilExit()
+        XCTAssertEqual(
+            hostVerifyProc.terminationStatus,
+            0,
+            "Host app code signature invalid: \(String(data: hostVerifyErr.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? "")"
+        )
+
+        let hostEntProc = Process()
+        hostEntProc.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
+        hostEntProc.arguments = ["-d", "--entitlements", ":-", appBundleURL.path]
+        let hostEntOut = Pipe()
+        hostEntProc.standardOutput = hostEntOut
+        hostEntProc.standardError = Pipe()
+        try hostEntProc.run()
+        let hostEntData = hostEntOut.fileHandleForReading.readDataToEndOfFile()
+        hostEntProc.waitUntilExit()
+        XCTAssertEqual(hostEntProc.terminationStatus, 0)
+        let hostEntitlements = try XCTUnwrap(
+            PropertyListSerialization.propertyList(from: hostEntData, format: nil) as? [String: Any]
+        )
+        XCTAssertEqual(
+            hostEntitlements["com.apple.security.app-sandbox"] as? Bool,
+            false,
+            "Host app AntiMark.app must remain unsandboxed for Pandoc & external Attachments access"
+        )
+        XCTAssertEqual(
+            hostEntitlements["com.apple.security.automation.apple-events"] as? Bool,
+            true,
+            "Host app AntiMark.app MUST declare com.apple.security.automation.apple-events = true so Apple Pages osascript works under Hardened Runtime"
+        )
+
         // 4. EN & DE localization parity for Share Extension (`InfoPlist.strings` + `Localizable.strings`)
         let repoRoot = repositoryRootURL()
         let extSources = repoRoot.appendingPathComponent("Sources/AntiMarkShareExtension", isDirectory: true)
@@ -2272,6 +2405,49 @@ final class AntiMarkTests: XCTestCase {
             let deSpecs = extractFormatSpecifiers(in: extDeLoc[key] ?? "", regex: formatRegex)
             XCTAssertEqual(enSpecs, deSpecs, "V17-B1: Format specifier mismatch in Share Extension key '\(key)'")
         }
+    }
+
+    @MainActor
+    func testEditorIMEMarkedTextGuardAndAsyncAttachmentInspection() async throws {
+        // 1. Keystrokes (`updateTextMetadata`) must NOT run synchronous filesystem bundle inspection
+        let goldenDir = try goldenMasterRoot().appendingPathComponent("Attachments Note", isDirectory: true)
+        let goldenMD = goldenDir.appendingPathComponent("Attachments Note.md")
+        let controller = EditorSessionController()
+
+        controller.updateTextMetadata(text: "# Typing one")
+        controller.updateTextMetadata(text: "# Typing two")
+        controller.updateTextMetadata(text: "# Typing three")
+        XCTAssertEqual(controller.bundleInspectionCount, 0, "Typing metadata updates must not trigger disk inspectBundle() calls")
+
+        // Explicit URL refresh runs asynchronously off the main thread and populates attachmentCount
+        controller.refreshAttachmentCount(for: goldenMD)
+        XCTAssertEqual(controller.bundleInspectionCount, 1)
+        let deadline = Date().addingTimeInterval(3)
+        while controller.attachmentCount == 0 && Date() < deadline {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        XCTAssertGreaterThan(controller.attachmentCount, 0, "Async refreshAttachmentCount must populate sibling attachment count")
+
+        // Subsequent updateMetadata with unchanged fileURL must NOT re-inspect disk
+        controller.updateMetadata(text: "# Typing four", fileURL: goldenMD)
+        XCTAssertEqual(controller.bundleInspectionCount, 1, "Unchanged fileURL must not re-run inspectBundle() on keystroke")
+
+        // 2. IME / Dead-key guard: `applySyntaxHighlighting` must leave active marked text untouched
+        let textView = AntiMarkTextView(frame: NSRect(x: 0, y: 0, width: 400, height: 200))
+        textView.string = "# Title"
+        textView.setMarkedText("´", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: 7, length: 0))
+        XCTAssertTrue(textView.hasMarkedText(), "Precondition: NSTextView must hold active IME marked text")
+
+        var boundText = textView.string
+        let view = MarkdownEditorView(
+            text: Binding(get: { boundText }, set: { boundText = $0 }),
+            fileURL: nil,
+            controller: controller,
+            onScrollPositionChange: { _ in }
+        )
+        let coordinator = view.makeCoordinator()
+        coordinator.applySyntaxHighlighting(to: textView)
+        XCTAssertTrue(textView.hasMarkedText(), "Syntax highlighting must never clear active IME / dead-key marked text")
     }
 
     private func repositoryRootURL() -> URL {

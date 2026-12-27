@@ -90,19 +90,14 @@ final class ShareViewController: NSViewController {
                     return
                 }
 
-                let payloadFileURL = try store.writePayload(payload)
-                guard let handoffURL = store.makeHandoffURL(for: payloadFileURL) else {
-                    Self.logger.error("Failed to construct handoff URL for \(payloadFileURL.path, privacy: .public)")
-                    showFailure(
-                        title: localized("shareExtension.error.openFailed"),
-                        detail: localized("shareExtension.error.invalidHandoffURL")
-                    )
-                    return
+                try await ShareExtensionPayloadExtractor.writeAndDeliverPayload(
+                    payload,
+                    stagingStore: store
+                ) { handoffURL in
+                    let config = NSWorkspace.OpenConfiguration()
+                    config.activates = true
+                    _ = try await NSWorkspace.shared.open(handoffURL, configuration: config)
                 }
-
-                let config = NSWorkspace.OpenConfiguration()
-                config.activates = true
-                _ = try await NSWorkspace.shared.open(handoffURL, configuration: config)
                 Self.logger.info("Handoff delivered to AntiMark: kind=\(payload.kind.rawValue, privacy: .public)")
                 extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
             } catch {

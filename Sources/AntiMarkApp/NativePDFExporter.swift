@@ -31,11 +31,17 @@ final class NativePDFExporter: NSObject, WKNavigationDelegate {
         }
 
         let destAttachmentsPath = destDir.appendingPathComponent(DocumentStore.appleNotesAttachmentsFolderName).path
+        // Only emit local `file://` hyperlinks when attachments were explicitly copied alongside the PDF
+        // (never leak `/Users/...` source paths into standalone shared PDFs when `copyAttachments == false`).
         let effectiveLinkBaseDir: URL?
-        if copiedCount > 0 || FileManager.default.fileExists(atPath: destAttachmentsPath) {
-            effectiveLinkBaseDir = destDir
+        if copyAttachments {
+            if copiedCount > 0 || FileManager.default.fileExists(atPath: destAttachmentsPath) {
+                effectiveLinkBaseDir = destDir
+            } else {
+                effectiveLinkBaseDir = sourceDocumentURL?.deletingLastPathComponent().standardizedFileURL
+            }
         } else {
-            effectiveLinkBaseDir = sourceDocumentURL?.deletingLastPathComponent().standardizedFileURL
+            effectiveLinkBaseDir = nil
         }
 
         let config = WKWebViewConfiguration()
@@ -52,9 +58,14 @@ final class NativePDFExporter: NSObject, WKNavigationDelegate {
             view.navigationDelegate = nil
             self.webView = nil
             self.schemeHandler = nil
+            if let dangling = self.loadContinuation {
+                self.loadContinuation = nil
+                dangling.resume(throwing: CancellationError())
+            }
         }
 
         let linkResolver = effectiveLinkBaseDir.map { AssetResolver(baseDirectoryURL: $0) }
+        let stripLocalFileLinks = !copyAttachments
         let options = HTMLRenderOptions(
             mode: .printPDF,
             assetURLResolver: { rawDestination in
@@ -65,13 +76,15 @@ final class NativePDFExporter: NSObject, WKNavigationDelegate {
                 return LocalAssetSchemeHandler.assetURLString(for: rawDestination)
             },
             linkURLResolver: { rawDestination in
-                if AssetResolver.isExternalDestination(rawDestination) || rawDestination.hasPrefix("#") {
-                    return rawDestination
+                let trimmed = rawDestination.trimmingCharacters(in: .whitespacesAndNewlines)
+                if AssetResolver.isExternalDestination(trimmed) || trimmed.hasPrefix("#") {
+                    return trimmed
                 }
                 if let linkResolver {
-                    return linkResolver.resolveForWebPreview(rawDestination)
+                    return linkResolver.resolveForWebPreview(trimmed)
                 }
-                return rawDestination
+                // Never resolve or emit local/relative file:/// paths when sharing standalone PDFs.
+                return ""
             }
         )
         let html = engine.renderPreviewDocument(markdown, options: options)
@@ -81,7 +94,16 @@ final class NativePDFExporter: NSObject, WKNavigationDelegate {
             view.loadHTMLString(html, baseURL: nil)
         }
 
-        let waitImagesJS = """
+        let prepareForPDFJS = """
+        if (stripLocalFileLinks) {
+            for (const anchor of document.querySelectorAll('a[href]')) {
+                const rawHref = (anchor.getAttribute('href') || '').trim();
+                const lower = rawHref.toLowerCase();
+                if (!rawHref || lower.startsWith('file:') || lower.startsWith('antimark-asset:')) {
+                    anchor.removeAttribute('href');
+                }
+            }
+        }
         await Promise.all(Array.from(document.images).map(img => {
             if (img.complete) return Promise.resolve();
             return new Promise(resolve => {
@@ -93,7 +115,12 @@ final class NativePDFExporter: NSObject, WKNavigationDelegate {
         return true;
         """
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            view.callAsyncJavaScript(waitImagesJS, arguments: [:], in: nil, in: .page) { _ in
+            view.callAsyncJavaScript(
+                prepareForPDFJS,
+                arguments: ["stripLocalFileLinks": stripLocalFileLinks],
+                in: nil,
+                in: .page
+            ) { _ in
                 continuation.resume()
             }
         }
@@ -116,6 +143,16 @@ final class NativePDFExporter: NSObject, WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) {
+        loadContinuation?.resume(throwing: error)
+        loadContinuation = nil
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        let error = NSError(
+            domain: WKErrorDomain,
+            code: WKError.webContentProcessTerminated.rawValue,
+            userInfo: [NSLocalizedDescriptionKey: "WebKit content process terminated while rendering PDF."]
+        )
         loadContinuation?.resume(throwing: error)
         loadContinuation = nil
     }

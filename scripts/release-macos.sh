@@ -78,12 +78,30 @@ for cmd in xcodebuild codesign ditto plutil xcrun spctl security shasum; do
 done
 if [[ "$DO_UPLOAD" -eq 1 ]]; then
     require_cmd gh
+    require_cmd git
+    if [[ "$SKIP_NOTARIZE" -eq 1 ]]; then
+        echo "ERROR: Refusing to --upload an unnotarized build (--skip-notarize was set)." >&2
+        exit 1
+    fi
+    if [[ -n "$(git status --porcelain)" ]]; then
+        echo "ERROR: Refusing to --upload from a dirty git working tree. Commit or stash changes first." >&2
+        exit 1
+    fi
+    echo "==> [Pre-Flight] Running ./scripts/verify.sh before --upload..."
+    "$REPO_ROOT/scripts/verify.sh"
 fi
 
 PLIST_VERSION="$(plutil -extract CFBundleShortVersionString raw "$REPO_ROOT/Sources/AntiMarkApp/Info.plist")"
 APPEX_PLIST_VERSION="$(plutil -extract CFBundleShortVersionString raw "$REPO_ROOT/Sources/AntiMarkShareExtension/Info.plist")"
 if [[ "$PLIST_VERSION" != "$APPEX_PLIST_VERSION" ]]; then
     echo "ERROR: Version mismatch between AntiMark ($PLIST_VERSION) and AntiMarkShareExtension ($APPEX_PLIST_VERSION)." >&2
+    exit 1
+fi
+
+PLIST_BUILD="$(plutil -extract CFBundleVersion raw "$REPO_ROOT/Sources/AntiMarkApp/Info.plist")"
+APPEX_PLIST_BUILD="$(plutil -extract CFBundleVersion raw "$REPO_ROOT/Sources/AntiMarkShareExtension/Info.plist")"
+if [[ "$PLIST_BUILD" != "$APPEX_PLIST_BUILD" ]]; then
+    echo "ERROR: Build number (CFBundleVersion) mismatch between AntiMark ($PLIST_BUILD) and AntiMarkShareExtension ($APPEX_PLIST_BUILD)." >&2
     exit 1
 fi
 
@@ -161,6 +179,12 @@ codesign --force \
     --preserve-metadata=entitlements \
     "$APP_PATH"
 
+APP_ENTITLEMENTS="$(codesign -d --entitlements :- "$APP_PATH" 2>/dev/null || true)"
+if ! echo "$APP_ENTITLEMENTS" | grep -q "com.apple.security.automation.apple-events"; then
+    echo "ERROR: Host app lost com.apple.security.automation.apple-events entitlement after signing!" >&2
+    exit 1
+fi
+
 echo "==> [3/7] Verifying code signature, Hardened Runtime & timestamp..."
 codesign --verify --deep --strict --verbose=2 "$APP_PATH"
 for target in "$APPEX_PATH" "$APP_PATH"; do
@@ -188,9 +212,27 @@ if [[ "$SKIP_NOTARIZE" -eq 0 ]]; then
     ditto -c -k --keepParent "$APP_PATH" "$NOTARY_ZIP"
 
     echo "==> [5/7] Submitting to Apple Notary Service (profile: ${NOTARY_PROFILE})..."
+    NOTARY_JSON="$WORK_TMP/notary-result.json"
+    NOTARY_EXIT=0
     xcrun notarytool submit "$NOTARY_ZIP" \
         --keychain-profile "$NOTARY_PROFILE" \
-        --wait
+        --wait \
+        --output-format json \
+        >"$NOTARY_JSON" || NOTARY_EXIT=$?
+
+    NOTARY_STATUS="$(plutil -extract status raw "$NOTARY_JSON" 2>/dev/null || echo "")"
+    SUBMISSION_ID="$(plutil -extract id raw "$NOTARY_JSON" 2>/dev/null || echo "")"
+    echo "    Notarization result: status='${NOTARY_STATUS:-unknown}', id='${SUBMISSION_ID:-unknown}'"
+
+    if [[ "$NOTARY_EXIT" -ne 0 || "$NOTARY_STATUS" != "Accepted" ]]; then
+        echo "ERROR: Apple Notarization did not succeed (exit=${NOTARY_EXIT}, status='${NOTARY_STATUS:-unknown}')." >&2
+        cat "$NOTARY_JSON" >&2
+        if [[ -n "$SUBMISSION_ID" ]]; then
+            echo "==> Fetching notarization log for submission ${SUBMISSION_ID}..." >&2
+            xcrun notarytool log "$SUBMISSION_ID" --keychain-profile "$NOTARY_PROFILE" >&2 || true
+        fi
+        exit 1
+    fi
 
     echo "==> [6/7] Stapling & validating notarization ticket + Gatekeeper assessment..."
     xcrun stapler staple "$APP_PATH"

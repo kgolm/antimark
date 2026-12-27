@@ -470,6 +470,7 @@ final class AntiMarkTextView: NSTextView {
 struct MarkdownEditorView: NSViewRepresentable {
     @Binding var text: String
     let fileURL: URL?
+    var isVisible: Bool = true
     let controller: EditorSessionController
     var onScrollPositionChange: (ScrollSyncPosition) -> Void
 
@@ -564,6 +565,7 @@ struct MarkdownEditorView: NSViewRepresentable {
         context.coordinator.applyFoldState(to: textView)
 
         scrollView.documentView = textView
+        scrollView.isHidden = !isVisible
         scrollView.contentView.postsBoundsChangedNotifications = true
         NotificationCenter.default.addObserver(
             context.coordinator,
@@ -580,6 +582,9 @@ struct MarkdownEditorView: NSViewRepresentable {
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         context.coordinator.parent = self
+        if scrollView.isHidden != !isVisible {
+            scrollView.isHidden = !isVisible
+        }
         guard let textView = context.coordinator.textView else { return }
         controller.textView = textView
 
@@ -609,6 +614,9 @@ struct MarkdownEditorView: NSViewRepresentable {
         var isEditingFromUser = false
 
         let foldLayoutDelegate = FoldLayoutManagerDelegate()
+        /// Dedicated undo manager for the Markdown source editor so typing in transient
+        /// window fields (e.g. inline Search/Replace bar) never pollutes the document Undo stack.
+        private let editorUndoManager = UndoManager()
         private let engine = MarkdownEngine()
         private var collapsedUTF16Ranges: [NSRange] = []
         private var lastAppliedCollapsedLines: Set<Int> = []
@@ -639,8 +647,14 @@ struct MarkdownEditorView: NSViewRepresentable {
             self.parent = parent
         }
 
+        func undoManager(for view: NSTextView) -> UndoManager? {
+            editorUndoManager
+        }
+
         func textDidChange(_ notification: Notification) {
             guard let textView = notification.object as? NSTextView else { return }
+            // Never disrupt active IME / dead-key composition (e.g. accented characters, CJK input)
+            guard !textView.hasMarkedText() else { return }
             isEditingFromUser = true
             let updatedText = textView.string
             parent.text = updatedText
@@ -780,6 +794,8 @@ struct MarkdownEditorView: NSViewRepresentable {
         }
 
         func applySyntaxHighlighting(to textView: NSTextView) {
+            // Preserve live IME / dead-key composition ranges untouched
+            guard !textView.hasMarkedText() else { return }
             guard let textStorage = textView.textStorage else { return }
             let source = textView.string
             let fullRange = NSRange(location: 0, length: (source as NSString).length)

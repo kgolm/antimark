@@ -169,8 +169,11 @@ final class OutgoingShareService: NSObject, NSSharingServicePickerDelegate {
     private let pagesExporter: PagesExportAdapter
     private let preferencesStore: ExportPreferencesStore
 
-    private var activePicker: NSSharingServicePicker?
-    private var activeStagedSession: OutgoingShareStagingStore.StagedSession?
+    /// Tracks each active `NSSharingServicePicker` independently by identity so overlapping shares
+    /// never overwrite or leak another picker's staged session.
+    private var activePickerSessions: [ObjectIdentifier: (picker: NSSharingServicePicker, session: OutgoingShareStagingStore.StagedSession?)] = [:]
+
+    var activePickerCountForTesting: Int { activePickerSessions.count }
 
     init(
         stagingStore: OutgoingShareStagingStore = OutgoingShareStagingStore(),
@@ -403,10 +406,16 @@ final class OutgoingShareService: NSObject, NSSharingServicePickerDelegate {
         }
 
         let picker = NSSharingServicePicker(items: package.items)
-        picker.delegate = self
-        activePicker = picker
-        activeStagedSession = package.stagedSession
+        registerPicker(picker, stagedSession: package.stagedSession)
         picker.show(relativeTo: anchorRect, of: targetView, preferredEdge: .minY)
+    }
+
+    func registerPicker(
+        _ picker: NSSharingServicePicker,
+        stagedSession: OutgoingShareStagingStore.StagedSession?
+    ) {
+        picker.delegate = self
+        activePickerSessions[ObjectIdentifier(picker)] = (picker: picker, session: stagedSession)
     }
 
     // MARK: - NSSharingServicePickerDelegate
@@ -416,10 +425,10 @@ final class OutgoingShareService: NSObject, NSSharingServicePickerDelegate {
         didChoose service: NSSharingService?
     ) {
         let didCancel = (service == nil)
+        let pickerKey = ObjectIdentifier(sharingServicePicker)
         MainActor.assumeIsolated {
-            handlePickerCompletion(didCancel: didCancel, stagedSession: activeStagedSession)
-            activePicker = nil
-            activeStagedSession = nil
+            let entry = activePickerSessions.removeValue(forKey: pickerKey)
+            handlePickerCompletion(didCancel: didCancel, stagedSession: entry?.session)
         }
     }
 
@@ -588,11 +597,30 @@ final class OutgoingShareService: NSObject, NSSharingServicePickerDelegate {
 
         let destDir = destinationURL.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: destDir, withIntermediateDirectories: true)
-        if FileManager.default.fileExists(atPath: destinationURL.path) {
-            try FileManager.default.removeItem(at: destinationURL)
+
+        // Stage inside the destination directory first, then replace atomically via `replaceItemAt`
+        // (or `moveItem` for brand-new files) so an I/O failure never destroys an existing destination file.
+        let tempDestURL = destDir.appendingPathComponent(
+            ".\(destinationURL.lastPathComponent).antimark-tmp-\(UUID().uuidString)",
+            isDirectory: false
+        )
+        do {
+            try FileManager.default.copyItem(at: session.fileURL, to: tempDestURL)
+            if FileManager.default.fileExists(atPath: destinationURL.path) {
+                _ = try FileManager.default.replaceItemAt(
+                    destinationURL,
+                    withItemAt: tempDestURL,
+                    backupItemName: nil,
+                    options: [.usingNewMetadataOnly]
+                )
+            } else {
+                try FileManager.default.moveItem(at: tempDestURL, to: destinationURL)
+            }
+            return destinationURL
+        } catch {
+            try? FileManager.default.removeItem(at: tempDestURL)
+            throw error
         }
-        try FileManager.default.copyItem(at: session.fileURL, to: destinationURL)
-        return destinationURL
     }
 
     /// UI workflow for *Save to iCloud Drive…* (with automatic local fallback when iCloud Drive is unavailable).

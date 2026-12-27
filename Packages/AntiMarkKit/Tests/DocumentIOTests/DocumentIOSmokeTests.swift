@@ -1417,6 +1417,14 @@ struct DocumentIOTests {
         let containerTmpMD = URL(fileURLWithPath: "/Users/example/Library/Containers/com.apple.Notes/Data/tmp/export.md")
         #expect(IncomingFileClassifier.classify(fileURL: containerTmpMD) == .openNewDocumentFromFile(containerTmpMD))
 
+        let varFoldersMD = URL(fileURLWithPath: "/var/folders/ab/12345/T/ephemeral-note.md")
+        #expect(IncomingFileClassifier.isEphemeralStagingPath(varFoldersMD.path))
+        #expect(IncomingFileClassifier.classify(fileURL: varFoldersMD) == .openNewDocumentFromFile(varFoldersMD))
+
+        let privateVarFoldersMD = URL(fileURLWithPath: "/private/var/folders/ab/12345/T/ephemeral-note.md")
+        #expect(IncomingFileClassifier.isEphemeralStagingPath(privateVarFoldersMD.path))
+        #expect(IncomingFileClassifier.classify(fileURL: privateVarFoldersMD) == .openNewDocumentFromFile(privateVarFoldersMD))
+
         let pdfURL = base.appendingPathComponent("Specs.pdf")
         #expect(IncomingFileClassifier.classify(fileURL: pdfURL) == .importDirectlyViaPDFKit(pdfURL))
 
