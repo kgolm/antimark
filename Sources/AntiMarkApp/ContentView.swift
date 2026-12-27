@@ -7,6 +7,17 @@ struct ContentView: View {
 
     @State private var controller = EditorSessionController()
     @State private var isShowingFrontmatterPopover = false
+    @State private var splitRatio: CGFloat = 0.5
+    @State private var dragStartRatio: CGFloat?
+    @State private var isHoveringDivider = false
+
+    private var isEditorVisible: Bool {
+        controller.paneMode == .editorOnly || controller.paneMode == .split
+    }
+
+    private var isPreviewVisible: Bool {
+        controller.paneMode == .previewOnly || controller.paneMode == .split
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -135,37 +146,109 @@ struct ContentView: View {
             Text(controller.alertMessage ?? "")
         }
         .onAppear {
-            controller.updateMetadata(text: document.text, fileURL: fileURL)
+            controller.updateTextMetadata(text: document.text)
+            controller.refreshAttachmentCount(for: fileURL)
         }
         .onChange(of: document.text) { _, newValue in
-            controller.updateMetadata(text: newValue, fileURL: fileURL)
+            controller.updateTextMetadata(text: newValue)
         }
         .onChange(of: fileURL) { _, newURL in
-            controller.updateMetadata(text: document.text, fileURL: newURL)
+            controller.refreshAttachmentCount(for: newURL)
+        }
+        .onChange(of: controller.paneMode) { oldMode, newMode in
+            controller.handlePaneModeTransition(from: oldMode, to: newMode)
         }
     }
 
-    @ViewBuilder
     private var paneContent: some View {
-        switch controller.paneMode {
-        case .editorOnly:
-            editorPane
-        case .previewOnly:
-            previewPane
-        case .split:
-            HSplitView {
+        GeometryReader { proxy in
+            let totalWidth = max(proxy.size.width, 1)
+            let totalHeight = max(proxy.size.height, 1)
+            let showEditor = isEditorVisible
+            let showPreview = isPreviewVisible
+            let isSplit = showEditor && showPreview
+            let dividerWidth: CGFloat = 1
+            let minPaneWidth: CGFloat = min(280, max(120, (totalWidth - dividerWidth) / 2))
+            let rawEditorWidth = floor((totalWidth - dividerWidth) * splitRatio)
+            let clampedEditorWidth = min(max(rawEditorWidth, minPaneWidth), max(minPaneWidth, totalWidth - dividerWidth - minPaneWidth))
+            let editorWidth = isSplit ? clampedEditorWidth : totalWidth
+            let previewWidth = isSplit ? max(1, totalWidth - dividerWidth - editorWidth) : totalWidth
+
+            // Keep both `editorPane` (`NSTextView`/`NSScrollView`) and `previewPane` (`WKWebView`)
+            // permanently mounted with stable structural identity so switching Split <-> Editor <-> Preview
+            // never destroys the Undo/Redo stack, selection, scroll position, or Search/Jump targets.
+            ZStack(alignment: .leading) {
                 editorPane
-                    .frame(minWidth: 280, maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(width: editorWidth, height: totalHeight)
+                    .opacity(showEditor ? 1 : 0)
+                    .allowsHitTesting(showEditor)
+                    .accessibilityHidden(!showEditor)
+                    .zIndex(showEditor ? 1 : 0)
+
+                if isSplit {
+                    splitDivider(totalWidth: totalWidth, dividerWidth: dividerWidth, height: totalHeight)
+                        .offset(x: editorWidth - 3)
+                        .zIndex(3)
+                }
+
                 previewPane
-                    .frame(minWidth: 280, maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(width: previewWidth, height: totalHeight)
+                    .offset(x: isSplit ? editorWidth + dividerWidth : 0)
+                    .opacity(showPreview ? 1 : 0)
+                    .allowsHitTesting(showPreview)
+                    .accessibilityHidden(!showPreview)
+                    .zIndex(showPreview ? (isSplit ? 1 : 2) : 0)
+            }
+            .frame(width: totalWidth, height: totalHeight, alignment: .leading)
+        }
+    }
+
+    private func splitDivider(totalWidth: CGFloat, dividerWidth: CGFloat, height: CGFloat) -> some View {
+        ZStack {
+            Rectangle()
+                .fill(Color(nsColor: .separatorColor))
+                .frame(width: dividerWidth, height: height)
+        }
+        .frame(width: 7, height: height)
+        .contentShape(Rectangle())
+        .onHover { hovering in
+            if hovering && !isHoveringDivider {
+                isHoveringDivider = true
+                NSCursor.resizeLeftRight.push()
+            } else if !hovering && isHoveringDivider {
+                isHoveringDivider = false
+                NSCursor.pop()
             }
         }
+        .onDisappear {
+            if isHoveringDivider {
+                isHoveringDivider = false
+                NSCursor.pop()
+            }
+        }
+        .gesture(
+            DragGesture(minimumDistance: 1)
+                .onChanged { value in
+                    let base = dragStartRatio ?? splitRatio
+                    if dragStartRatio == nil {
+                        dragStartRatio = base
+                    }
+                    let usableWidth = max(totalWidth - dividerWidth, 1)
+                    let minFraction = min(0.45, 280 / usableWidth)
+                    let proposed = base + (value.translation.width / usableWidth)
+                    splitRatio = min(max(proposed, minFraction), 1 - minFraction)
+                }
+                .onEnded { _ in
+                    dragStartRatio = nil
+                }
+        )
     }
 
     private var editorPane: some View {
         MarkdownEditorView(
             text: $document.text,
             fileURL: fileURL,
+            isVisible: isEditorVisible,
             controller: controller,
             onScrollPositionChange: { position in
                 controller.editorScrollPosition = position
@@ -179,6 +262,7 @@ struct ContentView: View {
             documentURL: fileURL,
             scrollPosition: controller.editorScrollPosition,
             collapsedStartLines: controller.collapsedFoldLines,
+            isVisible: isPreviewVisible,
             onToggleCheckbox: { index in
                 controller.toggleCheckbox(at: index, documentText: $document.text)
             },

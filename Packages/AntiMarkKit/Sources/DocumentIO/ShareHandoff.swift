@@ -112,13 +112,17 @@ public enum IncomingFileClassifier {
         return .unsupported(fileExtension: ext, filename: filename)
     }
 
-    /// Detects paths inside AntiMark's own handoff folder or another sandboxed app's container `Data/tmp`.
+    /// Detects paths inside AntiMark's own handoff folder, another sandboxed app's container `Data/tmp`,
+    /// or macOS per-user ephemeral temp folders (`/var/folders/...`, `/private/var/folders/...`).
     public static func isEphemeralStagingPath(_ path: String) -> Bool {
         let normalized = URL(fileURLWithPath: path).standardizedFileURL.path
         if normalized.contains("/\(ShareHandoffStore.stagingDirectoryName)/") {
             return true
         }
         if normalized.contains("/Library/Containers/") && normalized.contains("/Data/tmp/") {
+            return true
+        }
+        if normalized.hasPrefix("/var/folders/") || normalized.hasPrefix("/private/var/folders/") {
             return true
         }
         return false

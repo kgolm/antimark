@@ -49,17 +49,59 @@ final class AntiMarkUITests: XCTestCase {
         XCTAssertTrue(paneModeText.waitForExistence(timeout: 3))
         XCTAssertEqual(paneModeText.value as? String, "Split")
 
+        // Verify live WKWebView preview actually renders the typed document content
+        let renderedPreviewText = preview.staticTexts.matching(
+            NSPredicate(format: "value CONTAINS[c] 'Heading Line' OR label CONTAINS[c] 'Heading Line'")
+        ).firstMatch
+        XCTAssertTrue(
+            renderedPreviewText.waitForExistence(timeout: 6),
+            "Live WKWebView preview must render typed Markdown content ('Heading Line')"
+        )
+
         // Switch to Editor Only (⌃⌘1), Preview Only (⌃⌘3), and back to Split (⌃⌘2)
+        // and verify NSTextView + Undo stack survive every pane transition intact!
+        let textBeforeModeSwitch = (editor.value as? String) ?? ""
+        XCTAssertTrue(textBeforeModeSwitch.contains("- [x] Heading Line"))
+
         app.typeKey("1", modifierFlags: [.control, .command])
         XCTAssertEqual(paneModeText.value as? String, "Editor")
 
         app.typeKey("3", modifierFlags: [.control, .command])
         XCTAssertEqual(paneModeText.value as? String, "Preview")
         XCTAssertTrue(preview.waitForExistence(timeout: 3))
+        XCTAssertTrue(renderedPreviewText.waitForExistence(timeout: 5), "Preview-only mode must display rendered HTML text")
 
-        app.typeKey("2", modifierFlags: [.control, .command])
-        XCTAssertEqual(paneModeText.value as? String, "Split")
-        XCTAssertTrue(editor.waitForExistence(timeout: 3))
+        // Hard assertion: triggering ⌘F from Preview Only must auto-switch to Split, reveal Search bar & editor, and match text
+        app.typeKey("f", modifierFlags: [.command])
+        let previewSearchField = window.textFields["searchQueryField"].firstMatch
+        XCTAssertTrue(previewSearchField.waitForExistence(timeout: 4), "⌘F in Preview Only must open inline Search bar")
+        XCTAssertEqual(paneModeText.value as? String, "Split", "⌘F in Preview Only must auto-switch back to Split mode")
+        XCTAssertTrue(editor.waitForExistence(timeout: 4), "⌘F in Preview Only must reveal the mounted editor")
+        previewSearchField.click()
+        app.typeKey("a", modifierFlags: [.command])
+        previewSearchField.typeText("Heading")
+        let searchCounter = window.staticTexts["searchMatchCounter"].firstMatch
+        XCTAssertTrue(searchCounter.waitForExistence(timeout: 4), "Search bar must display match counter")
+        let statusVal = (searchCounter.value as? String) ?? searchCounter.label
+        XCTAssertTrue(statusVal.contains("1"), "Search from Preview Only must locate 'Heading' in editor (got: \(statusVal))")
+        app.typeKey(.escape, modifierFlags: [])
+
+        // Hard assertion: Undo (⌘Z) after Split -> Editor -> Preview -> Split must revert `- [x]` back to `- [ ]`
+        editor.click()
+        app.typeKey("z", modifierFlags: [.command])
+        let textAfterUndo = (editor.value as? String) ?? ""
+        XCTAssertNotEqual(
+            textAfterUndo,
+            textBeforeModeSwitch,
+            "⌘Z after pane mode switches must undo the prior edit (proving NSTextView and Undo stack were preserved)"
+        )
+        XCTAssertTrue(
+            textAfterUndo.contains("- [ ] Heading Line"),
+            "Undo after mode switches should revert checkbox toggle back to '- [ ] Heading Line' (got: \(textAfterUndo))"
+        )
+        // Redo (⇧⌘Z) restores the exact state cleanly
+        app.typeKey("z", modifierFlags: [.shift, .command])
+        XCTAssertEqual((editor.value as? String) ?? "", textBeforeModeSwitch, "⇧⌘Z must redo cleanly after Undo")
 
         // Verify File menu places AntiMark's single "Save As…" directly below "Save" (and Duplicate below it)
         let fileMenuBarItem = app.menuBars.menuBarItems["File"]

@@ -140,9 +140,15 @@ struct SearchReplaceBarView: View {
         .accessibilityIdentifier("searchReplaceBar")
         .onAppear {
             focusedField = .search
+            DispatchQueue.main.async {
+                focusedField = .search
+            }
         }
         .onChange(of: controller.searchFocusToken) { _, _ in
             focusedField = .search
+            DispatchQueue.main.async {
+                focusedField = .search
+            }
         }
         .onChange(of: controller.searchPattern) { _, _ in
             controller.refreshSearchMatches(selectFirstIfNeeded: true)
