@@ -28,8 +28,8 @@ pick_simulator() {
     exit 1
 }
 
-IPHONE_DEVICE="${ANTIMARK_IPHONE_SIM:-$(pick_simulator "iPhone" "iPhone 18 Pro Max" "iPhone 18 Pro" "iPhone 17 Pro" "iPhone 16 Pro")}"
-IPAD_DEVICE="${ANTIMARK_IPAD_SIM:-$(pick_simulator "iPad" "iPad Pro 13-inch (M5)" "iPad Pro 11-inch (M5)" "iPad Air 13-inch (M3)")}"
+IPHONE_DEVICE="${ANTIMARK_IPHONE_SIM:-$(pick_simulator "iPhone" "iPhone 17e" "iPhone 17" "iPhone 18 Pro" "iPhone 18 Pro Max")}"
+IPAD_DEVICE="${ANTIMARK_IPAD_SIM:-$(pick_simulator "iPad" "iPad Pro 13-inch (M5)" "iPad Pro 11-inch (M5)" "iPad Air 13-inch (M4)")}"
 
 slugify() {
     printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//'

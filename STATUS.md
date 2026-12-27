@@ -5,7 +5,7 @@
 - **App-Version:** macOS `AntiMark` & `AntiMarkShareExtension`: `1.7.0` (Build `8`, Release-Build unter `/Applications/AntiMark.app`); iOS/iPadOS `AntiMarkiOS`: `2.0.0` (Build `1`, Bundle-ID `de.antimark.ios`)
 - **Build- / Teststatus:**
   - `./scripts/verify.sh`: **GRÜN** (4 Gates, 0 eigene Warnings/Errors)
-  - `./scripts/verify-ios-ui.sh`: **GRÜN** (`AntiMarkiOSUITests` headless auf **iPhone 18 Pro Max** mit 7 Screenshots + **iPad Pro 13-inch (M5)** mit 8 Screenshots unter `/tmp/antimark-ios-screenshots/`)
+  - `./scripts/verify-ios-ui.sh`: **GRÜN** (`AntiMarkiOSUITests` headless auf **iPhone 17e** mit 7 Screenshots + **iPad Pro 13-inch (M5)** mit 8 Screenshots unter `/tmp/antimark-ios-screenshots/`)
   - `swift test --package-path Packages/AntiMarkKit`: **GRÜN** (`CoreMarkdownTests` 32/32; `DocumentIOTests` 28/28 inkl. `V20-M1-3`)
   - `AntiMarkKit` iOS 26 Simulator SDK (`build-for-testing`): **GRÜN** (`CoreMarkdown`, `DocumentIO`, `CoreMarkdownTests`, `DocumentIOTests`)
   - `AntiMarkiOS` iOS 26 Simulator App & Tests (`build-for-testing` in `verify.sh` + Live-Run auf `iPad Pro 13-inch (M5)` & `iPhone 18 Pro Max`): **GRÜN** (`AntiMarkiOSTests` 10/10 + `AntiMarkiOSUITests` 2/2 Geräte-Matrix)
