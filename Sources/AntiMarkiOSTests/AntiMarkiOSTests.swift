@@ -113,6 +113,65 @@ final class AntiMarkiOSTests: XCTestCase {
         XCTAssertFalse(controller.frontmatterDiagnostics.isEmpty)
     }
 
+    func testAdaptiveToolbarLayoutPreventsCompactOverflowAndMovesUndoToAccessoryBar() {
+        let compactLayout = iOSEditorToolbarLayout(isCompact: true)
+        XCTAssertTrue(compactLayout.showsCompactModeBar)
+        XCTAssertFalse(compactLayout.showsPrincipalModePicker, "iPhone compact nav bar must not place a segmented picker in .principal alongside the document title.")
+        XCTAssertFalse(compactLayout.showsTopBarUndoRedo, "iPhone compact nav bar must not crowd top bar with Undo/Redo buttons.")
+        XCTAssertTrue(compactLayout.showsKeyboardAccessoryToolbar)
+        XCTAssertEqual(compactLayout.availablePaneModes, [.editorOnly, .previewOnly])
+        XCTAssertEqual(compactLayout.effectivePaneMode(for: .split), .editorOnly)
+
+        let regularLayout = iOSEditorToolbarLayout(isCompact: false)
+        XCTAssertFalse(regularLayout.showsCompactModeBar)
+        XCTAssertTrue(regularLayout.showsPrincipalModePicker)
+        XCTAssertTrue(regularLayout.showsTopBarUndoRedo)
+        XCTAssertFalse(regularLayout.showsKeyboardAccessoryToolbar)
+        XCTAssertEqual(regularLayout.availablePaneModes, [.editorOnly, .split, .previewOnly])
+        XCTAssertEqual(regularLayout.effectivePaneMode(for: .split), .split)
+    }
+
+    func testKeyboardAccessoryToolbarTogglesWithCompactModeAndUndoState() {
+        var didUndo = false
+        var didRedo = false
+        var lastCommand: MarkdownFormattingCommand?
+        var didDismiss = false
+
+        let accessory = iOSKeyboardAccessoryToolbar(
+            onUndo: { didUndo = true },
+            onRedo: { didRedo = true },
+            onFormat: { lastCommand = $0 },
+            onDismiss: { didDismiss = true }
+        )
+        XCTAssertFalse(accessory.undoButton.isEnabled)
+        XCTAssertFalse(accessory.redoButton.isEnabled)
+
+        accessory.updateUndoState(canUndo: true, canRedo: true)
+        XCTAssertTrue(accessory.undoButton.isEnabled)
+        XCTAssertTrue(accessory.redoButton.isEnabled)
+        XCTAssertGreaterThanOrEqual(accessory.items?.count ?? 0, 8)
+        XCTAssertFalse(didUndo || didRedo || didDismiss || lastCommand != nil)
+
+        // Verify coordinator attaches inputAccessoryView only when compact keyboard bar is enabled
+        var text = "Hello"
+        let binding = Binding(get: { text }, set: { text = $0 })
+        let controller = iOSEditorSessionController()
+        let view = iOSMarkdownEditorView(
+            text: binding,
+            isSyntaxHighlightingEnabled: true,
+            showsKeyboardAccessoryToolbar: true,
+            controller: controller
+        )
+        let coordinator = view.makeCoordinator()
+        let textView = UITextView(usingTextLayoutManager: false)
+
+        coordinator.configureKeyboardAccessory(for: textView, enabled: true)
+        XCTAssertTrue(textView.inputAccessoryView is iOSKeyboardAccessoryToolbar)
+
+        coordinator.configureKeyboardAccessory(for: textView, enabled: false)
+        XCTAssertNil(textView.inputAccessoryView)
+    }
+
     // MARK: - Outgoing Share Service (Real Artifacts + Negative Assertions)
 
     func testOutgoingShareMarkdownTextAndFile() async throws {

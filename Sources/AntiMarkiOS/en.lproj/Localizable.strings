@@ -5,6 +5,7 @@
 "toolbar.viewMode" = "View Mode";
 "toolbar.undo" = "Undo";
 "toolbar.redo" = "Redo";
+"toolbar.format" = "Format";
 "toolbar.bold" = "Bold";
 "toolbar.italic" = "Italic";
 "toolbar.heading" = "Heading (H2)";
@@ -12,6 +13,7 @@
 "toolbar.link" = "Link";
 "toolbar.syntaxHighlighting" = "Syntax Highlighting";
 "toolbar.share" = "Share";
+"toolbar.done" = "Done";
 
 /* Share Formats */
 "share.markdownText" = "Markdown (Text)";

@@ -117,6 +117,11 @@ final class iOSEditorSessionController {
         refreshUndoState()
     }
 
+    /// Resigns first responder so keyboard and transient menus dismiss cleanly before leaving the editor.
+    func dismissKeyboard() {
+        textView?.resignFirstResponder()
+    }
+
     private func applyProgrammaticEdit(_ edit: TextEditResult, to documentText: inout String) {
         guard let textView else {
             documentText = edit.text

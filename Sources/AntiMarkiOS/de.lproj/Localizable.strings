@@ -5,6 +5,7 @@
 "toolbar.viewMode" = "Ansicht";
 "toolbar.undo" = "Widerrufen";
 "toolbar.redo" = "Wiederholen";
+"toolbar.format" = "Formatieren";
 "toolbar.bold" = "Fett";
 "toolbar.italic" = "Kursiv";
 "toolbar.heading" = "Überschrift (H2)";
@@ -12,6 +13,7 @@
 "toolbar.link" = "Link";
 "toolbar.syntaxHighlighting" = "Syntax-Hervorhebung";
 "toolbar.share" = "Teilen";
+"toolbar.done" = "Fertig";
 
 /* Share Formats */
 "share.markdownText" = "Markdown (Text)";

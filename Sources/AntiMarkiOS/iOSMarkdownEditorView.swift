@@ -148,12 +148,92 @@ enum iOSSyntaxHighlightApplier {
     }
 }
 
+/// Compact keyboard accessory toolbar for iPhone providing quick Undo/Redo and Markdown formatting
+/// without crowding the top navigation bar.
+@MainActor
+final class iOSKeyboardAccessoryToolbar: UIToolbar {
+    let undoButton: UIBarButtonItem
+    let redoButton: UIBarButtonItem
+
+    init(
+        onUndo: @escaping @MainActor () -> Void,
+        onRedo: @escaping @MainActor () -> Void,
+        onFormat: @escaping @MainActor (MarkdownFormattingCommand) -> Void,
+        onDismiss: @escaping @MainActor () -> Void
+    ) {
+        self.undoButton = UIBarButtonItem(
+            image: UIImage(systemName: "arrow.uturn.backward"),
+            primaryAction: UIAction(title: iOSL10n.string("toolbar.undo")) { _ in onUndo() }
+        )
+        self.redoButton = UIBarButtonItem(
+            image: UIImage(systemName: "arrow.uturn.forward"),
+            primaryAction: UIAction(title: iOSL10n.string("toolbar.redo")) { _ in onRedo() }
+        )
+        super.init(frame: CGRect(x: 0, y: 0, width: 320, height: 44))
+        autoresizingMask = [.flexibleWidth]
+        accessibilityIdentifier = "iosKeyboardAccessoryToolbar"
+
+        undoButton.accessibilityLabel = iOSL10n.string("toolbar.undo")
+        redoButton.accessibilityLabel = iOSL10n.string("toolbar.redo")
+
+        let boldButton = UIBarButtonItem(
+            image: UIImage(systemName: "bold"),
+            primaryAction: UIAction(title: iOSL10n.string("toolbar.bold")) { _ in onFormat(.bold) }
+        )
+        let italicButton = UIBarButtonItem(
+            image: UIImage(systemName: "italic"),
+            primaryAction: UIAction(title: iOSL10n.string("toolbar.italic")) { _ in onFormat(.italic) }
+        )
+        let headingButton = UIBarButtonItem(
+            image: UIImage(systemName: "textformat.size"),
+            primaryAction: UIAction(title: iOSL10n.string("toolbar.heading")) { _ in onFormat(.heading2) }
+        )
+        let checklistButton = UIBarButtonItem(
+            image: UIImage(systemName: "checklist"),
+            primaryAction: UIAction(title: iOSL10n.string("toolbar.checklist")) { _ in onFormat(.checklist) }
+        )
+        let linkButton = UIBarButtonItem(
+            image: UIImage(systemName: "link"),
+            primaryAction: UIAction(title: iOSL10n.string("toolbar.link")) { _ in onFormat(.link(url: nil)) }
+        )
+        let dismissButton = UIBarButtonItem(
+            image: UIImage(systemName: "keyboard.chevron.compact.down"),
+            primaryAction: UIAction(title: iOSL10n.string("toolbar.done")) { _ in onDismiss() }
+        )
+
+        items = [
+            undoButton,
+            redoButton,
+            UIBarButtonItem(barButtonSystemItem: .flexibleSpace, target: nil, action: nil),
+            boldButton,
+            italicButton,
+            headingButton,
+            checklistButton,
+            linkButton,
+            UIBarButtonItem(barButtonSystemItem: .flexibleSpace, target: nil, action: nil),
+            dismissButton
+        ]
+        updateUndoState(canUndo: false, canRedo: false)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    func updateUndoState(canUndo: Bool, canRedo: Bool) {
+        undoButton.isEnabled = canUndo
+        redoButton.isEnabled = canRedo
+    }
+}
+
 /// Lossless `UITextView`-backed Markdown source editor for iPadOS and iOS.
 /// Disables smart quotes, smart dashes, and autocorrection so Markdown, YAML frontmatter,
 /// and XML prompt tags are never corrupted.
 struct iOSMarkdownEditorView: UIViewRepresentable {
     @Binding var text: String
     let isSyntaxHighlightingEnabled: Bool
+    let showsKeyboardAccessoryToolbar: Bool
     let controller: iOSEditorSessionController
 
     func makeCoordinator() -> Coordinator {
@@ -182,6 +262,7 @@ struct iOSMarkdownEditorView: UIViewRepresentable {
         textView.text = text
 
         controller.textView = textView
+        context.coordinator.configureKeyboardAccessory(for: textView, enabled: showsKeyboardAccessoryToolbar)
         iOSSyntaxHighlightApplier.apply(to: textView, enabled: isSyntaxHighlightingEnabled)
         controller.updateMetadata(for: text)
 
@@ -194,6 +275,7 @@ struct iOSMarkdownEditorView: UIViewRepresentable {
         if controller.textView !== textView {
             controller.textView = textView
         }
+        context.coordinator.configureKeyboardAccessory(for: textView, enabled: showsKeyboardAccessoryToolbar)
 
         let textChanged = textView.text != text
         let highlightToggleChanged = context.coordinator.lastHighlightingEnabled != isSyntaxHighlightingEnabled
@@ -211,6 +293,7 @@ struct iOSMarkdownEditorView: UIViewRepresentable {
             iOSSyntaxHighlightApplier.apply(to: textView, enabled: isSyntaxHighlightingEnabled)
         }
 
+        context.coordinator.syncAccessoryUndoState(for: textView)
         context.coordinator.lastHighlightingEnabled = isSyntaxHighlightingEnabled
     }
 
@@ -219,10 +302,60 @@ struct iOSMarkdownEditorView: UIViewRepresentable {
         var parent: iOSMarkdownEditorView
         var isUpdatingFromDelegate = false
         var lastHighlightingEnabled: Bool = true
+        private var accessoryToolbar: iOSKeyboardAccessoryToolbar?
         private var highlightTask: Task<Void, Never>?
 
         init(parent: iOSMarkdownEditorView) {
             self.parent = parent
+        }
+
+        func configureKeyboardAccessory(for textView: UITextView, enabled: Bool) {
+            if enabled {
+                if accessoryToolbar == nil {
+                    let toolbar = iOSKeyboardAccessoryToolbar(
+                        onUndo: { [weak self] in
+                            self?.parent.controller.undo()
+                            if let tv = self?.parent.controller.textView {
+                                self?.syncAccessoryUndoState(for: tv)
+                            }
+                        },
+                        onRedo: { [weak self] in
+                            self?.parent.controller.redo()
+                            if let tv = self?.parent.controller.textView {
+                                self?.syncAccessoryUndoState(for: tv)
+                            }
+                        },
+                        onFormat: { [weak self] command in
+                            guard let self else { return }
+                            var mutableText = self.parent.text
+                            self.parent.controller.applyFormatting(command, documentText: &mutableText)
+                            self.parent.text = mutableText
+                            if let tv = self.parent.controller.textView {
+                                self.syncAccessoryUndoState(for: tv)
+                            }
+                        },
+                        onDismiss: { [weak self] in
+                            self?.parent.controller.dismissKeyboard()
+                        }
+                    )
+                    accessoryToolbar = toolbar
+                }
+                if textView.inputAccessoryView !== accessoryToolbar {
+                    textView.inputAccessoryView = accessoryToolbar
+                    textView.reloadInputViews()
+                }
+                syncAccessoryUndoState(for: textView)
+            } else if textView.inputAccessoryView != nil {
+                textView.inputAccessoryView = nil
+                textView.reloadInputViews()
+            }
+        }
+
+        func syncAccessoryUndoState(for textView: UITextView) {
+            accessoryToolbar?.updateUndoState(
+                canUndo: textView.undoManager?.canUndo ?? false,
+                canRedo: textView.undoManager?.canRedo ?? false
+            )
         }
 
         func textViewDidChange(_ textView: UITextView) {
@@ -231,6 +364,7 @@ struct iOSMarkdownEditorView: UIViewRepresentable {
             let currentText = textView.text ?? ""
             parent.text = currentText
             parent.controller.updateMetadata(for: currentText)
+            syncAccessoryUndoState(for: textView)
             isUpdatingFromDelegate = false
 
             highlightTask?.cancel()
@@ -244,6 +378,7 @@ struct iOSMarkdownEditorView: UIViewRepresentable {
 
         func textViewDidChangeSelection(_ textView: UITextView) {
             parent.controller.refreshUndoState()
+            syncAccessoryUndoState(for: textView)
         }
     }
 }

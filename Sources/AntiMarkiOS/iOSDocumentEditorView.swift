@@ -1,6 +1,33 @@
 import CoreMarkdown
 import SwiftUI
 
+/// Describes the adaptive toolbar & switcher placement for compact (iPhone) vs. regular (iPadOS) widths.
+/// Keeps the iPhone navigation bar free of `.principal` / `.topBarLeading` crowding so `DocumentGroup`'s
+/// system title & Rename menu stay unobstructed and `Editor | Preview` (`Editor | Vorschau`) never truncates.
+struct iOSEditorToolbarLayout: Equatable, Sendable {
+    let isCompact: Bool
+
+    var availablePaneModes: [iOSPaneMode] {
+        isCompact ? [.editorOnly, .previewOnly] : [.editorOnly, .split, .previewOnly]
+    }
+
+    /// On iPhone (compact), the segmented `Editor | Preview` switcher sits in a dedicated full-width bar
+    /// below the navigation bar; on iPadOS (regular), it sits cleanly centered in `.principal`.
+    var showsCompactModeBar: Bool { isCompact }
+    var showsPrincipalModePicker: Bool { !isCompact }
+
+    /// On iPhone (compact), Undo/Redo live in the keyboard accessory bar + Format menu instead of the nav bar.
+    var showsTopBarUndoRedo: Bool { !isCompact }
+    var showsKeyboardAccessoryToolbar: Bool { isCompact }
+
+    func effectivePaneMode(for requested: iOSPaneMode) -> iOSPaneMode {
+        if isCompact && requested == .split {
+            return .editorOnly
+        }
+        return requested
+    }
+}
+
 /// Adaptive document editor view for iPadOS (Split View by default) and iPhone (Editor / Preview toggle).
 struct iOSDocumentEditorView: View {
     @Binding var document: MarkdownDocument
@@ -11,57 +38,56 @@ struct iOSDocumentEditorView: View {
     @State private var showYAMLDiagnosticsPopover = false
     @State private var hasAppliedInitialSizeClass = false
 
-    private var availablePaneModes: [iOSPaneMode] {
-        horizontalSizeClass == .compact
-            ? [.editorOnly, .previewOnly]
-            : [.editorOnly, .split, .previewOnly]
-    }
-
-    private var effectivePaneMode: iOSPaneMode {
-        if horizontalSizeClass == .compact && controller.paneMode == .split {
-            return .editorOnly
-        }
-        return controller.paneMode
+    private var layout: iOSEditorToolbarLayout {
+        iOSEditorToolbarLayout(isCompact: horizontalSizeClass == .compact)
     }
 
     var body: some View {
         VStack(spacing: 0) {
+            if layout.showsCompactModeBar {
+                compactModeBar
+                Divider()
+            }
             contentArea
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             Divider()
             statusBar
         }
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarRole(.editor)
         .toolbar {
-            ToolbarItemGroup(placement: .principal) {
-                Picker(iOSL10n.string("toolbar.viewMode"), selection: $controller.paneMode) {
-                    ForEach(availablePaneModes) { mode in
-                        Text(mode.localizedTitle).tag(mode)
+            if layout.showsPrincipalModePicker {
+                ToolbarItem(placement: .principal) {
+                    Picker(iOSL10n.string("toolbar.viewMode"), selection: $controller.paneMode) {
+                        ForEach(layout.availablePaneModes) { mode in
+                            Text(mode.localizedTitle).tag(mode)
+                        }
                     }
+                    .pickerStyle(.segmented)
+                    .frame(width: 260)
+                    .accessibilityIdentifier("iosPaneModePicker")
                 }
-                .pickerStyle(.segmented)
-                .frame(maxWidth: horizontalSizeClass == .compact ? 180 : 260)
-                .accessibilityIdentifier("iosPaneModePicker")
-            }
-
-            ToolbarItemGroup(placement: .topBarLeading) {
-                Button {
-                    controller.undo()
-                } label: {
-                    Label(iOSL10n.string("toolbar.undo"), systemImage: "arrow.uturn.backward")
-                }
-                .disabled(!controller.canUndo)
-                .keyboardShortcut("z", modifiers: .command)
-
-                Button {
-                    controller.redo()
-                } label: {
-                    Label(iOSL10n.string("toolbar.redo"), systemImage: "arrow.uturn.forward")
-                }
-                .disabled(!controller.canRedo)
-                .keyboardShortcut("z", modifiers: [.command, .shift])
             }
 
             ToolbarItemGroup(placement: .topBarTrailing) {
+                if layout.showsTopBarUndoRedo {
+                    Button {
+                        controller.undo()
+                    } label: {
+                        Label(iOSL10n.string("toolbar.undo"), systemImage: "arrow.uturn.backward")
+                    }
+                    .disabled(!controller.canUndo)
+                    .keyboardShortcut("z", modifiers: .command)
+
+                    Button {
+                        controller.redo()
+                    } label: {
+                        Label(iOSL10n.string("toolbar.redo"), systemImage: "arrow.uturn.forward")
+                    }
+                    .disabled(!controller.canRedo)
+                    .keyboardShortcut("z", modifiers: [.command, .shift])
+                }
+
                 formattingMenu
                 shareMenu
             }
@@ -69,9 +95,13 @@ struct iOSDocumentEditorView: View {
         .onAppear {
             if !hasAppliedInitialSizeClass {
                 hasAppliedInitialSizeClass = true
-                controller.paneMode = (horizontalSizeClass == .compact) ? .editorOnly : .split
+                controller.paneMode = layout.isCompact ? .editorOnly : .split
             }
             controller.updateMetadata(for: document.text)
+        }
+        .onDisappear {
+            showYAMLDiagnosticsPopover = false
+            controller.dismissKeyboard()
         }
         .onChange(of: horizontalSizeClass) { _, newClass in
             if newClass == .compact && controller.paneMode == .split {
@@ -93,9 +123,22 @@ struct iOSDocumentEditorView: View {
         }
     }
 
+    private var compactModeBar: some View {
+        Picker(iOSL10n.string("toolbar.viewMode"), selection: $controller.paneMode) {
+            ForEach(layout.availablePaneModes) { mode in
+                Text(mode.localizedTitle).tag(mode)
+            }
+        }
+        .pickerStyle(.segmented)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(.bar)
+        .accessibilityIdentifier("iosPaneModePicker")
+    }
+
     @ViewBuilder
     private var contentArea: some View {
-        switch effectivePaneMode {
+        switch layout.effectivePaneMode(for: controller.paneMode) {
         case .editorOnly:
             editorPane
         case .previewOnly:
@@ -115,6 +158,7 @@ struct iOSDocumentEditorView: View {
         iOSMarkdownEditorView(
             text: $document.text,
             isSyntaxHighlightingEnabled: controller.isSyntaxHighlightingEnabled,
+            showsKeyboardAccessoryToolbar: layout.showsKeyboardAccessoryToolbar,
             controller: controller
         )
     }
@@ -131,6 +175,24 @@ struct iOSDocumentEditorView: View {
 
     private var formattingMenu: some View {
         Menu {
+            if !layout.showsTopBarUndoRedo {
+                Button {
+                    controller.undo()
+                } label: {
+                    Label(iOSL10n.string("toolbar.undo"), systemImage: "arrow.uturn.backward")
+                }
+                .disabled(!controller.canUndo)
+
+                Button {
+                    controller.redo()
+                } label: {
+                    Label(iOSL10n.string("toolbar.redo"), systemImage: "arrow.uturn.forward")
+                }
+                .disabled(!controller.canRedo)
+
+                Divider()
+            }
+
             Button {
                 controller.applyFormatting(.bold, documentText: &document.text)
             } label: {
@@ -170,7 +232,7 @@ struct iOSDocumentEditorView: View {
                 Label(iOSL10n.string("toolbar.syntaxHighlighting"), systemImage: "paintbrush")
             }
         } label: {
-            Label(iOSL10n.string("toolbar.bold"), systemImage: "textformat")
+            Label(iOSL10n.string("toolbar.format"), systemImage: "textformat")
         }
     }
 

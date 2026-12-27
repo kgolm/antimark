@@ -7,9 +7,9 @@
   - `./scripts/verify.sh`: **GRÜN** (4 Gates, 0 eigene Warnings/Errors)
   - `swift test --package-path Packages/AntiMarkKit`: **GRÜN** (`CoreMarkdownTests` 32/32; `DocumentIOTests` 28/28 inkl. `V20-M1-3`)
   - `AntiMarkKit` iOS 26 Simulator SDK (`build-for-testing`): **GRÜN** (`CoreMarkdown`, `DocumentIO`, `CoreMarkdownTests`, `DocumentIOTests`)
-  - `AntiMarkiOS` iOS 26 Simulator App & Tests (`build-for-testing` in `verify.sh` + Live-Run auf `iPad Pro 13-inch (M5)`): **GRÜN** (`AntiMarkiOSTests` 8/8 inkl. nativem PDFKit-Check, Rich-Text-Frontmatter-Filter, Agent-XML & EN/DE-Parity)
+  - `AntiMarkiOS` iOS 26 Simulator App & Tests (`build-for-testing` in `verify.sh` + Live-Run auf `iPad Pro 13-inch (M5)` & `iPhone 18 Pro Max`): **GRÜN** (`AntiMarkiOSTests` 10/10 inkl. kompaktem iPhone-Toolbar-Layout, Keyboard-Accessory-Bar, nativem PDFKit-Check, Rich-Text-Frontmatter-Filter, Agent-XML & EN/DE-Parity)
   - `xcodebuild test` (macOS): **GRÜN** (`AntiMarkTests` 32/32; `AntiMarkUITests` 2/2 Dual-Locale EN & DE)
-  - **Gesamt:** 102/102 automatisierte Tests (94 macOS/SwiftPM + 8 iOS-Simulator) grün
+  - **Gesamt:** 104/104 automatisierte Tests (94 macOS/SwiftPM + 10 iOS-Simulator) grün
 
 ## Abgeschlossene Meilensteine
 - [x] **V1.0 MVP + App-Icon + Verification-Harness (`b57175e`, formal abgenommen)**
