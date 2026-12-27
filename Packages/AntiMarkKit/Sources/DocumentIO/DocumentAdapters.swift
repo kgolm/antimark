@@ -253,11 +253,21 @@ public struct MarkdownExportAdapter: DocumentExportAdapter {
 public struct ExportAdapterRegistry: Sendable {
     public let adapters: [any DocumentExportAdapter]
 
-    public init(adapters: [any DocumentExportAdapter] = [
-        MarkdownExportAdapter(),
-        PandocExportAdapter(),
-        PagesExportAdapter()
-    ]) {
+    public static var defaultAdapters: [any DocumentExportAdapter] {
+        #if os(macOS)
+        [
+            MarkdownExportAdapter(),
+            PandocExportAdapter(),
+            PagesExportAdapter()
+        ]
+        #else
+        [
+            MarkdownExportAdapter()
+        ]
+        #endif
+    }
+
+    public init(adapters: [any DocumentExportAdapter] = ExportAdapterRegistry.defaultAdapters) {
         self.adapters = adapters
     }
 
@@ -281,11 +291,21 @@ public struct ExportAdapterRegistry: Sendable {
 public struct ImportAdapterRegistry: Sendable {
     public let adapters: [any DocumentImportAdapter]
 
-    public init(adapters: [any DocumentImportAdapter] = [
-        PDFKitImportAdapter(),
-        PandocImportAdapter(),
-        PagesImportAdapter()
-    ]) {
+    public static var defaultAdapters: [any DocumentImportAdapter] {
+        #if os(macOS)
+        [
+            PDFKitImportAdapter(),
+            PandocImportAdapter(),
+            PagesImportAdapter()
+        ]
+        #else
+        [
+            PDFKitImportAdapter()
+        ]
+        #endif
+    }
+
+    public init(adapters: [any DocumentImportAdapter] = ImportAdapterRegistry.defaultAdapters) {
         self.adapters = adapters
     }
 

@@ -7,7 +7,7 @@ cd "$REPO_ROOT"
 ARCH="$(uname -m)"
 DESTINATION="platform=macOS,arch=${ARCH}"
 
-echo "==> [1/2] Running AntiMarkKit SwiftPM unit tests..."
+echo "==> [1/3] Running AntiMarkKit SwiftPM unit tests (macOS)..."
 SPM_LOG="$(mktemp -t antimark-spm.XXXXXX)"
 trap 'rm -f "$SPM_LOG"' EXIT
 
@@ -18,7 +18,25 @@ if ! swift test --package-path Packages/AntiMarkKit >"$SPM_LOG" 2>&1; then
 fi
 grep -E "(Test run with|passed after)" "$SPM_LOG" | tail -n 6 || true
 
-echo "==> [2/2] Running Xcode build & test suite (AntiMarkTests + AntiMarkUITests)..."
+echo "==> [2/3] Verifying AntiMarkKit iOS/iPadOS Simulator SDK build (CoreMarkdown + DocumentIO + Tests)..."
+(
+    cd "$REPO_ROOT/Packages/AntiMarkKit"
+    if command -v xcbeautify >/dev/null 2>&1; then
+        xcodebuild build-for-testing \
+            -scheme AntiMarkKit-Package \
+            -destination "generic/platform=iOS Simulator" \
+            CODE_SIGNING_ALLOWED=NO \
+            | xcbeautify --quiet --is-ci
+    else
+        xcodebuild build-for-testing \
+            -scheme AntiMarkKit-Package \
+            -destination "generic/platform=iOS Simulator" \
+            CODE_SIGNING_ALLOWED=NO \
+            -quiet
+    fi
+)
+
+echo "==> [3/3] Running macOS Xcode build & test suite (AntiMarkTests + AntiMarkUITests)..."
 if command -v xcbeautify >/dev/null 2>&1; then
     xcodebuild test \
         -project AntiMark.xcodeproj \

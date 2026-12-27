@@ -1,4 +1,6 @@
+#if os(macOS)
 import Darwin
+#endif
 import Foundation
 
 /// Resolved local Apple Pages application metadata.
@@ -148,6 +150,7 @@ public enum PagesFileValidator {
     }
 }
 
+#if os(macOS)
 /// Thread-safe data accumulator for draining child process stdout/stderr pipes without deadlocks.
 private final class LockedDataBuffer: @unchecked Sendable {
     private let lock = NSLock()
@@ -871,3 +874,4 @@ public struct PagesImportAdapter: DocumentImportAdapter {
         }.value
     }
 }
+#endif
