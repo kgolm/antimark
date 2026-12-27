@@ -1,0 +1,33 @@
+/* Pane Modes & Toolbar */
+"pane.editor" = "Editor";
+"pane.split" = "Geteilt";
+"pane.preview" = "Vorschau";
+"toolbar.viewMode" = "Ansicht";
+"toolbar.undo" = "Widerrufen";
+"toolbar.redo" = "Wiederholen";
+"toolbar.bold" = "Fett";
+"toolbar.italic" = "Kursiv";
+"toolbar.heading" = "Überschrift (H2)";
+"toolbar.checklist" = "Checkliste";
+"toolbar.link" = "Link";
+"toolbar.syntaxHighlighting" = "Syntax-Hervorhebung";
+"toolbar.share" = "Teilen";
+
+/* Share Formats */
+"share.markdownText" = "Markdown (Text)";
+"share.markdownFile" = "Markdown-Datei (.md)";
+"share.richText" = "Rich Text / HTML";
+"share.pdf" = "PDF (.pdf)";
+"share.agentXML" = "Agent-Kontext-Bundle (.xml)";
+"share.progress.format" = "Bereite %@ vor…";
+"share.failed.format" = "Dokument konnte nicht zum Teilen vorbereitet werden: %@";
+
+/* Status Bar & Diagnostics */
+"status.summary.format" = "%d Wörter · %d Zeichen · %d Zeilen";
+"status.yaml.oneIssue" = "1 YAML-Hinweis";
+"status.yaml.manyIssues.format" = "%d YAML-Hinweise";
+"status.yaml.popoverTitle" = "YAML-Frontmatter-Hinweise";
+"status.yaml.line.format" = "Zeile %d";
+
+/* Common */
+"common.ok" = "OK";

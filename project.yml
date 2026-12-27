@@ -3,6 +3,7 @@ options:
   bundleIdPrefix: de.antimark
   deploymentTarget:
     macOS: "26.0"
+    iOS: "26.0"
   xcodeVersion: "27.2"
   generateEmptyDirectories: true
 
@@ -42,6 +43,7 @@ targets:
     type: application
     platform: macOS
     sources:
+      - path: Sources/SharedApp
       - path: Sources/AntiMarkApp
     settings:
       base:
@@ -111,6 +113,80 @@ targets:
     dependencies:
       - target: AntiMark
 
+  AntiMarkiOS:
+    type: application
+    platform: iOS
+    deploymentTarget: "26.0"
+    sources:
+      - path: Sources/SharedApp
+      - path: Sources/AntiMarkiOS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: de.antimark.ios
+        PRODUCT_NAME: AntiMark
+        PRODUCT_MODULE_NAME: AntiMarkiOS
+        INFOPLIST_FILE: Sources/AntiMarkiOS/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SUPPORTS_MACCATALYST: NO
+        IPHONEOS_DEPLOYMENT_TARGET: "26.0"
+        ENABLE_HARDENED_RUNTIME: NO
+        OTHER_CODE_SIGN_FLAGS: ""
+        GENERATE_INFOPLIST_FILE: NO
+      configs:
+        Debug:
+          CODE_SIGN_STYLE: Automatic
+          CODE_SIGN_IDENTITY: ""
+          DEVELOPMENT_TEAM: ""
+        Release:
+          CODE_SIGN_STYLE: Automatic
+          CODE_SIGN_IDENTITY: ""
+          DEVELOPMENT_TEAM: ""
+        SignedRelease:
+          CODE_SIGN_STYLE: Automatic
+          CODE_SIGN_IDENTITY: "Apple Development"
+          DEVELOPMENT_TEAM: Q5T8G47UPB
+    dependencies:
+      - package: AntiMarkKit
+        product: CoreMarkdown
+      - package: AntiMarkKit
+        product: DocumentIO
+
+  AntiMarkiOSTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "26.0"
+    sources:
+      - path: Sources/AntiMarkiOSTests
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: de.antimark.ios.tests
+        GENERATE_INFOPLIST_FILE: YES
+        IPHONEOS_DEPLOYMENT_TARGET: "26.0"
+        ENABLE_HARDENED_RUNTIME: NO
+        OTHER_CODE_SIGN_FLAGS: ""
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/AntiMark.app/AntiMark"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+      configs:
+        Debug:
+          CODE_SIGN_STYLE: Automatic
+          CODE_SIGN_IDENTITY: ""
+          DEVELOPMENT_TEAM: ""
+        Release:
+          CODE_SIGN_STYLE: Automatic
+          CODE_SIGN_IDENTITY: ""
+          DEVELOPMENT_TEAM: ""
+        SignedRelease:
+          CODE_SIGN_STYLE: Automatic
+          CODE_SIGN_IDENTITY: "Apple Development"
+          DEVELOPMENT_TEAM: Q5T8G47UPB
+    dependencies:
+      - target: AntiMarkiOS
+      - package: AntiMarkKit
+        product: CoreMarkdown
+      - package: AntiMarkKit
+        product: DocumentIO
+
 schemes:
   AntiMark:
     build:
@@ -125,3 +201,15 @@ schemes:
       targets:
         - AntiMarkTests
         - AntiMarkUITests
+
+  AntiMarkiOS:
+    build:
+      targets:
+        AntiMarkiOS: all
+        AntiMarkiOSTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - AntiMarkiOSTests

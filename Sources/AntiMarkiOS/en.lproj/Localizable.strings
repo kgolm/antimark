@@ -1,0 +1,33 @@
+/* Pane Modes & Toolbar */
+"pane.editor" = "Editor";
+"pane.split" = "Split";
+"pane.preview" = "Preview";
+"toolbar.viewMode" = "View Mode";
+"toolbar.undo" = "Undo";
+"toolbar.redo" = "Redo";
+"toolbar.bold" = "Bold";
+"toolbar.italic" = "Italic";
+"toolbar.heading" = "Heading (H2)";
+"toolbar.checklist" = "Checklist";
+"toolbar.link" = "Link";
+"toolbar.syntaxHighlighting" = "Syntax Highlighting";
+"toolbar.share" = "Share";
+
+/* Share Formats */
+"share.markdownText" = "Markdown (Text)";
+"share.markdownFile" = "Markdown File (.md)";
+"share.richText" = "Rich Text / HTML";
+"share.pdf" = "PDF (.pdf)";
+"share.agentXML" = "Agent Context Bundle (.xml)";
+"share.progress.format" = "Preparing %@…";
+"share.failed.format" = "Could not prepare document for sharing: %@";
+
+/* Status Bar & Diagnostics */
+"status.summary.format" = "%d words · %d chars · %d lines";
+"status.yaml.oneIssue" = "1 YAML Issue";
+"status.yaml.manyIssues.format" = "%d YAML Issues";
+"status.yaml.popoverTitle" = "YAML Frontmatter Hints";
+"status.yaml.line.format" = "Line %d";
+
+/* Common */
+"common.ok" = "OK";

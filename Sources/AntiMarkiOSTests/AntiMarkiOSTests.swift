@@ -1,0 +1,257 @@
+import CoreMarkdown
+import DocumentIO
+import PDFKit
+import SwiftUI
+import UIKit
+import XCTest
+@testable import AntiMarkiOS
+
+@MainActor
+final class AntiMarkiOSTests: XCTestCase {
+    private var tempRoot: URL!
+
+    override func setUp() async throws {
+        try await super.setUp()
+        tempRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AntiMarkiOSTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempRoot, withIntermediateDirectories: true)
+    }
+
+    override func tearDown() async throws {
+        if let tempRoot {
+            try? FileManager.default.removeItem(at: tempRoot)
+        }
+        try await super.tearDown()
+    }
+
+    // MARK: - Lossless Document Round-Trip
+
+    func testMarkdownDocumentLosslessUTF8RoundTrip() throws {
+        let original = """
+        ---
+        title: "iPadOS Agentic Spec"
+        tags: [antimark, ios]
+        ---
+        # Notiz mit Umlauten & Apple Notes  
+        - [ ] Offene Aufgabe #Projekt
+        <instructions>
+        Keep trailing spaces intact.
+        </instructions>
+        """
+
+        let doc = MarkdownDocument(text: original)
+        let data = Data(doc.text.utf8)
+        let decoded = try XCTUnwrap(String(data: data, encoding: .utf8))
+        XCTAssertEqual(decoded, original, "UTF-8 payload must stay byte-identical including YAML frontmatter and trailing double-spaces.")
+
+        // Verify PendingDocumentTextQueue FIFO handoff readiness for M3 Share Extension
+        PendingDocumentTextQueue.shared.clear()
+        PendingDocumentTextQueue.shared.enqueue(original)
+        let created = MarkdownDocument.makeForNewWindow()
+        XCTAssertEqual(created.text, original)
+        XCTAssertEqual(MarkdownDocument.makeForNewWindow().text, "")
+    }
+
+    // MARK: - Lossless UITextView Syntax Highlighting & Controller
+
+    func testSyntaxHighlightingPreservesExactSourceTextAndSelection() {
+        let source = """
+        ---
+        role: reviewer
+        ---
+        # Title
+        - [ ] Check **bold** and `code` #Tag
+        <context>
+        Paragraph
+        </context>
+        """
+
+        let textView = UITextView(usingTextLayoutManager: false)
+        textView.text = source
+        let targetSelection = NSRange(location: 12, length: 5)
+        textView.selectedRange = targetSelection
+
+        iOSSyntaxHighlightApplier.apply(to: textView, enabled: true)
+        XCTAssertEqual(textView.text, source, "Syntax highlighting must never alter a single character.")
+        XCTAssertEqual(textView.selectedRange, targetSelection)
+
+        // Verify highlighting actually applied custom attributes on heading/YAML tokens
+        let yamlKeyRange = (source as NSString).range(of: "role")
+        let yamlColor = textView.textStorage.attribute(.foregroundColor, at: yamlKeyRange.location, effectiveRange: nil) as? UIColor
+        XCTAssertEqual(yamlColor, UIColor.systemBlue)
+
+        // Turning highlighting off resets to uniform base label color without mutating text
+        iOSSyntaxHighlightApplier.apply(to: textView, enabled: false)
+        XCTAssertEqual(textView.text, source)
+        let resetColor = textView.textStorage.attribute(.foregroundColor, at: yamlKeyRange.location, effectiveRange: nil) as? UIColor
+        XCTAssertEqual(resetColor, UIColor.label)
+    }
+
+    func testControllerMetadataFormattingAndCheckboxToggle() {
+        let controller = iOSEditorSessionController()
+        let textView = UITextView(usingTextLayoutManager: false)
+        var text = "- [ ] First task\n- [ ] Second task"
+        textView.text = text
+        controller.textView = textView
+
+        controller.updateMetadata(for: text)
+        XCTAssertEqual(controller.lineCount, 2)
+        XCTAssertGreaterThan(controller.wordCount, 0)
+        XCTAssertTrue(controller.frontmatterDiagnostics.isEmpty)
+
+        controller.toggleCheckbox(at: 1, documentText: &text)
+        XCTAssertEqual(text, "- [ ] First task\n- [x] Second task")
+
+        // Bold formatting on selected word
+        textView.selectedRange = (text as NSString).range(of: "First")
+        controller.applyFormatting(.bold, documentText: &text)
+        XCTAssertTrue(text.contains("**First**"))
+
+        // Invalid YAML frontmatter triggers non-destructive diagnostic
+        let badYAML = "---\n\tbad_indent: true\n---\n# Body"
+        controller.updateMetadata(for: badYAML)
+        XCTAssertFalse(controller.frontmatterDiagnostics.isEmpty)
+    }
+
+    // MARK: - Outgoing Share Service (Real Artifacts + Negative Assertions)
+
+    func testOutgoingShareMarkdownTextAndFile() async throws {
+        let stagingStore = OutgoingShareStagingStore(rootDirectory: tempRoot.appendingPathComponent("staging"))
+        let service = iOSOutgoingShareService(stagingStore: stagingStore)
+        let markdown = "# Meeting Notes\n\nBody text with selection."
+
+        let selectionPkg = try await service.prepareSharePackage(
+            format: .markdownText,
+            markdown: markdown,
+            selectionMarkdown: "Body text"
+        )
+        XCTAssertEqual(selectionPkg.items.first as? String, "Body text")
+        XCTAssertNil(selectionPkg.stagedSession)
+
+        let filePkg = try await service.prepareSharePackage(
+            format: .markdownFile,
+            markdown: markdown
+        )
+        let fileURL = try XCTUnwrap(filePkg.items.first as? URL)
+        let session = try XCTUnwrap(filePkg.stagedSession)
+        XCTAssertEqual(fileURL.pathExtension, "md")
+        XCTAssertEqual(try String(contentsOf: fileURL, encoding: .utf8), markdown)
+
+        // Completed share keeps staged file alive for async receivers
+        service.handleActivityCompletion(completed: true, stagedSession: session)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fileURL.path))
+
+        // Cancelled share removes staged file immediately
+        service.handleActivityCompletion(completed: false, stagedSession: session)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fileURL.path))
+    }
+
+    func testOutgoingShareRichTextOmitsFrontmatterAndInternalScheme() async throws {
+        let stagingStore = OutgoingShareStagingStore(rootDirectory: tempRoot.appendingPathComponent("staging-rt"))
+        let service = iOSOutgoingShareService(stagingStore: stagingStore)
+        let markdown = """
+        ---
+        secret_meta_key: hidden_value_42
+        ---
+        # Rich Heading
+
+        Paragraph with **bold** text and [External](https://example.com).
+        """
+
+        let pkg = try await service.prepareSharePackage(format: .richText, markdown: markdown)
+        let attributed = try XCTUnwrap(pkg.items.first as? NSAttributedString)
+        let plain = attributed.string
+
+        XCTAssertTrue(plain.contains("Rich Heading"))
+        XCTAssertTrue(plain.contains("Paragraph with bold text"))
+        // Negative assertions
+        XCTAssertFalse(plain.contains("secret_meta_key"), "YAML frontmatter keys must not leak into Rich Text share output.")
+        XCTAssertFalse(plain.contains("hidden_value_42"), "YAML frontmatter values must not leak into Rich Text share output.")
+        XCTAssertFalse(plain.contains("antimark-asset://"), "Internal asset scheme must never leak into Rich Text share output.")
+    }
+
+    func testOutgoingShareNativePDFProducesValidPDFWithoutInternalLinks() async throws {
+        let stagingStore = OutgoingShareStagingStore(rootDirectory: tempRoot.appendingPathComponent("staging-pdf"))
+        let service = iOSOutgoingShareService(stagingStore: stagingStore)
+        let sourceURL = tempRoot.appendingPathComponent("ExportTest.md")
+        let markdown = """
+        # iPadOS PDF Export Prüfung
+
+        Ein Absatz mit **Fettdruck**, `Code` und [Apple](https://www.apple.com).
+
+        - [x] Erledigt
+        - [ ] Offen
+        """
+        try markdown.write(to: sourceURL, atomically: true, encoding: .utf8)
+
+        let pkg = try await service.prepareSharePackage(
+            format: .pdf,
+            markdown: markdown,
+            sourceDocumentURL: sourceURL
+        )
+        let pdfURL = try XCTUnwrap(pkg.items.first as? URL)
+        let pdfDoc = try XCTUnwrap(PDFDocument(url: pdfURL), "WKWebView.pdf(configuration:) must generate a valid PDF document.")
+        XCTAssertGreaterThanOrEqual(pdfDoc.pageCount, 1)
+
+        let extractedText = pdfDoc.string ?? ""
+        XCTAssertTrue(extractedText.contains("iPadOS PDF Export Prüfung"), "PDF must contain rendered heading text.")
+        XCTAssertFalse(extractedText.contains("antimark-asset://"))
+
+        // Negative assertion: inspect all PDF link annotations
+        for pageIndex in 0..<pdfDoc.pageCount {
+            if let page = pdfDoc.page(at: pageIndex) {
+                for annotation in page.annotations {
+                    if let urlString = annotation.url?.absoluteString {
+                        XCTAssertFalse(
+                            urlString.hasPrefix("antimark-asset://"),
+                            "PDF link annotations must never leak internal antimark-asset:// scheme."
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    func testOutgoingShareAgentXMLProducesValidXMLWithoutHomePathLeak() async throws {
+        let stagingStore = OutgoingShareStagingStore(rootDirectory: tempRoot.appendingPathComponent("staging-xml"))
+        let service = iOSOutgoingShareService(stagingStore: stagingStore)
+        let fakeSourceURL = URL(fileURLWithPath: "/Users/exampleuser/PrivateNotes/Prompt.mdc")
+        let markdown = "# Prompt\n\nAnalyze `<tag>` & `]]>` safely."
+
+        let pkg = try await service.prepareSharePackage(
+            format: .agentXML,
+            markdown: markdown,
+            sourceDocumentURL: fakeSourceURL
+        )
+        let xmlURL = try XCTUnwrap(pkg.items.first as? URL)
+        let xmlData = try Data(contentsOf: xmlURL)
+        let xmlString = try XCTUnwrap(String(data: xmlData, encoding: .utf8))
+
+        // Negative assertion: no absolute /Users/... path leakage
+        XCTAssertFalse(xmlString.contains("/Users/"), "XML bundle must never leak absolute home paths.")
+
+        let parsed = try AgentContextBundleParser.parse(xmlData)
+        XCTAssertEqual(parsed.count, 1)
+        XCTAssertEqual(parsed[0].path, "Prompt.mdc")
+        XCTAssertEqual(parsed[0].content, markdown)
+    }
+
+    // MARK: - Localization Parity (EN & DE)
+
+    func testLocalizationBundlesHaveKeyParity() throws {
+        let appBundle = Bundle(for: iOSLocalAssetSchemeHandler.self)
+        let enURL = try XCTUnwrap(appBundle.url(forResource: "Localizable", withExtension: "strings", subdirectory: "en.lproj"))
+        let deURL = try XCTUnwrap(appBundle.url(forResource: "Localizable", withExtension: "strings", subdirectory: "de.lproj"))
+
+        let enDict = try XCTUnwrap(NSDictionary(contentsOf: enURL) as? [String: String])
+        let deDict = try XCTUnwrap(NSDictionary(contentsOf: deURL) as? [String: String])
+
+        XCTAssertFalse(enDict.isEmpty)
+        XCTAssertEqual(Set(enDict.keys), Set(deDict.keys), "en.lproj and de.lproj must define the exact same localization keys.")
+        for (key, enValue) in enDict {
+            XCTAssertFalse(enValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, "Empty EN value for key \(key)")
+            let deValue = try XCTUnwrap(deDict[key])
+            XCTAssertFalse(deValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, "Empty DE value for key \(key)")
+        }
+    }
+}

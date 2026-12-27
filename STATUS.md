@@ -1,14 +1,15 @@
 # Projektstatus: AntiMark
 
 ## Git-Stand
-- **Aktueller Branch:** `feat/v2.0-ios-ipados-architecture` (ausgehend von `main` @ `35d6d0a`; **V2.0 M1** umgesetzt & verifiziert)
-- **App-Version in `Info.plist` (App & Share Extension):** `1.7.0` (Build `8`, Copyright `© 2026 Kilian Golm`; Release-Build installiert unter `/Applications/AntiMark.app`)
+- **Aktueller Branch:** `feat/v2.0-ios-ipados-architecture` (ausgehend von `main` @ `35d6d0a`; **V2.0 M1 & M2** umgesetzt & verifiziert)
+- **App-Version:** macOS `AntiMark` & `AntiMarkShareExtension`: `1.7.0` (Build `8`, Release-Build unter `/Applications/AntiMark.app`); iOS/iPadOS `AntiMarkiOS`: `2.0.0` (Build `1`, Bundle-ID `de.antimark.ios`)
 - **Build- / Teststatus:**
-  - `./scripts/verify.sh`: **GRÜN** (0 eigene Warnings/Errors)
+  - `./scripts/verify.sh`: **GRÜN** (4 Gates, 0 eigene Warnings/Errors)
   - `swift test --package-path Packages/AntiMarkKit`: **GRÜN** (`CoreMarkdownTests` 32/32; `DocumentIOTests` 28/28 inkl. `V20-M1-3`)
   - `AntiMarkKit` iOS 26 Simulator SDK (`build-for-testing`): **GRÜN** (`CoreMarkdown`, `DocumentIO`, `CoreMarkdownTests`, `DocumentIOTests`)
+  - `AntiMarkiOS` iOS 26 Simulator App & Tests (`build-for-testing` in `verify.sh` + Live-Run auf `iPad Pro 13-inch (M5)`): **GRÜN** (`AntiMarkiOSTests` 8/8 inkl. nativem PDFKit-Check, Rich-Text-Frontmatter-Filter, Agent-XML & EN/DE-Parity)
   - `xcodebuild test` (macOS): **GRÜN** (`AntiMarkTests` 32/32; `AntiMarkUITests` 2/2 Dual-Locale EN & DE)
-  - **Gesamt:** 94/94 automatisierte Tests + iOS-26-SDK-Compile-Gate grün
+  - **Gesamt:** 102/102 automatisierte Tests (94 macOS/SwiftPM + 8 iOS-Simulator) grün
 
 ## Abgeschlossene Meilensteine
 - [x] **V1.0 MVP + App-Icon + Verification-Harness (`b57175e`, formal abgenommen)**
@@ -26,14 +27,19 @@
   - **Hilfe & Tests:** Zweisprachige Hilfe (EN/DE) ergänzt; komplette Vorab-Testmatrix **V17-S1–S4**, **V17-B1**, **V17-A1** und **V17-U1** grün in `./scripts/verify.sh`.
   - **Public Release & Notarisierung:** Öffentliches GitHub-Repo (`kgolm/antimark`) inkl. Release `v1.7.0` mit signiertem & Apple-notarisiertem `AntiMark-1.7.0.zip` (`Notarized Developer ID`).
 - [x] **V1.8 Release- & Notarisierungs-Pipeline (`35d6d0a`, auf `main` gemergt & gepusht)**
-- [x] **V2.0 M1 — `AntiMarkKit` Multi-Plattform macOS 26 + iOS/iPadOS 26 (`feat/v2.0-ios-ipados-architecture`):**
+- [x] **V2.0 M1 — `AntiMarkKit` Multi-Plattform macOS 26 + iOS/iPadOS 26 (`0116ad7` auf `feat/v2.0-ios-ipados-architecture`):**
   - `Packages/AntiMarkKit/Package.swift` um `.iOS("26.0")` erweitert (`CoreMarkdown` zu 100 % unverändert plattformübergreifend).
   - macOS-spezifische CLI-/AppleScript-/Pfad-Adapter in `DocumentIO` (`PandocAdapters.swift`, `PagesAdapters.swift`, `DocumentAdapters.swift`, `ShareHandoff.swift`, `DocumentIOSmokeTests.swift`) gezielt per `#if os(macOS)` abgekapselt; `ShareHandoffStore.forAppGroup("group.de.antimark.shared")` inkl. sicherem Fallback ergänzt.
-  - `./scripts/verify.sh` um das iOS-Simulator-SDK-Compile-Gate (`build-for-testing -scheme AntiMarkKit-Package -destination "generic/platform=iOS Simulator" CODE_SIGNING_ALLOWED=NO`) erweitert; `DECISIONS.md` (ADR-016) aktualisiert.
+  - `./scripts/verify.sh` um das iOS-Simulator-SDK-Compile-Gate erweitert; `DECISIONS.md` (ADR-016) aktualisiert.
+- [x] **V2.0 M2 — Lauffähiger iPadOS-/iOS-Editor-Prototyp `AntiMarkiOS` (`feat/v2.0-ios-ipados-architecture`):**
+  - Eigenes Target `AntiMarkiOS` (`platform: iOS`, `26.0`, `de.antimark.ios`) + Scheme `AntiMarkiOS` + `AntiMarkiOSTests` deklarativ in `project.yml` ergänzt; macOS-Target `AntiMark`, `AntiMarkShareExtension` und `SignedRelease` zu 100 % unverändert.
+  - Gemeinsames `MarkdownDocument` + `PendingDocumentTextQueue` nach `Sources/SharedApp/MarkdownDocument.swift` ausgelagert.
+  - Native iPadOS-/iOS-App unter `Sources/AntiMarkiOS/`: `DocumentGroup` (Files-App, iCloud Drive, Stage Manager / Multi-Window), verlustfreier `UITextView`-Editor mit Undo/Redo & optionalem Syntax-Highlighting, Offline-`WKWebView`-Vorschau (`iOSLocalAssetSchemeHandler`, interaktive Checkboxes), adaptives Layout (Split-View auf iPadOS, Editor/Preview-Umschalter auf iPhone), EN/DE-Lokalisierung, App-Icon sowie ausgehendes Teilen über `ShareLink` & `UIActivityViewController` (Markdown-Text, `.md`, Rich Text/HTML, natives `.pdf` via `WKWebView.pdf(configuration:)`, Agent-XML).
+  - `./scripts/verify.sh` auf 4 Gates (inkl. `[3/4]` `AntiMarkiOS` iOS-Simulator-Build) erweitert; `DECISIONS.md` (ADR-017) ergänzt; 8/8 `AntiMarkiOSTests` auf `iPad Pro 13-inch (M5)` Simulator grün.
 
 ## Nächste Arbeitsschritte
-1. **V2.0 M2 starten (nach Freigabe):** Separates `AntiMarkiOS`-Target + Scheme in `project.yml`, `DocumentGroup` (Files-App/iCloud Drive), `UITextView`-Editor + Offline-`WKWebView`-Vorschau, Split-View auf iPadOS / Toggle auf iPhone, Basis-Formatierung & natives Teilen (`ShareLink` / PDF).
-2. **V2.0 M3:** Agentic Workflows, Section-/XML-Folding, iPadOS-Hardware-Tastaturkürzel & eingehende `AntiMarkiOSShareExtension` (App Group `group.de.antimark.shared`).
+1. **V2.0 M3 starten (nach Freigabe):** Agentic Workflows (XML-Prompt-Tag-Wrapping, YAML-Frontmatter-/Snippet-Templates, Text-to-Markdown Cleanup), Section-/XML-Folding auf Touch/Hardware-Tastatur, iPadOS-Hardware-Tastaturkürzel & eingehende `AntiMarkiOSShareExtension` (App Group `group.de.antimark.shared`).
+2. **TestFlight / Geräte-Signatur:** `SignedRelease` für `AntiMarkiOS` inkl. App-Group-Entitlements (`group.de.antimark.shared`) auf realem iPad/iPhone verifizieren.
 
 ## Offene Fragen / Blocker
-- Keine für M1 – alle 94/94 Tests, iOS-26-SDK-Build und `SignedRelease`-Prüfung (`V20-M1-1` bis `V20-M1-4`) sind grün. Für interaktive Simulator-Tests ab M2 sollte CoreSimulator auf diesem Mac aktualisiert werden.
+- Keine für M2 – `./scripts/verify.sh` (inkl. voller macOS-Regression) und 8/8 `AntiMarkiOSTests` auf dem iPad-Simulator sind grün.
