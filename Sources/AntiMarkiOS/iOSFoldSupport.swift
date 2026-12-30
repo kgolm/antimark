@@ -11,6 +11,48 @@ struct iOSScrollSyncPosition: Equatable, Sendable {
     static let top = iOSScrollSyncPosition(exactLine: 1.0, totalLines: 1, isAtBottom: false)
 }
 
+/// Cached UTF-16 line-range index providing `O(1)` total-line / line-range lookups and
+/// `O(log N)` UTF-16 offset -> 1-based line-number resolution without full-document scans on scroll ticks.
+struct iOSLineRangeIndex: Equatable, Sendable {
+    let source: String
+    let lineRanges: [NSRange]
+
+    init(source: String) {
+        self.source = source
+        self.lineRanges = MarkdownFoldAnalyzer.utf16LineRanges(in: source)
+    }
+
+    var totalLines: Int {
+        max(1, lineRanges.count)
+    }
+
+    func range(forLine lineNumber: Int) -> NSRange? {
+        let idx = lineNumber - 1
+        guard idx >= 0, idx < lineRanges.count else { return nil }
+        return lineRanges[idx]
+    }
+
+    func lineNumber(atUTF16Offset offset: Int) -> Int {
+        guard !lineRanges.isEmpty else { return 1 }
+        let clamped = max(0, offset)
+        var low = 0
+        var high = lineRanges.count - 1
+        while low <= high {
+            let mid = (low + high) / 2
+            let range = lineRanges[mid]
+            let end = range.location + range.length
+            if clamped < range.location {
+                high = mid - 1
+            } else if clamped >= end {
+                low = mid + 1
+            } else {
+                return mid + 1
+            }
+        }
+        return lineRanges.count
+    }
+}
+
 /// Thread-safe TextKit 1 `NSLayoutManagerDelegate` for `AntiMarkiOS` that hides collapsed body
 /// UTF-16 ranges by marking their glyphs `.null` purely at layout time without mutating `NSTextStorage`.
 final class iOSFoldLayoutManagerDelegate: NSObject, NSLayoutManagerDelegate {
@@ -94,19 +136,26 @@ final class iOSFoldIndicatorOverlayView: UIView {
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         guard let owner, !isHidden, alpha > 0.01 else { return nil }
-        return owner.hitTestFoldControl(at: point) != nil ? self : nil
+        let ownerPoint = convert(point, to: owner)
+        return owner.hitTestFoldControl(at: ownerPoint) != nil ? self : nil
     }
 
     @objc private func handleTap(_ recognizer: UITapGestureRecognizer) {
         guard let owner else { return }
-        let pt = recognizer.location(in: self)
-        if let hitLine = owner.hitTestFoldControl(at: pt) {
+        let ownerPoint = recognizer.location(in: owner)
+        if let hitLine = owner.hitTestFoldControl(at: ownerPoint) {
             owner.onToggleFoldLine?(hitLine)
         }
     }
 
     override func draw(_ rect: CGRect) {
-        owner?.drawFoldIndicators(in: rect)
+        guard let owner, let ctx = UIGraphicsGetCurrentContext() else { return }
+        let origin = frame.origin
+        ctx.saveGState()
+        ctx.translateBy(x: -origin.x, y: -origin.y)
+        let contentDirtyRect = rect.offsetBy(dx: origin.x, dy: origin.y)
+        owner.drawFoldIndicators(in: contentDirtyRect)
+        ctx.restoreGState()
     }
 }
 
@@ -115,11 +164,26 @@ final class iOSFoldIndicatorOverlayView: UIView {
 final class AntiMarkiOSTextView: UITextView {
     var onToggleFoldLine: ((Int) -> Void)?
 
-    var foldRegions: [FoldRegion] = []
-    var collapsedStartLines: Set<Int> = []
+    var foldRegions: [FoldRegion] = [] {
+        didSet {
+            if foldRegions != oldValue {
+                invalidateFoldCache()
+            }
+        }
+    }
+    var collapsedStartLines: Set<Int> = [] {
+        didSet {
+            if collapsedStartLines != oldValue {
+                invalidateFoldCache()
+            }
+        }
+    }
     var cursorLine: Int = 1
 
     let foldOverlayView = iOSFoldIndicatorOverlayView(frame: .zero)
+
+    private var cachedLineIndex: iOSLineRangeIndex?
+    private var cachedHiddenLineRanges: [ClosedRange<Int>]?
 
     init() {
         super.init(frame: .zero, textContainer: nil)
@@ -156,6 +220,35 @@ final class AntiMarkiOSTextView: UITextView {
         addSubview(foldOverlayView)
     }
 
+    private func invalidateFoldCache() {
+        cachedHiddenLineRanges = nil
+    }
+
+    func updateCachedLineIndex(_ lineIndex: iOSLineRangeIndex) {
+        cachedLineIndex = lineIndex
+    }
+
+    private func resolvedLineIndex(for source: String) -> iOSLineRangeIndex {
+        if let cachedLineIndex, cachedLineIndex.source == source {
+            return cachedLineIndex
+        }
+        let fresh = iOSLineRangeIndex(source: source)
+        cachedLineIndex = fresh
+        return fresh
+    }
+
+    private func resolvedHiddenLineRanges() -> [ClosedRange<Int>] {
+        if let cachedHiddenLineRanges {
+            return cachedHiddenLineRanges
+        }
+        let computed = MarkdownFoldAnalyzer.hiddenLineRanges(
+            in: foldRegions,
+            collapsedStartLines: collapsedStartLines
+        )
+        cachedHiddenLineRanges = computed
+        return computed
+    }
+
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         if !isHidden, isUserInteractionEnabled, alpha > 0.01,
            hitTestFoldControl(at: point) != nil {
@@ -170,27 +263,43 @@ final class AntiMarkiOSTextView: UITextView {
     }
 
     func refreshFoldOverlayDisplay() {
-        syncFoldOverlayFrame()
-        foldOverlayView.setNeedsDisplay()
+        syncFoldOverlayFrame(forceRedraw: true)
     }
 
-    private func syncFoldOverlayFrame() {
+    private func syncFoldOverlayFrame(forceRedraw: Bool = false) {
         if foldOverlayView.superview !== self {
             addSubview(foldOverlayView)
         }
-        let targetHeight = max(bounds.height, contentSize.height).rounded(.up)
-        let targetWidth = max(bounds.width, contentSize.width).rounded(.up)
-        let targetFrame = CGRect(x: 0, y: 0, width: targetWidth, height: targetHeight)
-        if abs(foldOverlayView.frame.width - targetFrame.width) > 0.5
+        let shouldHide = foldRegions.isEmpty || bounds.width <= 0 || bounds.height <= 0
+        if foldOverlayView.isHidden != shouldHide {
+            foldOverlayView.isHidden = shouldHide
+        }
+        guard !shouldHide else { return }
+
+        // Scope the overlay strictly to the visible viewport (`bounds` + `contentOffset`) so the
+        // CALayer backing store stays bounded by screen dimensions and never exceeds Metal's
+        // texture limit on long documents at @3x scale.
+        let targetFrame = CGRect(
+            x: contentOffset.x.rounded(.down),
+            y: contentOffset.y.rounded(.down),
+            width: bounds.width.rounded(.up),
+            height: bounds.height.rounded(.up)
+        )
+        let frameChanged = abs(foldOverlayView.frame.origin.x - targetFrame.origin.x) > 0.5
+            || abs(foldOverlayView.frame.origin.y - targetFrame.origin.y) > 0.5
+            || abs(foldOverlayView.frame.width - targetFrame.width) > 0.5
             || abs(foldOverlayView.frame.height - targetFrame.height) > 0.5
-            || foldOverlayView.frame.origin != .zero {
+        if frameChanged {
             foldOverlayView.frame = targetFrame
+        }
+        if frameChanged || forceRedraw {
+            foldOverlayView.setNeedsDisplay()
         }
     }
 
     // MARK: - Fold Geometry & Drawing
 
-    private struct RenderedFoldControl {
+    struct RenderedFoldControl {
         let startLine: Int
         let chevronHitRect: CGRect
         let chevronDrawRect: CGRect
@@ -199,7 +308,8 @@ final class AntiMarkiOSTextView: UITextView {
     }
 
     func hitTestFoldControl(at point: CGPoint) -> Int? {
-        for control in visibleFoldControls() {
+        let hitBand = CGRect(x: bounds.minX, y: point.y - 32, width: max(bounds.width, 1), height: 64)
+        for control in visibleFoldControls(inVisibleRect: hitBand) {
             if control.chevronHitRect.contains(point) {
                 return control.startLine
             }
@@ -212,7 +322,7 @@ final class AntiMarkiOSTextView: UITextView {
 
     func drawFoldIndicators(in dirtyRect: CGRect) {
         guard !foldRegions.isEmpty, let ctx = UIGraphicsGetCurrentContext() else { return }
-        let controls = visibleFoldControls()
+        let controls = visibleFoldControls(inVisibleRect: dirtyRect)
         guard !controls.isEmpty else { return }
 
         ctx.saveGState()
@@ -266,52 +376,59 @@ final class AntiMarkiOSTextView: UITextView {
         ctx.restoreGState()
     }
 
-    private func visibleFoldControls() -> [RenderedFoldControl] {
+    func visibleFoldControls(inVisibleRect visibleRect: CGRect? = nil) -> [RenderedFoldControl] {
         guard !foldRegions.isEmpty else { return [] }
         let source = text ?? ""
         guard !source.isEmpty else { return [] }
 
         let lm = layoutManager
-        let lineRanges = MarkdownFoldAnalyzer.utf16LineRanges(in: source)
-        let hiddenRanges = MarkdownFoldAnalyzer.hiddenLineRanges(
-            in: foldRegions,
-            collapsedStartLines: collapsedStartLines
-        )
+        let lineIndex = resolvedLineIndex(for: source)
+        let hiddenRanges = resolvedHiddenLineRanges()
 
         let inset = textContainerInset
         let viewportWidth = bounds.width
+        let effectiveRect = visibleRect ?? CGRect(origin: contentOffset, size: bounds.size)
+        let minVisibleY = effectiveRect.minY - 48
+        let maxVisibleY = effectiveRect.maxY + 48
+
         var controls: [RenderedFoldControl] = []
-        controls.reserveCapacity(foldRegions.count)
+        controls.reserveCapacity(min(foldRegions.count, 32))
 
         for region in foldRegions {
             if MarkdownFoldAnalyzer.isLineHidden(region.startLine, in: hiddenRanges) {
                 continue
             }
-            let idx = region.startLine - 1
-            guard idx >= 0, idx < lineRanges.count else { continue }
-            let charRange = lineRanges[idx]
-            guard charRange.length > 0 else { continue }
+            guard let charRange = lineIndex.range(forLine: region.startLine),
+                  charRange.length > 0 else { continue }
 
             let glyphRange = lm.glyphRange(forCharacterRange: charRange, actualCharacterRange: nil)
             guard glyphRange.length > 0 else { continue }
 
             let lineRect = lm.lineFragmentRect(forGlyphAt: glyphRange.location, effectiveRange: nil)
-            let usedRect = lm.lineFragmentUsedRect(forGlyphAt: glyphRange.location, effectiveRange: nil)
             let midY = inset.top + lineRect.midY
+            if midY < minVisibleY {
+                continue
+            }
+            if midY > maxVisibleY {
+                break
+            }
 
+            let usedRect = lm.lineFragmentUsedRect(forGlyphAt: glyphRange.location, effectiveRange: nil)
             let chevronSize: CGFloat = 12
-            let chevronX = max(4, (inset.left - chevronSize) / 2)
+            let chevronX = max(5, (inset.left - chevronSize) / 2 - 1)
             let chevronDrawRect = CGRect(
                 x: chevronX,
                 y: midY - chevronSize / 2,
                 width: chevronSize,
                 height: chevronSize
             )
-            // Touch-friendly 30x28 hit target in the left gutter
+            // Keep a clean horizontal buffer between the left-gutter hit target and the first text glyph
+            // (text begins at `inset.left + textContainer.lineFragmentPadding`, ~37 pt when inset.left == 32).
+            let hitWidth = max(24, min(inset.left - 2, inset.left + textContainer.lineFragmentPadding - 6))
             let chevronHitRect = CGRect(
                 x: 0,
                 y: midY - 14,
-                width: max(28, inset.left + 4),
+                width: hitWidth,
                 height: 28
             )
 

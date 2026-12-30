@@ -135,6 +135,7 @@ public enum ShareHandoffError: Error, Sendable, Equatable, LocalizedError {
     case disallowedHandoffPath(String)
     case missingPayloadFile(String)
     case unreadablePayload(String)
+    case unavailableAppGroup(String)
 
     public var errorDescription: String? {
         localizedDescription(isGerman: Self.prefersGermanLocale)
@@ -151,6 +152,8 @@ public enum ShareHandoffError: Error, Sendable, Equatable, LocalizedError {
                 return "Die geteilte Übergabedatei wurde nicht gefunden: \(path)"
             case .unreadablePayload(let detail):
                 return "Die geteilten Daten konnten nicht gelesen werden: \(detail)"
+            case .unavailableAppGroup(let identifier):
+                return "Der gemeinsame App-Group-Container (\(identifier)) ist nicht verfügbar."
             }
         }
         switch self {
@@ -162,6 +165,8 @@ public enum ShareHandoffError: Error, Sendable, Equatable, LocalizedError {
             return "The shared handoff file could not be found: \(path)"
         case .unreadablePayload(let detail):
             return "The shared payload could not be read: \(detail)"
+        case .unavailableAppGroup(let identifier):
+            return "The shared App Group container (\(identifier)) is unavailable."
         }
     }
 
@@ -207,6 +212,25 @@ public struct ShareHandoffStore: Sendable {
     public static var defaultTemporaryStagingDirectory: URL {
         FileManager.default.temporaryDirectory
             .appendingPathComponent(stagingDirectoryName, isDirectory: true)
+    }
+
+    /// Creates a `ShareHandoffStore` rooted strictly in the App Group container.
+    /// Throws `ShareHandoffError.unavailableAppGroup` when the container cannot be resolved
+    /// (preventing iOS Share Extensions from silently staging files into an unreachable private `tmp`).
+    public static func requireAppGroup(
+        _ identifier: String = ShareHandoffStore.appGroupIdentifier,
+        containerURLProvider: (String) -> URL? = {
+            FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0)
+        }
+    ) throws -> ShareHandoffStore {
+        guard let containerURL = containerURLProvider(identifier) else {
+            throw ShareHandoffError.unavailableAppGroup(identifier)
+        }
+        let groupStaging = containerURL.appendingPathComponent(stagingDirectoryName, isDirectory: true)
+        return ShareHandoffStore(
+            writeDirectory: groupStaging,
+            allowedBaseDirectories: [groupStaging]
+        )
     }
 
     /// Creates a `ShareHandoffStore` rooted in an App Group container when available,

@@ -56,13 +56,30 @@ public enum iOSShareExtensionPayloadExtractor {
             }
         }
 
-        // 3. Direct non-file PDF data
+        // 3. Direct non-file PDF representation (stream via loadFileRepresentation + copyItem to stay well under iOS's 120 MB Share Extension Jetsam limit)
         for provider in providers where provider.hasItemConformingToTypeIdentifier(UTType.pdf.identifier) {
+            let payloadID = UUID().uuidString
+            let baseName = sanitizeFilename(fallbackTitle ?? normalizedSuggestedName(provider.suggestedName) ?? "SharedDocument")
+            let filename = baseName.lowercased().hasSuffix(".pdf") ? baseName : "\(baseName).pdf"
+
+            if let stagedURL = try await stageFileRepresentation(
+                from: provider,
+                typeIdentifier: UTType.pdf.identifier,
+                preferredFilename: filename,
+                payloadID: payloadID,
+                stagingStore: stagingStore
+            ) {
+                return ShareHandoffPayload(
+                    id: payloadID,
+                    kind: .fileURL,
+                    filePath: stagedURL.path,
+                    isStagedFileCopy: true,
+                    originalFilename: filename
+                )
+            }
+
             if let pdfData = await loadData(from: provider, typeIdentifier: UTType.pdf.identifier),
                !pdfData.isEmpty {
-                let payloadID = UUID().uuidString
-                let baseName = sanitizeFilename(fallbackTitle ?? normalizedSuggestedName(provider.suggestedName) ?? "SharedDocument")
-                let filename = baseName.lowercased().hasSuffix(".pdf") ? baseName : "\(baseName).pdf"
                 let stagedURL = try stagingStore.stageFileData(pdfData, filename: filename, payloadID: payloadID)
                 return ShareHandoffPayload(
                     id: payloadID,
@@ -125,22 +142,24 @@ public enum iOSShareExtensionPayloadExtractor {
     }
 
     /// Writes `payload` into the shared App Group staging store, builds `antimark://share?file=...`,
-    /// and invokes `openURL`. Cleans up both the JSON envelope and any staged file copy if delivery fails.
+    /// and invokes `openURL`. Cleans up both the JSON envelope and any staged file copy if writing or delivery fails.
     public static func writeAndDeliverPayload(
         _ payload: ShareHandoffPayload,
         stagingStore: ShareHandoffStore = ShareHandoffStore.forAppGroup(),
         openURL: @MainActor (URL) async throws -> Void
     ) async throws {
-        let payloadFileURL = try stagingStore.writePayload(payload)
-        guard let handoffURL = stagingStore.makeHandoffURL(for: payloadFileURL) else {
-            try? FileManager.default.removeItem(at: payloadFileURL)
-            stagingStore.cleanupStagedCopyIfNeeded(for: payload)
-            throw ShareHandoffError.invalidURL(payloadFileURL.path)
-        }
+        var payloadFileURL: URL?
         do {
+            let writtenURL = try stagingStore.writePayload(payload)
+            payloadFileURL = writtenURL
+            guard let handoffURL = stagingStore.makeHandoffURL(for: writtenURL) else {
+                throw ShareHandoffError.invalidURL(writtenURL.path)
+            }
             try await openURL(handoffURL)
         } catch {
-            try? FileManager.default.removeItem(at: payloadFileURL)
+            if let payloadFileURL {
+                try? FileManager.default.removeItem(at: payloadFileURL)
+            }
             stagingStore.cleanupStagedCopyIfNeeded(for: payload)
             throw error
         }
@@ -283,6 +302,33 @@ public enum iOSShareExtensionPayloadExtractor {
         }
         if let primary, !primary.isEmpty { return primary }
         return await loadRawDataFallback(from: provider, typeIdentifier: typeIdentifier)
+    }
+
+    private static func stageFileRepresentation(
+        from provider: NSItemProvider,
+        typeIdentifier: String,
+        preferredFilename: String,
+        payloadID: String,
+        stagingStore: ShareHandoffStore
+    ) async throws -> URL? {
+        try await withCheckedThrowingContinuation { continuation in
+            _ = provider.loadFileRepresentation(forTypeIdentifier: typeIdentifier) { tempURL, _ in
+                guard let tempURL else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                do {
+                    let copied = try stagingStore.stageFileCopy(
+                        from: tempURL,
+                        payloadID: payloadID,
+                        preferredFilename: preferredFilename
+                    )
+                    continuation.resume(returning: copied)
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
     }
 
     private static func loadRawDataFallback(from provider: NSItemProvider, typeIdentifier: String) async -> Data? {

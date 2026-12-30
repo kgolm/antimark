@@ -383,7 +383,7 @@ struct iOSMarkdownEditorView: UIViewRepresentable {
         textView.backgroundColor = .systemBackground
         textView.textColor = .label
         textView.font = UIFont.monospacedSystemFont(ofSize: iOSSyntaxHighlightApplier.baseFontSize, weight: .regular)
-        textView.textContainerInset = UIEdgeInsets(top: 18, left: 26, bottom: 32, right: 16)
+        textView.textContainerInset = UIEdgeInsets(top: 18, left: 32, bottom: 32, right: 16)
         textView.alwaysBounceVertical = true
         textView.keyboardDismissMode = .interactive
 
@@ -459,6 +459,10 @@ struct iOSMarkdownEditorView: UIViewRepresentable {
         context.coordinator.lastHighlightingEnabled = isSyntaxHighlightingEnabled
     }
 
+    static func dismantleUIView(_ uiView: AntiMarkiOSTextView, coordinator: Coordinator) {
+        coordinator.cancelPendingTasks()
+    }
+
     @MainActor
     final class Coordinator: NSObject, UITextViewDelegate {
         var parent: iOSMarkdownEditorView
@@ -471,14 +475,34 @@ struct iOSMarkdownEditorView: UIViewRepresentable {
         private var collapsedUTF16Ranges: [NSRange] = []
         private var lastAppliedCollapsedLines: Set<Int> = []
         private var lastAppliedFoldRegions: [FoldRegion] = []
+        private var cachedLineIndex: iOSLineRangeIndex?
 
         private var accessoryToolbar: iOSKeyboardAccessoryToolbar?
         private var highlightTask: Task<Void, Never>?
-        private var isApplyingPreviewScroll = false
+        private var clearPreviewScrollGuardTask: Task<Void, Never>?
+        private(set) var isApplyingPreviewScroll = false
         private var lastReportedScrollLine: Double = 1.0
 
         init(parent: iOSMarkdownEditorView) {
             self.parent = parent
+        }
+
+        func cancelPendingTasks() {
+            highlightTask?.cancel()
+            highlightTask = nil
+            clearPreviewScrollGuardTask?.cancel()
+            clearPreviewScrollGuardTask = nil
+            isApplyingPreviewScroll = false
+        }
+
+        private func resolvedLineIndex(for source: String) -> iOSLineRangeIndex {
+            if let cachedLineIndex, cachedLineIndex.source == source {
+                return cachedLineIndex
+            }
+            let fresh = iOSLineRangeIndex(source: source)
+            cachedLineIndex = fresh
+            textView?.updateCachedLineIndex(fresh)
+            return fresh
         }
 
         func bindControllerSync() {
@@ -490,6 +514,7 @@ struct iOSMarkdownEditorView: UIViewRepresentable {
                     self.isUpdatingFromDelegate = false
                 }
                 if let tv = self.textView {
+                    _ = self.resolvedLineIndex(for: updatedText)
                     self.applyHighlights(to: tv)
                     self.applyFoldState(to: tv)
                     self.syncAccessoryUndoState(for: tv)
@@ -497,6 +522,7 @@ struct iOSMarkdownEditorView: UIViewRepresentable {
             }
             parent.controller.onRefreshEditorVisuals = { [weak self] in
                 guard let self, let tv = self.textView else { return }
+                _ = self.resolvedLineIndex(for: tv.text ?? "")
                 self.applyHighlights(to: tv)
                 self.applyFoldState(to: tv)
                 self.syncAccessoryUndoState(for: tv)
@@ -508,6 +534,11 @@ struct iOSMarkdownEditorView: UIViewRepresentable {
             parent.controller.onRefreshSearchHighlights = { [weak self] in
                 guard let self, let tv = self.textView else { return }
                 self.applyHighlights(to: tv)
+            }
+            parent.controller.onPreviewScrollLineRequested = { [weak self] targetLine in
+                guard let self, let tv = self.textView else { return }
+                self.lastHandledPreviewScrollToken = self.parent.controller.previewScrollRequestToken
+                self.scrollEditor(toLine: targetLine, in: tv)
             }
         }
 
@@ -537,12 +568,10 @@ struct iOSMarkdownEditorView: UIViewRepresentable {
             lastAppliedFoldRegions = regions
             lastAppliedCollapsedLines = collapsed
 
+            let lineIndex = resolvedLineIndex(for: source)
             textView.foldRegions = regions
             textView.collapsedStartLines = collapsed
-            textView.cursorLine = MarkdownLineMapper.lineNumber(
-                atUTF16Offset: textView.selectedRange.location,
-                in: source
-            )
+            textView.cursorLine = lineIndex.lineNumber(atUTF16Offset: textView.selectedRange.location)
 
             if rangesChanged {
                 let fullRange = NSRange(location: 0, length: (source as NSString).length)
@@ -622,9 +651,13 @@ struct iOSMarkdownEditorView: UIViewRepresentable {
 
         // MARK: - Scroll-Sync Geometry
 
-        static func computeScrollPosition(for textView: UITextView) -> iOSScrollSyncPosition {
+        static func computeScrollPosition(
+            for textView: UITextView,
+            lineIndex: iOSLineRangeIndex? = nil
+        ) -> iOSScrollSyncPosition {
             let source = textView.text ?? ""
-            let totalLines = MarkdownLineMapper.totalLineCount(in: source)
+            let index = (lineIndex?.source == source ? lineIndex : nil) ?? iOSLineRangeIndex(source: source)
+            let totalLines = index.totalLines
             let visibleHeight = textView.bounds.height
             let maxOffset = max(0, textView.contentSize.height - visibleHeight)
             let offsetY = textView.contentOffset.y
@@ -651,7 +684,7 @@ struct iOSMarkdownEditorView: UIViewRepresentable {
                 fractionOfDistanceThroughGlyph: nil
             )
             let charIndex = layoutManager.characterIndexForGlyph(at: glyphIndex)
-            let lineNum = MarkdownLineMapper.lineNumber(atUTF16Offset: charIndex, in: source)
+            let lineNum = index.lineNumber(atUTF16Offset: charIndex)
 
             var fraction = 0.0
             if glyphIndex < layoutManager.numberOfGlyphs {
@@ -668,19 +701,23 @@ struct iOSMarkdownEditorView: UIViewRepresentable {
             )
         }
 
-        static func computeTargetOffsetY(forLine exactLine: Double, in textView: UITextView) -> CGFloat {
+        static func computeTargetOffsetY(
+            forLine exactLine: Double,
+            in textView: UITextView,
+            lineIndex: iOSLineRangeIndex? = nil
+        ) -> CGFloat {
             let source = textView.text ?? ""
             let maxOffset = max(0, textView.contentSize.height - textView.bounds.height)
             guard !source.isEmpty, maxOffset > 0 else { return 0 }
             if exactLine <= 1.02 { return 0 }
 
-            let lineRanges = MarkdownFoldAnalyzer.utf16LineRanges(in: source)
-            guard !lineRanges.isEmpty else { return 0 }
+            let index = (lineIndex?.source == source ? lineIndex : nil) ?? iOSLineRangeIndex(source: source)
+            guard !index.lineRanges.isEmpty else { return 0 }
 
             let wholeLine = max(1, Int(floor(exactLine)))
             let fraction = min(max(exactLine - Double(wholeLine), 0), 0.999)
-            let lineIndex = min(wholeLine - 1, lineRanges.count - 1)
-            let charRange = lineRanges[lineIndex]
+            let clampedLine = min(wholeLine, index.lineRanges.count)
+            guard let charRange = index.range(forLine: clampedLine) else { return 0 }
 
             let layoutManager = textView.layoutManager
             layoutManager.ensureLayout(for: textView.textContainer)
@@ -696,14 +733,17 @@ struct iOSMarkdownEditorView: UIViewRepresentable {
 
         func scrollEditor(toLine line: Double, in textView: UITextView) {
             guard !textView.isDragging, !textView.isDecelerating, !isUpdatingFromDelegate else { return }
-            let targetY = Self.computeTargetOffsetY(forLine: line, in: textView)
+            let index = resolvedLineIndex(for: textView.text ?? "")
+            let targetY = Self.computeTargetOffsetY(forLine: line, in: textView, lineIndex: index)
             guard abs(textView.contentOffset.y - targetY) > 2.0 else { return }
 
+            clearPreviewScrollGuardTask?.cancel()
             isApplyingPreviewScroll = true
             textView.setContentOffset(CGPoint(x: textView.contentOffset.x, y: targetY), animated: false)
             lastReportedScrollLine = line
-            Task { @MainActor [weak self] in
+            clearPreviewScrollGuardTask = Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .milliseconds(80))
+                guard !Task.isCancelled else { return }
                 self?.isApplyingPreviewScroll = false
             }
         }
@@ -719,9 +759,11 @@ struct iOSMarkdownEditorView: UIViewRepresentable {
             guard scrollView.isDragging || scrollView.isDecelerating || scrollView.isTracking else {
                 return
             }
-            let pos = Self.computeScrollPosition(for: textView)
+            let index = resolvedLineIndex(for: textView.text ?? "")
+            let pos = Self.computeScrollPosition(for: textView, lineIndex: index)
             if abs(pos.exactLine - lastReportedScrollLine) >= 0.08 || pos.isAtBottom {
                 lastReportedScrollLine = pos.exactLine
+                parent.controller.notifyEditorScrolled(to: pos)
                 parent.onScrollPositionChange?(pos)
             }
         }
@@ -741,7 +783,8 @@ struct iOSMarkdownEditorView: UIViewRepresentable {
         }
 
         func textViewDidChange(_ textView: UITextView) {
-            guard textView.markedTextRange == nil else { return }
+            guard textView.markedTextRange == nil,
+                  !parent.controller.isApplyingProgrammaticEdit else { return }
             isUpdatingFromDelegate = true
             let currentText = textView.text ?? ""
             parent.text = currentText
@@ -765,7 +808,7 @@ struct iOSMarkdownEditorView: UIViewRepresentable {
             let source = textView.text ?? ""
             let sel = textView.selectedRange
             if let amTextView = textView as? AntiMarkiOSTextView {
-                let line = MarkdownLineMapper.lineNumber(atUTF16Offset: sel.location, in: source)
+                let line = resolvedLineIndex(for: source).lineNumber(atUTF16Offset: sel.location)
                 if amTextView.cursorLine != line {
                     amTextView.cursorLine = line
                     amTextView.refreshFoldOverlayDisplay()

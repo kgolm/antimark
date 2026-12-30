@@ -133,20 +133,32 @@ targets:
         IPHONEOS_DEPLOYMENT_TARGET: "26.0"
         ENABLE_HARDENED_RUNTIME: NO
         OTHER_CODE_SIGN_FLAGS: ""
+        CODE_SIGN_INJECT_BASE_ENTITLEMENTS: YES
+        PROVISIONING_PROFILE_SPECIFIER: ""
         GENERATE_INFOPLIST_FILE: NO
       configs:
         Debug:
-          CODE_SIGN_STYLE: Manual
-          CODE_SIGN_IDENTITY: "-"
-          DEVELOPMENT_TEAM: ""
+          CODE_SIGN_STYLE: Automatic
+          CODE_SIGN_IDENTITY: "Apple Development"
+          DEVELOPMENT_TEAM: Q5T8G47UPB
+          "CODE_SIGN_STYLE[sdk=iphonesimulator*]": Manual
+          "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
+          "DEVELOPMENT_TEAM[sdk=iphonesimulator*]": ""
         Release:
-          CODE_SIGN_STYLE: Manual
-          CODE_SIGN_IDENTITY: "-"
-          DEVELOPMENT_TEAM: ""
+          CODE_SIGN_STYLE: Automatic
+          CODE_SIGN_IDENTITY: "Apple Development"
+          DEVELOPMENT_TEAM: Q5T8G47UPB
+          "CODE_SIGN_STYLE[sdk=iphonesimulator*]": Manual
+          "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
+          "DEVELOPMENT_TEAM[sdk=iphonesimulator*]": ""
         SignedRelease:
           CODE_SIGN_STYLE: Automatic
           CODE_SIGN_IDENTITY: "Apple Development"
           DEVELOPMENT_TEAM: Q5T8G47UPB
+          CODE_SIGN_INJECT_BASE_ENTITLEMENTS: YES
+          "CODE_SIGN_STYLE[sdk=iphonesimulator*]": Manual
+          "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
+          "DEVELOPMENT_TEAM[sdk=iphonesimulator*]": ""
     dependencies:
       - package: AntiMarkKit
         product: CoreMarkdown
@@ -174,21 +186,33 @@ targets:
         IPHONEOS_DEPLOYMENT_TARGET: "26.0"
         ENABLE_HARDENED_RUNTIME: NO
         OTHER_CODE_SIGN_FLAGS: ""
+        CODE_SIGN_INJECT_BASE_ENTITLEMENTS: YES
+        PROVISIONING_PROFILE_SPECIFIER: ""
         GENERATE_INFOPLIST_FILE: NO
         SKIP_INSTALL: YES
       configs:
         Debug:
-          CODE_SIGN_STYLE: Manual
-          CODE_SIGN_IDENTITY: "-"
-          DEVELOPMENT_TEAM: ""
+          CODE_SIGN_STYLE: Automatic
+          CODE_SIGN_IDENTITY: "Apple Development"
+          DEVELOPMENT_TEAM: Q5T8G47UPB
+          "CODE_SIGN_STYLE[sdk=iphonesimulator*]": Manual
+          "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
+          "DEVELOPMENT_TEAM[sdk=iphonesimulator*]": ""
         Release:
-          CODE_SIGN_STYLE: Manual
-          CODE_SIGN_IDENTITY: "-"
-          DEVELOPMENT_TEAM: ""
+          CODE_SIGN_STYLE: Automatic
+          CODE_SIGN_IDENTITY: "Apple Development"
+          DEVELOPMENT_TEAM: Q5T8G47UPB
+          "CODE_SIGN_STYLE[sdk=iphonesimulator*]": Manual
+          "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
+          "DEVELOPMENT_TEAM[sdk=iphonesimulator*]": ""
         SignedRelease:
           CODE_SIGN_STYLE: Automatic
           CODE_SIGN_IDENTITY: "Apple Development"
           DEVELOPMENT_TEAM: Q5T8G47UPB
+          CODE_SIGN_INJECT_BASE_ENTITLEMENTS: YES
+          "CODE_SIGN_STYLE[sdk=iphonesimulator*]": Manual
+          "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
+          "DEVELOPMENT_TEAM[sdk=iphonesimulator*]": ""
     dependencies:
       - package: AntiMarkKit
         product: DocumentIO
@@ -207,21 +231,33 @@ targets:
         IPHONEOS_DEPLOYMENT_TARGET: "26.0"
         ENABLE_HARDENED_RUNTIME: NO
         OTHER_CODE_SIGN_FLAGS: ""
+        CODE_SIGN_INJECT_BASE_ENTITLEMENTS: YES
+        PROVISIONING_PROFILE_SPECIFIER: ""
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/AntiMark.app/AntiMark"
         BUNDLE_LOADER: "$(TEST_HOST)"
       configs:
         Debug:
-          CODE_SIGN_STYLE: Manual
-          CODE_SIGN_IDENTITY: "-"
-          DEVELOPMENT_TEAM: ""
+          CODE_SIGN_STYLE: Automatic
+          CODE_SIGN_IDENTITY: "Apple Development"
+          DEVELOPMENT_TEAM: Q5T8G47UPB
+          "CODE_SIGN_STYLE[sdk=iphonesimulator*]": Manual
+          "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
+          "DEVELOPMENT_TEAM[sdk=iphonesimulator*]": ""
         Release:
-          CODE_SIGN_STYLE: Manual
-          CODE_SIGN_IDENTITY: "-"
-          DEVELOPMENT_TEAM: ""
+          CODE_SIGN_STYLE: Automatic
+          CODE_SIGN_IDENTITY: "Apple Development"
+          DEVELOPMENT_TEAM: Q5T8G47UPB
+          "CODE_SIGN_STYLE[sdk=iphonesimulator*]": Manual
+          "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
+          "DEVELOPMENT_TEAM[sdk=iphonesimulator*]": ""
         SignedRelease:
           CODE_SIGN_STYLE: Automatic
           CODE_SIGN_IDENTITY: "Apple Development"
           DEVELOPMENT_TEAM: Q5T8G47UPB
+          CODE_SIGN_INJECT_BASE_ENTITLEMENTS: YES
+          "CODE_SIGN_STYLE[sdk=iphonesimulator*]": Manual
+          "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
+          "DEVELOPMENT_TEAM[sdk=iphonesimulator*]": ""
     dependencies:
       - target: AntiMarkiOS
       - package: AntiMarkKit
@@ -243,19 +279,31 @@ targets:
         IPHONEOS_DEPLOYMENT_TARGET: "26.0"
         ENABLE_HARDENED_RUNTIME: NO
         OTHER_CODE_SIGN_FLAGS: ""
+        CODE_SIGN_INJECT_BASE_ENTITLEMENTS: YES
+        PROVISIONING_PROFILE_SPECIFIER: ""
       configs:
         Debug:
-          CODE_SIGN_STYLE: Manual
-          CODE_SIGN_IDENTITY: "-"
-          DEVELOPMENT_TEAM: ""
+          CODE_SIGN_STYLE: Automatic
+          CODE_SIGN_IDENTITY: "Apple Development"
+          DEVELOPMENT_TEAM: Q5T8G47UPB
+          "CODE_SIGN_STYLE[sdk=iphonesimulator*]": Manual
+          "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
+          "DEVELOPMENT_TEAM[sdk=iphonesimulator*]": ""
         Release:
-          CODE_SIGN_STYLE: Manual
-          CODE_SIGN_IDENTITY: "-"
-          DEVELOPMENT_TEAM: ""
+          CODE_SIGN_STYLE: Automatic
+          CODE_SIGN_IDENTITY: "Apple Development"
+          DEVELOPMENT_TEAM: Q5T8G47UPB
+          "CODE_SIGN_STYLE[sdk=iphonesimulator*]": Manual
+          "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
+          "DEVELOPMENT_TEAM[sdk=iphonesimulator*]": ""
         SignedRelease:
           CODE_SIGN_STYLE: Automatic
           CODE_SIGN_IDENTITY: "Apple Development"
           DEVELOPMENT_TEAM: Q5T8G47UPB
+          CODE_SIGN_INJECT_BASE_ENTITLEMENTS: YES
+          "CODE_SIGN_STYLE[sdk=iphonesimulator*]": Manual
+          "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
+          "DEVELOPMENT_TEAM[sdk=iphonesimulator*]": ""
     dependencies:
       - target: AntiMarkiOS
 

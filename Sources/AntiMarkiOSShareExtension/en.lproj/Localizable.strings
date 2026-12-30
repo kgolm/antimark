@@ -4,3 +4,6 @@
 "shareExtension.error.emptyDetail" = "No supported text, link, or Markdown file was provided.";
 "shareExtension.error.unsupportedTypes.format" = "Unsupported shared content types: %@";
 "shareExtension.error.openFailed" = "Could Not Open AntiMark";
+"shareExtension.error.openFailedDetail" = "AntiMark could not be opened automatically. Please make sure AntiMark is installed and try again.";
+"shareExtension.error.appGroupTitle" = "Shared Storage Unavailable";
+"shareExtension.error.appGroupDetail" = "AntiMark's shared App Group container is unavailable. Please reinstall AntiMark or check the app signing configuration.";

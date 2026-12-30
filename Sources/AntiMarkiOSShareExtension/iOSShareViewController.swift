@@ -72,11 +72,33 @@ final class iOSShareViewController: UIViewController {
         performImmediateHandoff()
     }
 
+    private enum HandoffUIError: LocalizedError {
+        case openHostAppFailed(String)
+
+        var errorDescription: String? {
+            switch self {
+            case .openHostAppFailed(let message):
+                return message
+            }
+        }
+    }
+
     private func performImmediateHandoff() {
         let items = (extensionContext?.inputItems as? [NSExtensionItem]) ?? []
-        let store = ShareHandoffStore.forAppGroup()
 
         Task { @MainActor in
+            let store: ShareHandoffStore
+            do {
+                store = try ShareHandoffStore.requireAppGroup()
+            } catch {
+                Self.logger.error("iOS share handoff aborted: shared App Group container unavailable: \(error.localizedDescription, privacy: .public)")
+                showFailure(
+                    title: localized("shareExtension.error.appGroupTitle"),
+                    detail: localized("shareExtension.error.appGroupDetail")
+                )
+                return
+            }
+
             do {
                 guard let payload = try await iOSShareExtensionPayloadExtractor.extractPayload(
                     from: items,
@@ -134,7 +156,7 @@ final class iOSShareViewController: UIViewController {
             }
         }
         guard openedViaContext else {
-            throw ShareHandoffError.invalidURL(url.absoluteString)
+            throw HandoffUIError.openHostAppFailed(localized("shareExtension.error.openFailedDetail"))
         }
     }
 

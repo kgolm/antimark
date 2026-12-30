@@ -645,11 +645,17 @@
 				LastUpgradeCheck = 2720;
 				TargetAttributes = {
 					16F7770DE8EB6C00C602BAD4 = {
+						DevelopmentTeam = Q5T8G47UPB;
+						ProvisioningStyle = Automatic;
 						TestTargetID = 73A38252D7405D597E72CD3B;
 					};
 					2B974655B5689B13427645A1 = {
 						ProvisioningStyle = Manual;
 						TestTargetID = 6B8EE8016158BF3907C97F5D;
+					};
+					3778759212AA9459BC1BE45C = {
+						DevelopmentTeam = Q5T8G47UPB;
+						ProvisioningStyle = Automatic;
 					};
 					3FC3215832E1136B413D7443 = {
 						ProvisioningStyle = Manual;
@@ -657,8 +663,16 @@
 					6B8EE8016158BF3907C97F5D = {
 						ProvisioningStyle = Manual;
 					};
+					73A38252D7405D597E72CD3B = {
+						DevelopmentTeam = Q5T8G47UPB;
+						ProvisioningStyle = Automatic;
+					};
 					8343215F9A6888DDFF7313A5 = {
 						ProvisioningStyle = Manual;
+					};
+					D24A3BA8AFFCB021B504DE24 = {
+						DevelopmentTeam = Q5T8G47UPB;
+						ProvisioningStyle = Automatic;
 					};
 				};
 			};
@@ -987,9 +1001,13 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Sources/AntiMarkiOS/AntiMarkiOS.entitlements;
-				CODE_SIGN_IDENTITY = "-";
-				CODE_SIGN_STYLE = Manual;
-				DEVELOPMENT_TEAM = "";
+				CODE_SIGN_IDENTITY = "Apple Development";
+				"CODE_SIGN_IDENTITY[sdk=iphonesimulator*]" = "-";
+				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = YES;
+				CODE_SIGN_STYLE = Automatic;
+				"CODE_SIGN_STYLE[sdk=iphonesimulator*]" = Manual;
+				DEVELOPMENT_TEAM = Q5T8G47UPB;
+				"DEVELOPMENT_TEAM[sdk=iphonesimulator*]" = "";
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Sources/AntiMarkiOS/Info.plist;
@@ -1002,6 +1020,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = de.antimark.ios;
 				PRODUCT_MODULE_NAME = AntiMarkiOS;
 				PRODUCT_NAME = AntiMark;
+				PROVISIONING_PROFILE_SPECIFIER = "";
 				SDKROOT = iphoneos;
 				SUPPORTS_MACCATALYST = NO;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -1047,9 +1066,13 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = Sources/AntiMarkiOSShareExtension/AntiMarkiOSShareExtension.entitlements;
-				CODE_SIGN_IDENTITY = "-";
-				CODE_SIGN_STYLE = Manual;
-				DEVELOPMENT_TEAM = "";
+				CODE_SIGN_IDENTITY = "Apple Development";
+				"CODE_SIGN_IDENTITY[sdk=iphonesimulator*]" = "-";
+				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = YES;
+				CODE_SIGN_STYLE = Automatic;
+				"CODE_SIGN_STYLE[sdk=iphonesimulator*]" = Manual;
+				DEVELOPMENT_TEAM = Q5T8G47UPB;
+				"DEVELOPMENT_TEAM[sdk=iphonesimulator*]" = "";
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Sources/AntiMarkiOSShareExtension/Info.plist;
@@ -1063,6 +1086,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = de.antimark.ios.ShareExtension;
 				PRODUCT_MODULE_NAME = AntiMarkiOSShareExtension;
 				PRODUCT_NAME = AntiMarkiOSShareExtension;
+				PROVISIONING_PROFILE_SPECIFIER = "";
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
 				SUPPORTS_MACCATALYST = NO;
@@ -1093,9 +1117,13 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Sources/AntiMarkiOS/AntiMarkiOS.entitlements;
-				CODE_SIGN_IDENTITY = "-";
-				CODE_SIGN_STYLE = Manual;
-				DEVELOPMENT_TEAM = "";
+				CODE_SIGN_IDENTITY = "Apple Development";
+				"CODE_SIGN_IDENTITY[sdk=iphonesimulator*]" = "-";
+				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = YES;
+				CODE_SIGN_STYLE = Automatic;
+				"CODE_SIGN_STYLE[sdk=iphonesimulator*]" = Manual;
+				DEVELOPMENT_TEAM = Q5T8G47UPB;
+				"DEVELOPMENT_TEAM[sdk=iphonesimulator*]" = "";
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Sources/AntiMarkiOS/Info.plist;
@@ -1108,6 +1136,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = de.antimark.ios;
 				PRODUCT_MODULE_NAME = AntiMarkiOS;
 				PRODUCT_NAME = AntiMark;
+				PROVISIONING_PROFILE_SPECIFIER = "";
 				SDKROOT = iphoneos;
 				SUPPORTS_MACCATALYST = NO;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -1118,9 +1147,13 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
-				CODE_SIGN_IDENTITY = "-";
-				CODE_SIGN_STYLE = Manual;
-				DEVELOPMENT_TEAM = "";
+				CODE_SIGN_IDENTITY = "Apple Development";
+				"CODE_SIGN_IDENTITY[sdk=iphonesimulator*]" = "-";
+				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = YES;
+				CODE_SIGN_STYLE = Automatic;
+				"CODE_SIGN_STYLE[sdk=iphonesimulator*]" = Manual;
+				DEVELOPMENT_TEAM = Q5T8G47UPB;
+				"DEVELOPMENT_TEAM[sdk=iphonesimulator*]" = "";
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
@@ -1131,6 +1164,7 @@
 				);
 				OTHER_CODE_SIGN_FLAGS = "";
 				PRODUCT_BUNDLE_IDENTIFIER = de.antimark.ios.uitests;
+				PROVISIONING_PROFILE_SPECIFIER = "";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_TARGET_NAME = AntiMarkiOS;
@@ -1204,9 +1238,13 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
-				CODE_SIGN_IDENTITY = "-";
-				CODE_SIGN_STYLE = Manual;
-				DEVELOPMENT_TEAM = "";
+				CODE_SIGN_IDENTITY = "Apple Development";
+				"CODE_SIGN_IDENTITY[sdk=iphonesimulator*]" = "-";
+				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = YES;
+				CODE_SIGN_STYLE = Automatic;
+				"CODE_SIGN_STYLE[sdk=iphonesimulator*]" = Manual;
+				DEVELOPMENT_TEAM = Q5T8G47UPB;
+				"DEVELOPMENT_TEAM[sdk=iphonesimulator*]" = "";
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
@@ -1217,6 +1255,7 @@
 				);
 				OTHER_CODE_SIGN_FLAGS = "";
 				PRODUCT_BUNDLE_IDENTIFIER = de.antimark.ios.uitests;
+				PROVISIONING_PROFILE_SPECIFIER = "";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_TARGET_NAME = AntiMarkiOS;
@@ -1228,8 +1267,12 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = Sources/AntiMarkiOSShareExtension/AntiMarkiOSShareExtension.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
+				"CODE_SIGN_IDENTITY[sdk=iphonesimulator*]" = "-";
+				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = YES;
 				CODE_SIGN_STYLE = Automatic;
+				"CODE_SIGN_STYLE[sdk=iphonesimulator*]" = Manual;
 				DEVELOPMENT_TEAM = Q5T8G47UPB;
+				"DEVELOPMENT_TEAM[sdk=iphonesimulator*]" = "";
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Sources/AntiMarkiOSShareExtension/Info.plist;
@@ -1243,6 +1286,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = de.antimark.ios.ShareExtension;
 				PRODUCT_MODULE_NAME = AntiMarkiOSShareExtension;
 				PRODUCT_NAME = AntiMarkiOSShareExtension;
+				PROVISIONING_PROFILE_SPECIFIER = "";
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
 				SUPPORTS_MACCATALYST = NO;
@@ -1256,8 +1300,12 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Sources/AntiMarkiOS/AntiMarkiOS.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
+				"CODE_SIGN_IDENTITY[sdk=iphonesimulator*]" = "-";
+				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = YES;
 				CODE_SIGN_STYLE = Automatic;
+				"CODE_SIGN_STYLE[sdk=iphonesimulator*]" = Manual;
 				DEVELOPMENT_TEAM = Q5T8G47UPB;
+				"DEVELOPMENT_TEAM[sdk=iphonesimulator*]" = "";
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Sources/AntiMarkiOS/Info.plist;
@@ -1270,6 +1318,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = de.antimark.ios;
 				PRODUCT_MODULE_NAME = AntiMarkiOS;
 				PRODUCT_NAME = AntiMark;
+				PROVISIONING_PROFILE_SPECIFIER = "";
 				SDKROOT = iphoneos;
 				SUPPORTS_MACCATALYST = NO;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -1280,9 +1329,13 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
-				CODE_SIGN_IDENTITY = "-";
-				CODE_SIGN_STYLE = Manual;
-				DEVELOPMENT_TEAM = "";
+				CODE_SIGN_IDENTITY = "Apple Development";
+				"CODE_SIGN_IDENTITY[sdk=iphonesimulator*]" = "-";
+				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = YES;
+				CODE_SIGN_STYLE = Automatic;
+				"CODE_SIGN_STYLE[sdk=iphonesimulator*]" = Manual;
+				DEVELOPMENT_TEAM = Q5T8G47UPB;
+				"DEVELOPMENT_TEAM[sdk=iphonesimulator*]" = "";
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
@@ -1293,6 +1346,7 @@
 				);
 				OTHER_CODE_SIGN_FLAGS = "";
 				PRODUCT_BUNDLE_IDENTIFIER = de.antimark.ios.tests;
+				PROVISIONING_PROFILE_SPECIFIER = "";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/AntiMark.app/AntiMark";
@@ -1391,8 +1445,12 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_IDENTITY = "Apple Development";
+				"CODE_SIGN_IDENTITY[sdk=iphonesimulator*]" = "-";
+				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = YES;
 				CODE_SIGN_STYLE = Automatic;
+				"CODE_SIGN_STYLE[sdk=iphonesimulator*]" = Manual;
 				DEVELOPMENT_TEAM = Q5T8G47UPB;
+				"DEVELOPMENT_TEAM[sdk=iphonesimulator*]" = "";
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
@@ -1403,6 +1461,7 @@
 				);
 				OTHER_CODE_SIGN_FLAGS = "";
 				PRODUCT_BUNDLE_IDENTIFIER = de.antimark.ios.uitests;
+				PROVISIONING_PROFILE_SPECIFIER = "";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_TARGET_NAME = AntiMarkiOS;
@@ -1414,8 +1473,12 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_IDENTITY = "Apple Development";
+				"CODE_SIGN_IDENTITY[sdk=iphonesimulator*]" = "-";
+				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = YES;
 				CODE_SIGN_STYLE = Automatic;
+				"CODE_SIGN_STYLE[sdk=iphonesimulator*]" = Manual;
 				DEVELOPMENT_TEAM = Q5T8G47UPB;
+				"DEVELOPMENT_TEAM[sdk=iphonesimulator*]" = "";
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
@@ -1426,6 +1489,7 @@
 				);
 				OTHER_CODE_SIGN_FLAGS = "";
 				PRODUCT_BUNDLE_IDENTIFIER = de.antimark.ios.tests;
+				PROVISIONING_PROFILE_SPECIFIER = "";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/AntiMark.app/AntiMark";
@@ -1471,9 +1535,13 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = Sources/AntiMarkiOSShareExtension/AntiMarkiOSShareExtension.entitlements;
-				CODE_SIGN_IDENTITY = "-";
-				CODE_SIGN_STYLE = Manual;
-				DEVELOPMENT_TEAM = "";
+				CODE_SIGN_IDENTITY = "Apple Development";
+				"CODE_SIGN_IDENTITY[sdk=iphonesimulator*]" = "-";
+				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = YES;
+				CODE_SIGN_STYLE = Automatic;
+				"CODE_SIGN_STYLE[sdk=iphonesimulator*]" = Manual;
+				DEVELOPMENT_TEAM = Q5T8G47UPB;
+				"DEVELOPMENT_TEAM[sdk=iphonesimulator*]" = "";
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Sources/AntiMarkiOSShareExtension/Info.plist;
@@ -1487,6 +1555,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = de.antimark.ios.ShareExtension;
 				PRODUCT_MODULE_NAME = AntiMarkiOSShareExtension;
 				PRODUCT_NAME = AntiMarkiOSShareExtension;
+				PROVISIONING_PROFILE_SPECIFIER = "";
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
 				SUPPORTS_MACCATALYST = NO;
@@ -1609,9 +1678,13 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
-				CODE_SIGN_IDENTITY = "-";
-				CODE_SIGN_STYLE = Manual;
-				DEVELOPMENT_TEAM = "";
+				CODE_SIGN_IDENTITY = "Apple Development";
+				"CODE_SIGN_IDENTITY[sdk=iphonesimulator*]" = "-";
+				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = YES;
+				CODE_SIGN_STYLE = Automatic;
+				"CODE_SIGN_STYLE[sdk=iphonesimulator*]" = Manual;
+				DEVELOPMENT_TEAM = Q5T8G47UPB;
+				"DEVELOPMENT_TEAM[sdk=iphonesimulator*]" = "";
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
@@ -1622,6 +1695,7 @@
 				);
 				OTHER_CODE_SIGN_FLAGS = "";
 				PRODUCT_BUNDLE_IDENTIFIER = de.antimark.ios.tests;
+				PROVISIONING_PROFILE_SPECIFIER = "";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/AntiMark.app/AntiMark";

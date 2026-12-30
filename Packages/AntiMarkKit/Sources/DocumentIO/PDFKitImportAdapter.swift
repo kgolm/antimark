@@ -20,13 +20,15 @@ public struct PDFKitImportAdapter: DocumentImportAdapter {
         var pageBlocks: [(pageNumber: Int, text: String)] = []
 
         for pageIndex in 0..<pdf.pageCount {
-            guard let page = pdf.page(at: pageIndex),
-                  let rawText = page.string else {
-                continue
-            }
-            let normalized = Self.normalizePageText(rawText)
-            if !normalized.isEmpty {
-                pageBlocks.append((pageNumber: pageIndex + 1, text: normalized))
+            autoreleasepool {
+                guard let page = pdf.page(at: pageIndex),
+                      let rawText = page.string else {
+                    return
+                }
+                let normalized = Self.normalizePageText(rawText)
+                if !normalized.isEmpty {
+                    pageBlocks.append((pageNumber: pageIndex + 1, text: normalized))
+                }
             }
         }
 

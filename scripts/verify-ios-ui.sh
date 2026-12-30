@@ -84,23 +84,37 @@ run_device_suite() {
     echo "==> ${step_label} Running AntiMarkiOSUITests (DE + EN) on '${device_name}'..."
     xcrun simctl boot "$device_name" 2>/dev/null || true
 
-    if command -v xcbeautify >/dev/null 2>&1; then
-        TEST_RUNNER_ANTIMARK_SCREENSHOT_DIR="$screenshot_dir" \
-        xcodebuild test-without-building \
-            -project AntiMark.xcodeproj \
-            -scheme AntiMarkiOSUI \
-            -destination "platform=iOS Simulator,name=${device_name}" \
-            -derivedDataPath "$DERIVED_DATA" \
-            | xcbeautify --quiet --is-ci
-    else
-        TEST_RUNNER_ANTIMARK_SCREENSHOT_DIR="$screenshot_dir" \
-        xcodebuild test-without-building \
-            -project AntiMark.xcodeproj \
-            -scheme AntiMarkiOSUI \
-            -destination "platform=iOS Simulator,name=${device_name}" \
-            -derivedDataPath "$DERIVED_DATA" \
-            -quiet
-    fi
+    local ui_tests=(
+        "AntiMarkiOSUITests/AntiMarkiOSUITests/testGermanCoreFlowsUndoPreviewShareRenameAndPersistence"
+        "AntiMarkiOSUITests/AntiMarkiOSUITests/testEnglishLocaleCoreFlows"
+    )
+    for test_id in "${ui_tests[@]}"; do
+        # Reset app container cleanly via simctl uninstall so Simulator's FileProvider LocalStorage
+        # daemon drops stale bookmarks between locale passes (avoiding DOCErrorDomain 1).
+        xcrun simctl terminate "$device_name" de.antimark.ios 2>/dev/null || true
+        xcrun simctl uninstall "$device_name" de.antimark.ios 2>/dev/null || true
+        sleep 1
+
+        if command -v xcbeautify >/dev/null 2>&1; then
+            TEST_RUNNER_ANTIMARK_SCREENSHOT_DIR="$screenshot_dir" \
+            xcodebuild test-without-building \
+                -project AntiMark.xcodeproj \
+                -scheme AntiMarkiOSUI \
+                -destination "platform=iOS Simulator,name=${device_name}" \
+                -derivedDataPath "$DERIVED_DATA" \
+                -only-testing:"$test_id" \
+                | xcbeautify --quiet --is-ci
+        else
+            TEST_RUNNER_ANTIMARK_SCREENSHOT_DIR="$screenshot_dir" \
+            xcodebuild test-without-building \
+                -project AntiMark.xcodeproj \
+                -scheme AntiMarkiOSUI \
+                -destination "platform=iOS Simulator,name=${device_name}" \
+                -derivedDataPath "$DERIVED_DATA" \
+                -only-testing:"$test_id" \
+                -quiet
+        fi
+    done
 
     local png_count
     png_count="$(find "$screenshot_dir" -maxdepth 1 -name '*.png' -size +0c | wc -l | tr -d ' ')"

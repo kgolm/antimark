@@ -540,35 +540,109 @@ final class AntiMarkiOSTests: XCTestCase {
         textView.layoutManager.ensureLayout(for: textView.textContainer)
         textView.layoutIfNeeded()
 
-        let topPos = iOSMarkdownEditorView.Coordinator.computeScrollPosition(for: textView)
+        let index = iOSLineRangeIndex(source: documentText)
+        XCTAssertEqual(index.totalLines, 80)
+        // Verify O(log N) line index matches MarkdownLineMapper across boundaries
+        let nsDoc = documentText as NSString
+        for sampleOffset in [0, 10, nsDoc.length / 2, max(0, nsDoc.length - 1), nsDoc.length] {
+            XCTAssertEqual(
+                index.lineNumber(atUTF16Offset: sampleOffset),
+                MarkdownLineMapper.lineNumber(atUTF16Offset: sampleOffset, in: documentText)
+            )
+        }
+
+        let topPos = iOSMarkdownEditorView.Coordinator.computeScrollPosition(for: textView, lineIndex: index)
         XCTAssertEqual(topPos.exactLine, 1.0, accuracy: 0.5)
         XCTAssertEqual(topPos.totalLines, 80)
         XCTAssertFalse(topPos.isAtBottom)
 
-        // Scroll to line 40 and verify monotonic progress + accurate offset round-trip
-        let targetY40 = iOSMarkdownEditorView.Coordinator.computeTargetOffsetY(forLine: 40.0, in: textView)
+        // Scroll to line 40 and verify tight offset round-trip tolerance (±2.0 lines)
+        let targetY40 = iOSMarkdownEditorView.Coordinator.computeTargetOffsetY(forLine: 40.0, in: textView, lineIndex: index)
         XCTAssertGreaterThan(targetY40, 100)
         textView.contentOffset = CGPoint(x: 0, y: targetY40)
-        let midPos = iOSMarkdownEditorView.Coordinator.computeScrollPosition(for: textView)
-        XCTAssertGreaterThan(midPos.exactLine, 25.0)
-        XCTAssertLessThan(midPos.exactLine, 55.0)
+        let midPos = iOSMarkdownEditorView.Coordinator.computeScrollPosition(for: textView, lineIndex: index)
+        XCTAssertEqual(midPos.exactLine, 40.0, accuracy: 2.0, "Scroll-sync round-trip at line 40 must converge tightly.")
 
         // Scroll to bottom
         let maxOffset = max(0, textView.contentSize.height - textView.bounds.height)
         textView.contentOffset = CGPoint(x: 0, y: maxOffset)
-        let bottomPos = iOSMarkdownEditorView.Coordinator.computeScrollPosition(for: textView)
+        let bottomPos = iOSMarkdownEditorView.Coordinator.computeScrollPosition(for: textView, lineIndex: index)
         XCTAssertTrue(bottomPos.isAtBottom)
         XCTAssertGreaterThan(bottomPos.exactLine, midPos.exactLine)
 
-        // Controller suppression guard prevents programmatic feedback loops
+        // Scroll-sync accuracy WITH collapsed sections above target line
+        var foldedLines: [String] = ["# Folded Top Section"]
+        for i in 2...30 {
+            foldedLines.append("Hidden body line \(i) inside collapsed heading.")
+        }
+        foldedLines.append("# Second Visible Section")
+        for i in 32...80 {
+            foldedLines.append("Visible tail line \(i) below collapsed section.")
+        }
+        let foldedDoc = foldedLines.joined(separator: "\n")
+        var boundFoldedText = foldedDoc
+        let foldController = iOSEditorSessionController()
+        let foldEditorView = iOSMarkdownEditorView(
+            text: Binding(get: { boundFoldedText }, set: { boundFoldedText = $0 }),
+            isSyntaxHighlightingEnabled: false,
+            showsKeyboardAccessoryToolbar: false,
+            controller: foldController
+        )
+        let foldCoordinator = foldEditorView.makeCoordinator()
+        let foldedTextView = AntiMarkiOSTextView.makeTextKit1()
+        foldedTextView.frame = CGRect(x: 0, y: 0, width: 360, height: 320)
+        foldedTextView.font = .preferredFont(forTextStyle: .body)
+        foldedTextView.delegate = foldCoordinator
+        foldedTextView.layoutManager.delegate = foldCoordinator.foldLayoutDelegate
+        foldedTextView.text = foldedDoc
+        foldController.textView = foldedTextView
+        foldCoordinator.textView = foldedTextView
+        foldCoordinator.bindControllerSync()
+        foldController.updateMetadata(for: foldedDoc)
+        foldController.toggleFold(atStartLine: 1)
+        foldedTextView.layoutManager.ensureLayout(for: foldedTextView.textContainer)
+        foldedTextView.layoutIfNeeded()
+
+        let foldedIndex = iOSLineRangeIndex(source: foldedDoc)
+        let targetY55 = iOSMarkdownEditorView.Coordinator.computeTargetOffsetY(forLine: 55.0, in: foldedTextView, lineIndex: foldedIndex)
+        XCTAssertGreaterThan(targetY55, 50)
+        foldedTextView.contentOffset = CGPoint(x: 0, y: targetY55)
+        let foldedPos55 = iOSMarkdownEditorView.Coordinator.computeScrollPosition(for: foldedTextView, lineIndex: foldedIndex)
+        XCTAssertEqual(foldedPos55.exactLine, 55.0, accuracy: 2.5, "Scroll-sync must remain accurate below collapsed sections.")
+
+        // Controller suppression guard & zero-@Observable hot-path verification
         let controller = iOSEditorSessionController()
+        var receivedPreviewLine: Double?
+        var receivedEditorPos: iOSScrollSyncPosition?
+        controller.onPreviewScrollLineRequested = { receivedPreviewLine = $0 }
+        controller.onEditorScrollPositionChanged = { receivedEditorPos = $0 }
+
+        let observationTriggered = OSAllocatedUnfairLock(initialState: false)
+        withObservationTracking {
+            _ = controller.paneMode
+            _ = controller.wordCount
+            _ = controller.statusSummary
+        } onChange: {
+            observationTriggered.withLock { $0 = true }
+        }
+
         controller.isSuppressingScrollSync = true
         controller.requestEditorScroll(toPreviewLine: 25.0)
         XCTAssertNil(controller.previewRequestedScrollLine, "Scroll-sync requests must be ignored while suppression is active.")
+        XCTAssertNil(receivedPreviewLine)
 
         controller.isSuppressingScrollSync = false
         controller.requestEditorScroll(toPreviewLine: 25.0)
         XCTAssertEqual(controller.previewRequestedScrollLine, 25.0)
+        XCTAssertEqual(receivedPreviewLine, 25.0)
+
+        let samplePos = iOSScrollSyncPosition(exactLine: 14.5, totalLines: 80, isAtBottom: false)
+        controller.notifyEditorScrolled(to: samplePos)
+        XCTAssertEqual(receivedEditorPos, samplePos)
+        XCTAssertFalse(
+            observationTriggered.withLock { $0 },
+            "60–120 Hz scroll-sync ticks must NOT trigger @Observable SwiftUI body re-evaluations."
+        )
     }
 
     // MARK: - V20-M3-3: Lossless Document Folding + Full Export Preservation
@@ -935,5 +1009,403 @@ final class AntiMarkiOSTests: XCTestCase {
         let extEn = try XCTUnwrap(NSDictionary(contentsOf: extEnURL) as? [String: String])
         let extDe = try XCTUnwrap(NSDictionary(contentsOf: extDeURL) as? [String: String])
         XCTAssertEqual(Set(extEn.keys), Set(extDe.keys), "Share Extension EN/DE Localizable.strings must have exact key parity.")
+    }
+
+    // MARK: - QA Hardening Regression Tests (Memory Leaks, Incoming Errors, Real Coordinator Folding, Mixed Undo)
+
+    func testEditorSessionControllerDeallocatesWithoutActiveEditorActionsRetainCycle() {
+        weak var weakController: iOSEditorSessionController?
+        weak var weakActions: iOSActiveEditorActions?
+
+        do {
+            let controller = iOSEditorSessionController()
+            weakController = controller
+            weakActions = controller.activeEditorActions
+
+            let actions = controller.activeEditorActions
+            var text = "# Sample"
+            let textBinding = Binding(get: { text }, set: { text = $0 })
+            let currentLayout = iOSEditorToolbarLayout(isCompact: false)
+
+            // Wire all 17 closures with `[weak controller]` matching `iOSDocumentEditorView.wireActiveEditorActions()`
+            actions.setPaneMode = { [weak controller] mode in
+                controller?.paneMode = currentLayout.effectivePaneMode(for: mode)
+            }
+            actions.togglePreviewPane = { [weak controller] in
+                controller?.togglePreviewPane(isCompact: currentLayout.isCompact)
+            }
+            actions.presentSaveAs = { [weak controller] in
+                controller?.isPresentingFileExporter = true
+            }
+            actions.presentSearch = { [weak controller] withReplace in
+                controller?.presentSearchBar(withReplace: withReplace, isCompact: currentLayout.isCompact)
+            }
+            actions.findNext = { [weak controller] in controller?.findNextMatch() }
+            actions.findPrevious = { [weak controller] in controller?.findPreviousMatch() }
+            actions.applyFormatting = { [weak controller] cmd in
+                var copy = textBinding.wrappedValue
+                controller?.applyFormatting(cmd, documentText: &copy)
+                textBinding.wrappedValue = copy
+            }
+            actions.insertYAMLFrontmatter = { [weak controller] in
+                var copy = textBinding.wrappedValue
+                controller?.insertYAMLFrontmatter(documentText: &copy, fileURL: nil)
+                textBinding.wrappedValue = copy
+            }
+            actions.insertAgenticTemplate = { [weak controller] kind in
+                var copy = textBinding.wrappedValue
+                controller?.insertAgenticTemplate(kind, documentText: &copy, fileURL: nil)
+                textBinding.wrappedValue = copy
+            }
+            actions.presentCustomXMLTagPrompt = { [weak controller] in
+                controller?.isPresentingCustomXMLAlert = true
+            }
+            actions.cleanUpTextToMarkdown = { [weak controller] in
+                var copy = textBinding.wrappedValue
+                controller?.cleanUpTextToMarkdown(documentText: &copy)
+                textBinding.wrappedValue = copy
+            }
+            actions.copyAsAgentXMLContext = { [weak controller] in
+                _ = controller?.copyAsAgentXMLContext(documentText: textBinding.wrappedValue, fileURL: nil)
+            }
+            actions.toggleFoldAtCursor = { [weak controller] in controller?.toggleFoldAtCursor() }
+            actions.foldSectionAtCursor = { [weak controller] in controller?.foldSectionAtCursor() }
+            actions.unfoldSectionAtCursor = { [weak controller] in controller?.unfoldSectionAtCursor() }
+            actions.foldAllSections = { [weak controller] in controller?.foldAllSections() }
+            actions.unfoldAllSections = { [weak controller] in controller?.unfoldAllSections() }
+
+            actions.setPaneMode(.editorOnly)
+            XCTAssertEqual(controller.paneMode, .editorOnly)
+            actions.togglePreviewPane()
+            XCTAssertEqual(controller.paneMode, .split)
+        }
+
+        XCTAssertNil(weakController, "iOSEditorSessionController must deallocate cleanly with zero retain cycles via activeEditorActions.")
+        XCTAssertNil(weakActions, "iOSActiveEditorActions must deallocate together with its owning controller.")
+
+        // Also verify `clear()` releases any external object retained by an action closure
+        final class Token {}
+        weak var weakToken: Token?
+        let actions = iOSActiveEditorActions()
+        do {
+            let token = Token()
+            weakToken = token
+            actions.findNext = { _ = token }
+        }
+        XCTAssertNotNil(weakToken)
+        actions.clear()
+        XCTAssertNil(weakToken, "iOSActiveEditorActions.clear() must release all captured closure references.")
+    }
+
+    func testIncomingShareURLPipelineHandlesSuccessUnsupportedAndErrorAlertStates() async throws {
+        let containerDir = tempRoot.appendingPathComponent("IncomingGroup", isDirectory: true)
+        let docsDir = tempRoot.appendingPathComponent("IncomingDocs", isDirectory: true)
+        let stagingStore = ShareHandoffStore(
+            writeDirectory: containerDir,
+            allowedBaseDirectories: [containerDir]
+        )
+
+        let coordinator = iOSShareHandoffCoordinator.shared
+        coordinator.resetDeduplicationStateForTesting()
+        var presentedAlerts: [String] = []
+        coordinator.onPresentErrorAlert = { message in
+            presentedAlerts.append(message)
+        }
+        defer {
+            coordinator.onPresentErrorAlert = nil
+            coordinator.resetDeduplicationStateForTesting()
+        }
+
+        // 1. Valid handoff URL persists document and invokes opener with zero error alerts
+        let okPayload = ShareHandoffPayload(kind: .plainText, text: "Cold-start shared note", title: "ColdStart")
+        let okPayloadURL = try stagingStore.writePayload(okPayload)
+        let okHandoffURL = try XCTUnwrap(stagingStore.makeHandoffURL(for: okPayloadURL))
+
+        XCTAssertTrue(coordinator.claimIncomingURL(okHandoffURL))
+        XCTAssertFalse(coordinator.claimIncomingURL(okHandoffURL), "Duplicate handoff URLs must be deduplicated.")
+
+        var openedURLs: [URL] = []
+        let okResult = await coordinator.processIncomingURL(
+            okHandoffURL,
+            store: stagingStore,
+            destinationDirectory: docsDir
+        ) { url in
+            openedURLs.append(url)
+            return true
+        }
+        switch okResult {
+        case .success(let createdURL):
+            XCTAssertEqual(openedURLs, [createdURL])
+            XCTAssertTrue(try String(contentsOf: createdURL, encoding: .utf8).contains("Cold-start shared note"))
+        case .failure(let error):
+            XCTFail("Expected valid handoff to succeed, got \(error)")
+        }
+        XCTAssertNil(coordinator.lastIncomingErrorMessage)
+        XCTAssertTrue(presentedAlerts.isEmpty)
+
+        // 2. Unsupported file (.zip) must NOT be swallowed silently — must surface localized alert
+        let zipFile = tempRoot.appendingPathComponent("Archive.zip")
+        try Data([0x50, 0x4B, 0x03, 0x04]).write(to: zipFile)
+        let stagedZip = try stagingStore.stageFileCopy(from: zipFile, payloadID: "zip-test")
+        let zipPayload = ShareHandoffPayload(
+            id: "zip-test",
+            kind: .fileURL,
+            filePath: stagedZip.path,
+            isStagedFileCopy: true,
+            originalFilename: "Archive.zip"
+        )
+        let zipPayloadURL = try stagingStore.writePayload(zipPayload)
+        let zipHandoffURL = try XCTUnwrap(stagingStore.makeHandoffURL(for: zipPayloadURL))
+
+        let zipResult = await coordinator.processIncomingURL(
+            zipHandoffURL,
+            store: stagingStore,
+            destinationDirectory: docsDir
+        ) { _ in true }
+        if case .success = zipResult {
+            XCTFail("Unsupported .zip handoff must fail and alert the user.")
+        }
+        XCTAssertEqual(presentedAlerts.count, 1)
+        XCTAssertTrue(presentedAlerts[0].contains("Archive.zip"))
+        XCTAssertEqual(coordinator.lastIncomingErrorMessage, presentedAlerts[0])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: stagedZip.path), "Staged unsupported file must still be cleaned up.")
+
+        // 3. Invalid/traversal URL must surface localized failure alert
+        let badURL = URL(string: "antimark://share?file=../../etc/passwd")!
+        let badResult = await coordinator.processIncomingURL(
+            badURL,
+            store: stagingStore,
+            destinationDirectory: docsDir
+        ) { _ in true }
+        if case .success = badResult {
+            XCTFail("Traversal handoff URL must fail and alert the user.")
+        }
+        XCTAssertEqual(presentedAlerts.count, 2)
+        XCTAssertNotNil(coordinator.lastIncomingErrorMessage)
+
+        // 4. Missing App Group container must throw explicitly instead of falling back to private extension tmp
+        XCTAssertThrowsError(
+            try ShareHandoffStore.requireAppGroup("group.de.antimark.missing", containerURLProvider: { _ in nil })
+        ) { error in
+            XCTAssertEqual(error as? ShareHandoffError, .unavailableAppGroup("group.de.antimark.missing"))
+        }
+
+        // 5. writeAndDeliverPayload must clean up pre-staged files even when writePayload itself fails
+        let blockerFile = tempRoot.appendingPathComponent("not-a-directory")
+        try Data("blocker".utf8).write(to: blockerFile)
+        let brokenWriteStore = ShareHandoffStore(
+            writeDirectory: blockerFile,
+            allowedBaseDirectories: [containerDir]
+        )
+        let orphanFile = tempRoot.appendingPathComponent("Orphan.md")
+        try "# Orphan".write(to: orphanFile, atomically: true, encoding: .utf8)
+        let preStaged = try stagingStore.stageFileCopy(from: orphanFile, payloadID: "orphan-write-fail")
+        let orphanPayload = ShareHandoffPayload(
+            id: "orphan-write-fail",
+            kind: .fileURL,
+            filePath: preStaged.path,
+            isStagedFileCopy: true,
+            originalFilename: "Orphan.md"
+        )
+        XCTAssertTrue(FileManager.default.fileExists(atPath: preStaged.path))
+        do {
+            try await iOSShareExtensionPayloadExtractor.writeAndDeliverPayload(orphanPayload, stagingStore: brokenWriteStore) { _ in }
+            XCTFail("writeAndDeliverPayload must throw when writePayload cannot create its directory.")
+        } catch {
+            // Expected
+        }
+        XCTAssertFalse(
+            FileManager.default.fileExists(atPath: preStaged.path),
+            "Pre-staged file copy must be deleted immediately when writePayload fails."
+        )
+    }
+
+    func testRealCoordinatorFoldingHitTestChevronBufferAndViewportBoundedOverlay() throws {
+        // Build a 600-line document (> 12,000 pt @1x / > 36,000 px @3x, well past Metal's 16,384 px texture limit)
+        var lines: [String] = []
+        for section in 1...30 {
+            lines.append("# Section \(section)")
+            for line in 1...19 {
+                lines.append("Body paragraph \(section).\(line) with lossless Markdown content.")
+            }
+        }
+        let source = lines.joined(separator: "\n")
+        var boundText = source
+
+        let controller = iOSEditorSessionController()
+        let editorView = iOSMarkdownEditorView(
+            text: Binding(get: { boundText }, set: { boundText = $0 }),
+            isSyntaxHighlightingEnabled: false,
+            showsKeyboardAccessoryToolbar: false,
+            controller: controller
+        )
+        let coordinator = editorView.makeCoordinator()
+        let textView = AntiMarkiOSTextView.makeTextKit1()
+        textView.frame = CGRect(x: 0, y: 0, width: 390, height: 320)
+        textView.textContainerInset = UIEdgeInsets(top: 18, left: 32, bottom: 32, right: 16)
+        textView.font = UIFont.monospacedSystemFont(ofSize: iOSSyntaxHighlightApplier.baseFontSize, weight: .regular)
+        textView.delegate = coordinator
+        textView.layoutManager.delegate = coordinator.foldLayoutDelegate
+        textView.text = source
+        textView.onToggleFoldLine = { [weak coordinator] line in
+            coordinator?.parent.controller.toggleFold(atStartLine: line)
+        }
+
+        controller.textView = textView
+        coordinator.textView = textView
+        coordinator.bindControllerSync()
+        controller.updateMetadata(for: source)
+        coordinator.applyFoldState(to: textView)
+        textView.layoutManager.ensureLayout(for: textView.textContainer)
+        textView.layoutIfNeeded()
+
+        // 1. P1-4: Overlay frame must stay strictly bounded to the visible viewport, NEVER full contentSize.height
+        XCTAssertGreaterThan(textView.contentSize.height, 4000, "600-line fixture must produce tall scrollable content.")
+        XCTAssertLessThanOrEqual(
+            textView.foldOverlayView.frame.height,
+            textView.bounds.height + 1.0,
+            "foldOverlayView must stay viewport-scoped instead of spanning contentSize.height."
+        )
+        XCTAssertLessThanOrEqual(textView.foldOverlayView.frame.width, textView.bounds.width + 1.0)
+
+        // Scrolling down shifts the viewport-scoped overlay origin without growing its height
+        textView.contentOffset = CGPoint(x: 0, y: 2000)
+        textView.setNeedsLayout()
+        textView.layoutIfNeeded()
+        XCTAssertEqual(textView.foldOverlayView.frame.origin.y, 2000, accuracy: 1.5)
+        XCTAssertLessThanOrEqual(textView.foldOverlayView.frame.height, textView.bounds.height + 1.0)
+
+        // Scroll back to top for real chevron hit-testing
+        textView.contentOffset = .zero
+        textView.setNeedsLayout()
+        textView.layoutIfNeeded()
+
+        let visibleControls = textView.visibleFoldControls()
+        let firstControl = try XCTUnwrap(visibleControls.first)
+        XCTAssertEqual(firstControl.startLine, 1)
+
+        // 2. P3-2: Verify clean horizontal clearance between chevronHitRect and first text glyph
+        let textStartX = textView.textContainerInset.left + textView.textContainer.lineFragmentPadding
+        XCTAssertLessThanOrEqual(
+            firstControl.chevronHitRect.maxX,
+            textStartX - 5.0,
+            "Chevron hit target must leave >= 5 pt clearance before the start of text."
+        )
+
+        let chevronCenter = CGPoint(x: firstControl.chevronDrawRect.midX, y: firstControl.chevronDrawRect.midY)
+        XCTAssertEqual(textView.hitTestFoldControl(at: chevronCenter), 1)
+        XCTAssertTrue(
+            textView.hitTest(chevronCenter, with: nil) === textView.foldOverlayView,
+            "Touching the fold chevron must route to foldOverlayView."
+        )
+
+        let textPoint = CGPoint(x: textStartX + 6, y: firstControl.chevronDrawRect.midY)
+        XCTAssertNil(
+            textView.hitTestFoldControl(at: textPoint),
+            "Touching the start of heading text must NOT trigger fold hit-testing."
+        )
+
+        // 3. Real coordinator fold toggle via `onToggleFoldLine` collapses layout height without mutating text
+        let expandedUsedHeight = textView.layoutManager.usedRect(for: textView.textContainer).height
+        textView.onToggleFoldLine?(1)
+        XCTAssertTrue(controller.collapsedFoldLines.contains(1))
+        XCTAssertEqual(textView.text, source, "Real coordinator folding must keep underlying text byte-identical.")
+
+        textView.layoutManager.ensureLayout(for: textView.textContainer)
+        let collapsedUsedHeight = textView.layoutManager.usedRect(for: textView.textContainer).height
+        XCTAssertLessThan(
+            collapsedUsedHeight,
+            expandedUsedHeight - 100,
+            "Collapsing Section 1 via real iOSFoldLayoutManagerDelegate must visibly shrink layout height."
+        )
+
+        // Collapsed header exposes hittable ellipsis pill
+        let collapsedControl = try XCTUnwrap(textView.visibleFoldControls().first(where: { $0.startLine == 1 }))
+        let pillRect = try XCTUnwrap(collapsedControl.ellipsisPillRect)
+        XCTAssertEqual(textView.hitTestFoldControl(at: CGPoint(x: pillRect.midX, y: pillRect.midY)), 1)
+
+        // Unfold via real callback restores full layout height
+        textView.onToggleFoldLine?(1)
+        XCTAssertFalse(controller.collapsedFoldLines.contains(1))
+        textView.layoutManager.ensureLayout(for: textView.textContainer)
+        XCTAssertEqual(textView.layoutManager.usedRect(for: textView.textContainer).height, expandedUsedHeight, accuracy: 2.0)
+    }
+
+    func testMixedNativeTypingProgrammaticEditsAndReplaceAllUndo() {
+        let hostView = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+            .first?.rootViewController?.view
+
+        var boundText = "# Notes\n\nalpha one\nalpha two\n"
+        let controller = iOSEditorSessionController()
+        let editorView = iOSMarkdownEditorView(
+            text: Binding(get: { boundText }, set: { boundText = $0 }),
+            isSyntaxHighlightingEnabled: false,
+            showsKeyboardAccessoryToolbar: false,
+            controller: controller
+        )
+        let coordinator = editorView.makeCoordinator()
+        let textView = AntiMarkiOSTextView.makeTextKit1()
+        textView.frame = CGRect(x: 0, y: 0, width: 360, height: 300)
+        textView.delegate = coordinator
+        textView.layoutManager.delegate = coordinator.foldLayoutDelegate
+        textView.text = boundText
+        hostView?.addSubview(textView)
+        defer { textView.removeFromSuperview() }
+
+        controller.textView = textView
+        coordinator.textView = textView
+        coordinator.bindControllerSync()
+        controller.updateMetadata(for: boundText)
+
+        // 1. Native typing edit via UITextView
+        textView.becomeFirstResponder()
+        textView.selectedRange = NSRange(location: (boundText as NSString).length, length: 0)
+        textView.insertText("alpha three")
+        coordinator.textViewDidChange(textView)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        let afterNativeTyping = boundText
+        XCTAssertTrue(afterNativeTyping.hasSuffix("alpha three"))
+
+        // 2. Programmatic formatting edit (Bold on "one")
+        textView.selectedRange = (boundText as NSString).range(of: "one")
+        controller.applyFormatting(.bold, documentText: &boundText)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        let afterBold = boundText
+        XCTAssertTrue(afterBold.contains("alpha **one**"))
+
+        // 3. Programmatic Replace-All edit (replace all 3 "alpha" -> "beta")
+        controller.searchPattern = "alpha"
+        controller.replaceTemplate = "beta"
+        controller.isRegexSearch = false
+        controller.isCaseSensitiveSearch = false
+        controller.refreshSearchMatches(selectFirstIfNeeded: false, explicitSource: boundText)
+        XCTAssertEqual(controller.searchMatches.count, 3)
+        controller.performReplaceAll(documentText: &boundText)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        let afterReplaceAll = boundText
+        XCTAssertFalse(afterReplaceAll.contains("alpha"))
+        XCTAssertEqual(afterReplaceAll.components(separatedBy: "beta").count - 1, 3)
+
+        // 4. First Undo must atomically revert Replace-All back to `afterBold`
+        controller.undo()
+        XCTAssertEqual(boundText, afterBold, "Undo after Replace-All must restore all replaced occurrences in one atomic step.")
+
+        // 5. Second Undo must revert programmatic Bold back to `afterNativeTyping`
+        controller.undo()
+        XCTAssertEqual(boundText, afterNativeTyping, "Second Undo must revert programmatic Bold while preserving native typed text.")
+
+        // 6. Third Undo must revert native typing back to initial text
+        controller.undo()
+        XCTAssertEqual(boundText, "# Notes\n\nalpha one\nalpha two\n", "Third Undo must cleanly revert native typing.")
+
+        // 7. Full Redo chain restores every edit step in exact order
+        controller.redo()
+        XCTAssertEqual(boundText, afterNativeTyping)
+        controller.redo()
+        XCTAssertEqual(boundText, afterBold)
+        controller.redo()
+        XCTAssertEqual(boundText, afterReplaceAll)
     }
 }

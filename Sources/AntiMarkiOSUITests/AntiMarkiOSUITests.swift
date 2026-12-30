@@ -213,16 +213,122 @@ final class AntiMarkiOSUITests: XCTestCase {
             )
         }
 
-        // 2b. M3 Real-Device UX: Full filename with extension must be visible in status bar
+        // 2b. M3 Real-Device UX: Full filename with extension must be visible
+        // On iPad (regular): shown in both `.navigationSubtitle` and `iosStatusBarFilename` (with trailing grabber clearance).
+        // On iPhone (compact): shown in `.navigationSubtitle` and omitted from status bar to avoid compact truncation.
         let statusFilename = app.staticTexts["iosStatusBarFilename"].firstMatch
+        if isPad {
+            XCTAssertTrue(
+                statusFilename.waitForExistence(timeout: 5),
+                "iPad status bar must display full filename including extension (iosStatusBarFilename)"
+            )
+            XCTAssertTrue(
+                statusFilename.label.lowercased().hasSuffix(".md"),
+                "Displayed document filename must include its '.md' extension (actual: '\(statusFilename.label)')"
+            )
+            XCTAssertGreaterThanOrEqual(
+                app.frame.maxX - statusFilename.frame.maxX,
+                18,
+                "iPad status bar filename must keep trailing clearance for the iPadOS 26 window resize grabber"
+            )
+        } else {
+            XCTAssertFalse(
+                statusFilename.exists,
+                "Compact iPhone status bar must omit redundant filename (already shown in .navigationSubtitle)"
+            )
+            let navSubtitleMD = app.navigationBars.firstMatch.descendants(matching: .any)
+                .matching(NSPredicate(format: "label CONTAINS[c] '.md'"))
+                .firstMatch
+            XCTAssertTrue(
+                navSubtitleMD.waitForExistence(timeout: 5),
+                "Compact iPhone navigation subtitle must expose the full filename including '.md'"
+            )
+        }
+
+        // 2b-ii. Real Touch-Tap on Fold Chevron in left gutter (line 1 heading `# ...`)
+        let chevronTarget = editor.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 14, dy: 28))
+        chevronTarget.tap()
+        let foldedBadge = app.buttons["iosStatusBarFoldedCount"].firstMatch
         XCTAssertTrue(
-            statusFilename.waitForExistence(timeout: 5),
-            "Status bar must display full filename including extension (iosStatusBarFilename)"
+            foldedBadge.waitForExistence(timeout: 5),
+            "Tapping the left-gutter fold chevron directly on screen must fold line 1 and display iosStatusBarFoldedCount"
         )
+        // Tap folded badge to restore expanded state before Agent/Search tests
+        foldedBadge.tap()
         XCTAssertTrue(
-            statusFilename.label.lowercased().hasSuffix(".md"),
-            "Displayed document filename must include its '.md' extension (actual: '\(statusFilename.label)')"
+            foldedBadge.waitForNonExistence(timeout: 5),
+            "Tapping the folded status badge must unfold line 1 cleanly"
         )
+
+        // 2b-iii. Inline Search & Replace bar (`iOSSearchReplaceBarView`): actually open, search, verify layout, screenshot, close
+        let formatButtonForSearch = app.buttons["iosFormatMenuButton"].firstMatch
+        XCTAssertTrue(formatButtonForSearch.waitForExistence(timeout: 5) && formatButtonForSearch.isHittable)
+        formatButtonForSearch.tap()
+        let findAction = app.buttons[locale.findTitle].firstMatch
+        XCTAssertTrue(
+            findAction.waitForExistence(timeout: 5),
+            "Format menu must expose localized '\(locale.findTitle)'"
+        )
+        findAction.tap()
+
+        let searchQueryField = app.textFields["iosSearchQueryField"].firstMatch
+        XCTAssertTrue(
+            searchQueryField.waitForExistence(timeout: 5),
+            "Tapping '\(locale.findTitle)' must display iOSSearchReplaceBarView with iosSearchQueryField"
+        )
+        searchQueryField.tap()
+        searchQueryField.typeText("Code")
+
+        let regexToggle = app.descendants(matching: .any)["iosSearchRegexToggle"].firstMatch
+        let caseToggle = app.descendants(matching: .any)["iosSearchCaseToggle"].firstMatch
+        let matchCounter = app.staticTexts["iosSearchMatchCounter"].firstMatch
+        let toggleReplaceButton = app.buttons["iosToggleReplaceRowButton"].firstMatch
+        let closeSearchButton = app.buttons["iosCloseSearchBarButton"].firstMatch
+
+        XCTAssertTrue(regexToggle.waitForExistence(timeout: 5), "Search bar must expose .* regex toggle")
+        XCTAssertTrue(caseToggle.exists, "Search bar must expose Aa case toggle")
+        XCTAssertTrue(matchCounter.waitForExistence(timeout: 5), "Search bar must display match counter for matching query")
+        XCTAssertTrue(toggleReplaceButton.exists, "Search bar must expose Replace row toggle")
+        XCTAssertTrue(closeSearchButton.exists, "Search bar must expose Close button")
+
+        if !isPad {
+            // Compact iPhone: verify clean two-row header (Row 1: query + nav/close; Row 2: .*, Aa, counter, replace toggle)
+            XCTAssertGreaterThan(
+                regexToggle.frame.minY,
+                searchQueryField.frame.maxY - 2,
+                "Compact iPhone search bar must wrap .* / Aa / counter onto a second row below the search field"
+            )
+            XCTAssertGreaterThanOrEqual(
+                searchQueryField.frame.width,
+                140,
+                "Compact iPhone search text field must stay comfortably wide (actual: \(searchQueryField.frame.width))"
+            )
+        }
+
+        // Open Replace row and verify controls + capture screenshot
+        toggleReplaceButton.tap()
+        let replaceField = app.textFields["iosReplaceTemplateField"].firstMatch
+        XCTAssertTrue(replaceField.waitForExistence(timeout: 5), "Toggling replace row must display iosReplaceTemplateField")
+        XCTAssertTrue(app.buttons["iosReplaceSingleButton"].firstMatch.exists)
+        XCTAssertTrue(app.buttons["iosReplaceAllButton"].firstMatch.exists)
+        if locale.screenshotPrefix.isEmpty {
+            captureScreenshot(named: "02c-search-replace-bar")
+        }
+
+        closeSearchButton.tap()
+        XCTAssertTrue(
+            searchQueryField.waitForNonExistence(timeout: 5),
+            "Tapping Close on iOSSearchReplaceBarView must dismiss the search bar"
+        )
+        if !isPad {
+            // Dismiss keyboard if search bar left it open on iPhone
+            let accessory = findKeyboardAccessory(in: app)
+            let doneButton = accessory.buttons[locale.doneTitle].firstMatch
+            if doneButton.exists && doneButton.isHittable {
+                doneButton.tap()
+                _ = doneButton.waitForNonExistence(timeout: 4)
+            }
+        }
 
         // 2c. M3 Agentic Workflow menu: insert YAML frontmatter & verify zero key leaks
         let agentButton = app.buttons["iosAgentMenuButton"].firstMatch
@@ -247,15 +353,11 @@ final class AntiMarkiOSUITests: XCTestCase {
             "Selecting '\(locale.agentFrontmatterTitle)' must prepend YAML frontmatter to the document"
         )
 
-        // 2d. M3 Lossless Document Folding: Fold All -> verify status badge -> tap badge to Unfold All
+        // 2d. M3 Lossless Document Folding: Fold All -> verify status badge & zero compact truncation -> Unfold All
         let textBeforeFold = (editor.value as? String) ?? ""
         let formatButtonForFold = app.buttons["iosFormatMenuButton"].firstMatch
         XCTAssertTrue(formatButtonForFold.waitForExistence(timeout: 5) && formatButtonForFold.isHittable)
         formatButtonForFold.tap()
-        XCTAssertTrue(
-            app.buttons[locale.findTitle].firstMatch.waitForExistence(timeout: 5),
-            "Format menu must expose localized '\(locale.findTitle)'"
-        )
         let foldingSubmenu = app.buttons[locale.foldingMenuTitle].firstMatch
         XCTAssertTrue(
             foldingSubmenu.waitForExistence(timeout: 5),
@@ -269,7 +371,6 @@ final class AntiMarkiOSUITests: XCTestCase {
         )
         foldAllAction.tap()
 
-        let foldedBadge = app.buttons["iosStatusBarFoldedCount"].firstMatch
         XCTAssertTrue(
             foldedBadge.waitForExistence(timeout: 5),
             "Folding sections must display the collapsed-count badge (iosStatusBarFoldedCount) in the status bar"
@@ -279,6 +380,23 @@ final class AntiMarkiOSUITests: XCTestCase {
             textBeforeFold,
             "Document folding must never mutate the editor's underlying Markdown text"
         )
+
+        // Assert zero status bar truncation/overlap in Folded-State (especially on compact iPhone 17e)
+        let statusSummary = app.staticTexts["iosStatusBarSummary"].firstMatch
+        XCTAssertTrue(statusSummary.waitForExistence(timeout: 5))
+        XCTAssertFalse(statusSummary.label.contains("…"), "Status bar summary must not truncate with '…'")
+        XCTAssertFalse(foldedBadge.label.contains("…"), "Folded badge must not truncate with '…'")
+        XCTAssertLessThanOrEqual(
+            statusSummary.frame.maxX,
+            foldedBadge.frame.minX + 2,
+            "Status bar summary and folded badge must not overlap in folded state"
+        )
+        XCTAssertLessThanOrEqual(
+            foldedBadge.frame.maxX,
+            app.frame.maxX,
+            "Folded badge must stay completely within screen bounds"
+        )
+
         if locale.screenshotPrefix.isEmpty {
             captureScreenshot(named: "02b-folded-state")
         }
@@ -485,16 +603,31 @@ final class AntiMarkiOSUITests: XCTestCase {
         }
         captureScreenshot(named: "\(locale.screenshotPrefix)04-share-menu")
 
+        // M3 Real-Device UX: Actually open "Save As…" (.fileExporter), verify system exporter sheet, screenshot & dismiss
+        let activeSaveAsButton = saveAsItem.exists ? saveAsItem : saveAsByLabel
+        activeSaveAsButton.tap()
+        let exporterVisible = waitForFileExporter(in: app, timeout: 10)
+        XCTAssertTrue(
+            exporterVisible,
+            "Tapping '\(locale.saveAsTitle)' must present the system .fileExporter document export sheet"
+        )
+        if locale.screenshotPrefix.isEmpty {
+            captureScreenshot(named: "04b-save-as-exporter")
+        }
+        dismissFileExporter(in: app)
+        XCTAssertTrue(
+            waitUntilHittable(shareButton, timeout: 8),
+            "Dismissing .fileExporter must return cleanly to the editor with hittable Share menu button"
+        )
+
         let formatsToTrigger = testAllShareFormats
             ? locale.expectedShareItems
             : [locale.expectedShareItems[1]] // `.md` artifact in EN pass
 
-        for (index, formatTitle) in formatsToTrigger.enumerated() {
-            if index > 0 {
-                XCTAssertTrue(waitUntilHittable(shareButton, timeout: 8), "Share button must be hittable before testing '\(formatTitle)'")
-                shareButton.tap()
-                XCTAssertTrue(app.buttons[formatTitle].firstMatch.waitForExistence(timeout: 5))
-            }
+        for formatTitle in formatsToTrigger {
+            XCTAssertTrue(waitUntilHittable(shareButton, timeout: 8), "Share button must be hittable before testing '\(formatTitle)'")
+            shareButton.tap()
+            XCTAssertTrue(app.buttons[formatTitle].firstMatch.waitForExistence(timeout: 5))
             app.buttons[formatTitle].firstMatch.tap()
             let sheetTimeout: TimeInterval = formatTitle.contains("PDF") ? 15 : 10
             let shareSheetVisible = waitForShareSheet(in: app, timeout: sheetTimeout)
@@ -507,7 +640,7 @@ final class AntiMarkiOSUITests: XCTestCase {
             }
             dismissShareSheet(in: app)
             XCTAssertTrue(
-                waitUntil({ !self.isShareSheetVisible(in: app) }, timeout: 6),
+                shareSheetElement(in: app).waitForNonExistence(timeout: 6),
                 "Share sheet for '\(formatTitle)' must dismiss cleanly"
             )
         }
@@ -793,45 +926,94 @@ final class AntiMarkiOSUITests: XCTestCase {
     }
 
     /// Taps `Create Document` / `Dokument erstellen` and waits for `iosMarkdownEditor`.
+    /// Only retries on recognized transient iOS Simulator FileProvider warmup alerts — never silently
+    /// dismisses arbitrary app errors or masks creation failures by opening a stale existing file.
     @MainActor
     private func createAndOpenDocument(
         in app: XCUIApplication,
         createButton: XCUIElement,
         editor: XCUIElement
     ) -> Bool {
-        for attempt in 0..<5 {
+        for _ in 0..<3 {
             if createButton.exists && createButton.isHittable {
                 createButton.tap()
             }
-            let deadline = Date().addingTimeInterval(7)
+            let deadline = Date().addingTimeInterval(8)
             while Date() < deadline {
                 if editor.exists {
                     return true
                 }
                 let alert = app.alerts.firstMatch
                 if alert.exists {
-                    let okBtn = alert.buttons["OK"].firstMatch
-                    if okBtn.exists && okBtn.isHittable {
-                        okBtn.tap()
-                        RunLoop.current.run(until: Date().addingTimeInterval(1.2))
+                    let alertText = alert.staticTexts.allElementsBoundByIndex
+                        .map(\.label)
+                        .joined(separator: " | ")
+                    let lower = alertText.lowercased()
+                    let isTransientFileProviderAlert = lower.contains("com.apple.documentmanager")
+                        || lower.contains("fileprovider")
+                        || lower.contains("communicated with a helper")
+                        || lower.contains("hilfsprogramm")
+                        || lower.contains("temporarily unavailable")
+                        || lower.contains("vorübergehend nicht verfügbar")
+                    if isTransientFileProviderAlert {
+                        let okBtn = alert.buttons["OK"].firstMatch
+                        if okBtn.exists && okBtn.isHittable {
+                            okBtn.tap()
+                            RunLoop.current.run(until: Date().addingTimeInterval(0.6))
+                        }
+                        if lower.contains("com.apple.documentmanager") {
+                            // iOS 26 Simulator `UIDocumentBrowserViewController` leaves its internal
+                            // creation lock wedged after DOCErrorDomain 1; relaunch to reset it cleanly.
+                            app.terminate()
+                            app.launch()
+                            XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15))
+                            _ = waitUntilHittable(createButton, timeout: 12)
+                        }
+                        break
+                    } else {
+                        XCTFail("Unexpected alert while creating document: \(alertText)")
+                        return false
                     }
-                    break
                 }
                 RunLoop.current.run(until: Date().addingTimeInterval(0.2))
             }
             if editor.exists { return true }
-
-            if attempt >= 2 {
-                let firstDocCell = app.collectionViews["File View"].cells.firstMatch
-                if firstDocCell.exists && firstDocCell.isHittable {
-                    firstDocCell.tap()
-                    if editor.waitForExistence(timeout: 8) {
-                        return true
-                    }
-                }
-            }
         }
         return editor.waitForExistence(timeout: 4)
+    }
+
+    @MainActor
+    private func waitForFileExporter(in app: XCUIApplication, timeout: TimeInterval) -> Bool {
+        waitUntil({
+            let cancelPredicate = NSPredicate(format: "label == 'Abbrechen' OR label == 'Cancel'")
+            let savePredicate = NSPredicate(format: "label == 'Sichern' OR label == 'Save' OR label == 'Bewegen' OR label == 'Move'")
+            return app.buttons.matching(cancelPredicate).firstMatch.exists
+                || app.buttons.matching(savePredicate).firstMatch.exists
+                || app.navigationBars.buttons.matching(cancelPredicate).firstMatch.exists
+        }, timeout: timeout)
+    }
+
+    @MainActor
+    private func dismissFileExporter(in app: XCUIApplication) {
+        RunLoop.current.run(until: Date().addingTimeInterval(0.35))
+        let cancelCandidates = [
+            app.navigationBars.buttons["Abbrechen"].firstMatch,
+            app.navigationBars.buttons["Cancel"].firstMatch,
+            app.buttons["Abbrechen"].firstMatch,
+            app.buttons["Cancel"].firstMatch,
+            app.buttons["Schließen"].firstMatch,
+            app.buttons["Close"].firstMatch
+        ]
+        for button in cancelCandidates where button.exists && button.isHittable {
+            button.tap()
+            RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+            return
+        }
+        // Fallback swipe down on sheet
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.90))
+        start.press(forDuration: 0.05, thenDragTo: end)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.4))
     }
 
     @MainActor
@@ -928,22 +1110,16 @@ final class AntiMarkiOSUITests: XCTestCase {
     }
 
     @MainActor
-    private func isShareSheetVisible(in app: XCUIApplication) -> Bool {
-        app.otherElements["ActivityListView"].exists
-            || app.navigationBars["UIActivityContentView"].exists
-            || app.buttons["Schließen"].exists
-            || app.buttons["Close"].exists
-            || app.cells["Kopieren"].exists
-            || app.cells["Copy"].exists
+    private func shareSheetElement(in app: XCUIApplication) -> XCUIElement {
+        let predicate = NSPredicate(
+            format: "identifier == 'ActivityListView' OR identifier == 'UIActivityContentView' OR label == 'Kopieren' OR label == 'Copy' OR label == 'Schließen' OR label == 'Close'"
+        )
+        return app.descendants(matching: .any).matching(predicate).firstMatch
     }
 
     @MainActor
     private func waitForShareSheet(in app: XCUIApplication, timeout: TimeInterval) -> Bool {
-        waitUntil({
-            self.isShareSheetVisible(in: app)
-                || app.buttons["Kopieren"].exists
-                || app.buttons["Copy"].exists
-        }, timeout: timeout)
+        shareSheetElement(in: app).waitForExistence(timeout: timeout)
     }
 
     @MainActor
@@ -981,7 +1157,7 @@ final class AntiMarkiOSUITests: XCTestCase {
                 }
             }
 
-            if waitUntil({ !self.isShareSheetVisible(in: app) }, timeout: 2.5) {
+            if shareSheetElement(in: app).waitForNonExistence(timeout: 2.5) {
                 return
             }
         }

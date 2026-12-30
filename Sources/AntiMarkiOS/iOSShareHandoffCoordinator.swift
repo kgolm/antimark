@@ -3,12 +3,26 @@ import DocumentIO
 import Foundation
 import os
 import PDFKit
+import SwiftUI
 import UIKit
 
 /// Resolved action for an incoming `AntiMarkiOSShareExtension` handoff payload.
 enum iOSResolvedIncomingShareAction: Equatable, Sendable {
     case createDocument(markdown: String, suggestedFilename: String)
     case unsupportedFile(fileExtension: String, filename: String)
+}
+
+/// User-facing errors emitted when an incoming iOS Share Extension handoff cannot be imported.
+enum iOSIncomingShareError: Error, Sendable, Equatable, LocalizedError {
+    case unsupportedFile(filename: String, fileExtension: String)
+
+    var errorDescription: String? {
+        switch self {
+        case .unsupportedFile(let filename, let fileExtension):
+            let displayExt = fileExtension.isEmpty ? filename : ".\(fileExtension)"
+            return iOSL10n.format("share.incoming.unsupported.format", filename, displayExt)
+        }
+    }
 }
 
 /// Receives `antimark://share?file=...` handoff URLs from `AntiMarkiOSShareExtension` via the shared
@@ -27,7 +41,33 @@ final class iOSShareHandoffCoordinator {
     private var handledURLKeys: Set<String> = []
     private var handledURLOrder: [String] = []
 
-    /// Deduplicates repeated `onOpenURL` deliveries for the exact same handoff URL.
+    /// Active SwiftUI `EnvironmentValues.dismiss` bridge registered while an editor view is mounted
+    /// so an incoming share can cleanly close an already-open document before opening the new one.
+    private var dismissHandlerID: UUID?
+    private var dismissCurrentDocumentHandler: (@MainActor () -> Void)?
+
+    func registerDismissCurrentDocumentHandler(
+        id: UUID,
+        handler: @escaping @MainActor () -> Void
+    ) {
+        dismissHandlerID = id
+        dismissCurrentDocumentHandler = handler
+    }
+
+    func unregisterDismissCurrentDocumentHandler(id: UUID) {
+        if dismissHandlerID == id {
+            dismissHandlerID = nil
+            dismissCurrentDocumentHandler = nil
+        }
+    }
+
+    /// Optional error alert hook for deterministic testing; defaults to presenting a `UIAlertController`.
+    var onPresentErrorAlert: (@MainActor (String) -> Void)?
+
+    /// Most recent user-visible incoming share error message (cleared when a subsequent handoff starts).
+    private(set) var lastIncomingErrorMessage: String?
+
+    /// Deduplicates repeated `onOpenURL` / `UISceneDelegate` deliveries for the exact same handoff URL.
     func claimIncomingURL(_ url: URL) -> Bool {
         let key = url.absoluteString
         guard handledURLKeys.insert(key).inserted else {
@@ -44,6 +84,64 @@ final class iOSShareHandoffCoordinator {
     func resetDeduplicationStateForTesting() {
         handledURLKeys.removeAll()
         handledURLOrder.removeAll()
+        lastIncomingErrorMessage = nil
+    }
+
+    /// Unified entry point invoked from `AntiMarkiOSSceneDelegate` (cold start & warm foreground),
+    /// `AntiMarkiOSAppDelegate`, and SwiftUI `.onOpenURL`. Deduplicates repeated deliveries and
+    /// surfaces any failure to the user via an alert instead of silently swallowing errors.
+    func handleIncomingURL(_ url: URL) {
+        guard url.scheme?.lowercased() == ShareHandoffStore.urlScheme else { return }
+        guard claimIncomingURL(url) else { return }
+
+        Task { @MainActor in
+            _ = await self.processIncomingURL(url)
+        }
+    }
+
+    /// Consumes an incoming `antimark://` URL, persists the resulting Markdown document, opens it in
+    /// `DocumentGroup`, or surfaces a localized user-visible error alert on failure.
+    @discardableResult
+    func processIncomingURL(
+        _ url: URL,
+        store: ShareHandoffStore = ShareHandoffStore.forAppGroup(),
+        destinationDirectory: URL? = nil,
+        locale: AppLocale = .current,
+        openDocument: (@MainActor (URL) async -> Bool)? = nil
+    ) async -> Result<URL, Error> {
+        lastIncomingErrorMessage = nil
+        do {
+            guard let createdURL = try await consumeAndPersistSharedDocument(
+                from: url,
+                store: store,
+                destinationDirectory: destinationDirectory,
+                locale: locale
+            ) else {
+                let error = ShareHandoffError.unreadablePayload("No document created.")
+                let message = iOSL10n.format("share.incoming.failed.format", error.localizedDescription)
+                lastIncomingErrorMessage = message
+                await presentErrorAlert(message: message)
+                return .failure(error)
+            }
+
+            if let openDocument {
+                _ = await openDocument(createdURL)
+            } else {
+                _ = await openPersistedDocument(at: createdURL)
+            }
+            return .success(createdURL)
+        } catch {
+            let message: String
+            if let incomingError = error as? iOSIncomingShareError {
+                message = incomingError.localizedDescription
+            } else {
+                message = iOSL10n.format("share.incoming.failed.format", error.localizedDescription)
+            }
+            Self.logger.error("Incoming iOS share failed: \(message, privacy: .public)")
+            lastIncomingErrorMessage = message
+            await presentErrorAlert(message: message)
+            return .failure(error)
+        }
     }
 
     /// Resolves a consumed `ShareHandoffPayload` into normalized Markdown and a safe filename.
@@ -149,9 +247,7 @@ final class iOSShareHandoffCoordinator {
 
         case .unsupportedFile(let ext, let filename):
             Self.logger.warning("Unsupported incoming iOS share file: \(filename, privacy: .public) (.\(ext, privacy: .public))")
-            throw ShareHandoffError.unreadablePayload(
-                iOSL10n.format("share.incoming.unsupported.format", filename, ext.isEmpty ? filename : ".\(ext)")
-            )
+            throw iOSIncomingShareError.unsupportedFile(filename: filename, fileExtension: ext)
         }
     }
 
@@ -171,25 +267,133 @@ final class iOSShareHandoffCoordinator {
     }
 
     /// Opens a newly persisted shared document inside the active `DocumentGroup` scene on iOS/iPadOS.
-    func openPersistedDocument(at url: URL) {
-        if let browser = findActiveDocumentBrowser() {
-            browser.revealDocument(at: url, importIfNeeded: false) { revealedURL, error in
-                Task { @MainActor in
-                    let targetURL = revealedURL ?? url
-                    if let error {
-                        Self.logger.warning("revealDocument fallback for \(targetURL.lastPathComponent, privacy: .public): \(error.localizedDescription, privacy: .public)")
-                    }
-                    if let delegate = browser.delegate,
-                       delegate.responds(to: #selector(UIDocumentBrowserViewControllerDelegate.documentBrowser(_:didPickDocumentsAt:))) {
-                        delegate.documentBrowser?(browser, didPickDocumentsAt: [targetURL])
-                    } else {
-                        UIApplication.shared.open(targetURL, options: [:], completionHandler: nil)
-                    }
+    /// Works reliably during cold start, from the Document Browser, and when another document is already open
+    /// (without ever calling `UIApplication.shared.open(file://)` which is a no-op on iOS).
+    @discardableResult
+    func openPersistedDocument(at url: URL) async -> Bool {
+        // 1. If a document editor is currently open, cleanly dismiss it first so SwiftUI autosaves
+        //    its changes and returns control to the Document Browser before opening the new file.
+        if let dismissCurrentDocumentHandler {
+            dismissCurrentDocumentHandler()
+            for _ in 0..<20 {
+                try? await Task.sleep(for: .milliseconds(50))
+                if self.dismissCurrentDocumentHandler == nil {
+                    break
                 }
             }
+        }
+
+        // 2. Locate `UIDocumentBrowserViewController` (waiting briefly on cold start until SwiftUI mounts the root scene).
+        if let browser = await waitForActiveDocumentBrowser(timeoutSeconds: 1.5) {
+            await uncoverDocumentBrowserIfNeeded(browser)
+            let revealedURL = await revealDocument(url, in: browser)
+
+            if let delegate = browser.delegate,
+               delegate.responds(to: #selector(UIDocumentBrowserViewControllerDelegate.documentBrowser(_:didPickDocumentsAt:))) {
+                delegate.documentBrowser?(browser, didPickDocumentsAt: [revealedURL])
+                return true
+            }
+
+            Self.logger.info("Revealed shared document \(revealedURL.lastPathComponent, privacy: .public) in UIDocumentBrowserViewController.")
+            return true
+        }
+
+        // 3. Fallback: if no UIDocumentBrowserViewController is reachable, present the persisted document
+        //    directly in an embedded modal editor rather than calling broken `UIApplication.shared.open(file://)`.
+        guard let presenter = findTopmostPresenter() else {
+            Self.logger.error("Could not locate a presenter to open \(url.lastPathComponent, privacy: .public)")
+            return false
+        }
+        let initialText = (try? documentStore.readText(at: url)) ?? ""
+        let fallbackRoot = iOSStandaloneSharedDocumentView(
+            fileURL: url,
+            initialText: initialText,
+            onDismiss: { [weak presenter] in
+                presenter?.dismiss(animated: true)
+            }
+        )
+        let hosting = UIHostingController(rootView: fallbackRoot)
+        hosting.modalPresentationStyle = .fullScreen
+        presenter.present(hosting, animated: true)
+        return true
+    }
+
+    private func waitForActiveDocumentBrowser(timeoutSeconds: Double) async -> UIDocumentBrowserViewController? {
+        if let existing = findActiveDocumentBrowser() {
+            return existing
+        }
+        let maxAttempts = max(1, Int(timeoutSeconds / 0.05))
+        for _ in 0..<maxAttempts {
+            try? await Task.sleep(for: .milliseconds(50))
+            if let found = findActiveDocumentBrowser() {
+                return found
+            }
+        }
+        return nil
+    }
+
+    private func uncoverDocumentBrowserIfNeeded(_ browser: UIDocumentBrowserViewController) async {
+        if browser.presentedViewController != nil {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                browser.dismiss(animated: false) {
+                    continuation.resume()
+                }
+            }
+        }
+        if let nav = browser.navigationController, nav.topViewController !== browser {
+            nav.popToViewController(browser, animated: false)
+        }
+    }
+
+    private func revealDocument(_ url: URL, in browser: UIDocumentBrowserViewController) async -> URL {
+        await withCheckedContinuation { continuation in
+            browser.revealDocument(at: url, importIfNeeded: false) { revealedURL, error in
+                if let error {
+                    Self.logger.warning("revealDocument fallback for \(url.lastPathComponent, privacy: .public): \(error.localizedDescription, privacy: .public)")
+                }
+                continuation.resume(returning: revealedURL ?? url)
+            }
+        }
+    }
+
+    private func presentErrorAlert(message: String) async {
+        if let onPresentErrorAlert {
+            onPresentErrorAlert(message)
             return
         }
-        UIApplication.shared.open(url, options: [:], completionHandler: nil)
+
+        // On cold start, wait briefly until a window scene has a root view controller ready for presentation.
+        var presenter = findTopmostPresenter()
+        if presenter == nil {
+            for _ in 0..<20 {
+                try? await Task.sleep(for: .milliseconds(50))
+                if let found = findTopmostPresenter() {
+                    presenter = found
+                    break
+                }
+            }
+        }
+        guard let presenter else { return }
+
+        let alert = UIAlertController(title: "AntiMark", message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: iOSL10n.string("common.ok"), style: .default))
+        presenter.present(alert, animated: true)
+    }
+
+    private func findTopmostPresenter() -> UIViewController? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let orderedScenes = scenes.sorted { lhs, rhs in
+            (lhs.activationState == .foregroundActive ? 0 : 1) < (rhs.activationState == .foregroundActive ? 0 : 1)
+        }
+        for scene in orderedScenes {
+            let keyWindow = scene.windows.first(where: \.isKeyWindow) ?? scene.windows.first
+            guard var top = keyWindow?.rootViewController else { continue }
+            while let presented = top.presentedViewController, !presented.isBeingDismissed {
+                top = presented
+            }
+            return top
+        }
+        return nil
     }
 
     private func findActiveDocumentBrowser() -> UIDocumentBrowserViewController? {
@@ -277,5 +481,37 @@ final class iOSShareHandoffCoordinator {
             }
         }
         return attributed.string
+    }
+}
+
+/// Lightweight fallback container presenting a persisted incoming shared document if `UIDocumentBrowserViewController`
+/// is unavailable, persisting edits straight back to disk via `DocumentStore`.
+private struct iOSStandaloneSharedDocumentView: View {
+    let fileURL: URL
+    @State private var document: MarkdownDocument
+    let onDismiss: () -> Void
+    private let store = DocumentStore()
+
+    init(fileURL: URL, initialText: String, onDismiss: @escaping () -> Void) {
+        self.fileURL = fileURL
+        self._document = State(initialValue: MarkdownDocument(text: initialText))
+        self.onDismiss = onDismiss
+    }
+
+    var body: some View {
+        NavigationStack {
+            iOSDocumentEditorView(document: $document, fileURL: fileURL)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button(iOSL10n.string("toolbar.done")) {
+                            try? store.writeText(document.text, to: fileURL)
+                            onDismiss()
+                        }
+                    }
+                }
+        }
+        .onChange(of: document.text) { _, newValue in
+            try? store.writeText(newValue, to: fileURL)
+        }
     }
 }

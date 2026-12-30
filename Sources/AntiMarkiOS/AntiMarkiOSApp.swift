@@ -1,6 +1,7 @@
 import CoreMarkdown
 import DocumentIO
 import SwiftUI
+import UIKit
 
 /// Declarative catalog of iPadOS hardware keyboard shortcuts exposed via SwiftUI `.commands`
 /// (automatically surfaced in the iPadOS hold-`⌘` keyboard shortcut overlay and iPadOS 26 menu bar).
@@ -52,8 +53,45 @@ enum iOSKeyboardShortcutCatalog {
     ]
 }
 
+@MainActor
+final class AntiMarkiOSAppDelegate: NSObject, UIApplicationDelegate {
+    func application(
+        _ application: UIApplication,
+        configurationForConnecting connectingSceneSession: UISceneSession,
+        options: UIScene.ConnectionOptions
+    ) -> UISceneConfiguration {
+        let configuration = UISceneConfiguration(name: nil, sessionRole: connectingSceneSession.role)
+        configuration.delegateClass = AntiMarkiOSSceneDelegate.self
+        return configuration
+    }
+}
+
+@MainActor
+final class AntiMarkiOSSceneDelegate: NSObject, UIWindowSceneDelegate {
+    func scene(
+        _ scene: UIScene,
+        willConnectTo session: UISceneSession,
+        options connectionOptions: UIScene.ConnectionOptions
+    ) {
+        for context in connectionOptions.urlContexts {
+            if context.url.scheme?.lowercased() == ShareHandoffStore.urlScheme {
+                iOSShareHandoffCoordinator.shared.handleIncomingURL(context.url)
+            }
+        }
+    }
+
+    func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
+        for context in URLContexts {
+            if context.url.scheme?.lowercased() == ShareHandoffStore.urlScheme {
+                iOSShareHandoffCoordinator.shared.handleIncomingURL(context.url)
+            }
+        }
+    }
+}
+
 @main
 struct AntiMarkiOSApp: App {
+    @UIApplicationDelegateAdaptor(AntiMarkiOSAppDelegate.self) private var appDelegate
     @FocusedValue(\.iOSActiveEditorActions) private var editorActions
 
     init() {
@@ -69,7 +107,7 @@ struct AntiMarkiOSApp: App {
                 fileURL: file.fileURL
             )
             .onOpenURL { incomingURL in
-                handleIncomingURL(incomingURL)
+                iOSShareHandoffCoordinator.shared.handleIncomingURL(incomingURL)
             }
         }
         .commands {
@@ -322,18 +360,6 @@ struct AntiMarkiOSApp: App {
                     .keyboardShortcut(.rightArrow, modifiers: [.option, .shift, .command])
                     .disabled(editorActions == nil)
                 }
-            }
-        }
-    }
-
-    @MainActor
-    private func handleIncomingURL(_ url: URL) {
-        guard url.scheme?.lowercased() == ShareHandoffStore.urlScheme else { return }
-        guard iOSShareHandoffCoordinator.shared.claimIncomingURL(url) else { return }
-
-        Task { @MainActor in
-            if let createdURL = try? await iOSShareHandoffCoordinator.shared.consumeAndPersistSharedDocument(from: url) {
-                iOSShareHandoffCoordinator.shared.openPersistedDocument(at: createdURL)
             }
         }
     }

@@ -73,12 +73,20 @@ final class iOSEditorSessionController {
     /// when the user selects or clears text in `UITextView` (stays `nil` while moving a zero-length caret).
     var activeSelectionRange: NSRange?
 
-    // Bidirectional Split-View Scroll-Sync state
+    // Bidirectional Split-View Scroll-Sync state (strictly @ObservationIgnored so 60–120 Hz scroll ticks
+    // never trigger full SwiftUI body re-evaluations; panes communicate directly via callbacks).
+    @ObservationIgnored
     var editorScrollPosition: iOSScrollSyncPosition = .top
+    @ObservationIgnored
     var previewRequestedScrollLine: Double?
+    @ObservationIgnored
     var previewScrollRequestToken: Int = 0
     @ObservationIgnored
     var isSuppressingScrollSync: Bool = false
+    @ObservationIgnored
+    var onEditorScrollPositionChanged: ((iOSScrollSyncPosition) -> Void)?
+    @ObservationIgnored
+    var onPreviewScrollLineRequested: ((Double) -> Void)?
 
     // View-only section & XML prompt tag folding state (never mutates text, Undo stack, or disk bytes)
     var foldRegions: [FoldRegion] = []
@@ -93,6 +101,7 @@ final class iOSEditorSessionController {
     // Inline Search & Replace state (`⌘F` / `⌥⌘F`)
     var isSearchBarVisible: Bool = false
     var isReplaceRowVisible: Bool = false
+    var isSearchFieldFocused: Bool = false
     var searchPattern: String = ""
     var replaceTemplate: String = ""
     var isRegexSearch: Bool = false
@@ -118,6 +127,11 @@ final class iOSEditorSessionController {
 
     @ObservationIgnored
     var onRefreshEditorVisuals: (() -> Void)?
+
+    /// Guards `UITextViewDelegate.textViewDidChange` against synchronous re-entrancy when
+    /// `replaceTextStoragePreservingUndo` mutates `UITextView` via `replace(_:withText:)`.
+    @ObservationIgnored
+    var isApplyingProgrammaticEdit: Bool = false
 
     /// Stable reference-equality focused-actions bridge so `.focusedSceneValue` never triggers
     /// redundant `AntiMarkiOSApp.commands` / UIKit `UIMenuSystem` rebuilds on every body evaluation.
@@ -494,6 +508,7 @@ final class iOSEditorSessionController {
     func dismissSearchBar() {
         isSearchBarVisible = false
         isReplaceRowVisible = false
+        isSearchFieldFocused = false
         searchMatches = []
         activeSearchMatchIndex = nil
         searchRegexError = nil
@@ -641,13 +656,20 @@ final class iOSEditorSessionController {
 
     // MARK: - Bidirectional Scroll-Sync
 
+    func notifyEditorScrolled(to position: iOSScrollSyncPosition) {
+        guard !isSuppressingScrollSync else { return }
+        editorScrollPosition = position
+        onEditorScrollPositionChanged?(position)
+    }
+
     func requestEditorScroll(toPreviewLine line: Double) {
         guard !isSuppressingScrollSync else { return }
         previewRequestedScrollLine = line
         previewScrollRequestToken &+= 1
+        onPreviewScrollLineRequested?(line)
     }
 
-    // MARK: - Undo / Redo / Keyboard
+    // MARK: - Undo / Redo / Keyboard / Teardown
 
     func undo() {
         textView?.undoManager?.undo()
@@ -673,6 +695,21 @@ final class iOSEditorSessionController {
     /// Resigns first responder so keyboard and transient menus dismiss cleanly before leaving the editor.
     func dismissKeyboard() {
         textView?.resignFirstResponder()
+    }
+
+    /// Breaks all view/action closures and cancels background tasks when the document view disappears.
+    func teardown() {
+        transientStatusClearTask?.cancel()
+        transientStatusClearTask = nil
+        activeEditorActions.clear()
+        onExternalTextSync = nil
+        onRefreshEditorVisuals = nil
+        onRefreshFoldingLayout = nil
+        onRefreshSearchHighlights = nil
+        onEditorScrollPositionChanged = nil
+        onPreviewScrollLineRequested = nil
+        isSearchFieldFocused = false
+        dismissKeyboard()
     }
 
     private func applyProgrammaticEdit(_ edit: TextEditResult, to documentText: inout String) {
@@ -701,14 +738,15 @@ final class iOSEditorSessionController {
         )
 
         documentText = edit.text
-        updateMetadata(for: edit.text)
         updateSelection(clampedSelection)
         onRefreshEditorVisuals?()
     }
 
-    /// Replaces `textView.textStorage` without ever calling `textView.text = ...` (which wipes
-    /// `UITextView.undoManager`) and registers a symmetric undo/redo step that works identically
-    /// whether `textView` is first responder, hidden in Preview-only mode, or active in Split View.
+    /// Applies a programmatic text replacement through `UITextView.replace(_:withText:)` (UITextInput)
+    /// over the minimal changed UTF-16 range so UIKit's native `UITextInputController` UndoManager
+    /// preserves ALL prior native typing and programmatic edits in one unbroken stack, with clean
+    /// `beginUndoGrouping()`/`endUndoGrouping()` boundaries. Refreshes metadata/foldRegions *before*
+    /// updating `selectedRange` so `revealRangeIfCollapsed` never inspects stale fold regions.
     private func replaceTextStoragePreservingUndo(
         in textView: UITextView,
         from previousText: String,
@@ -716,31 +754,99 @@ final class iOSEditorSessionController {
         to newText: String,
         newSelection: NSRange
     ) {
-        let storage = textView.textStorage
-        let fullRange = NSRange(location: 0, length: storage.length)
-        storage.beginEditing()
-        storage.replaceCharacters(in: fullRange, with: newText)
-        storage.endEditing()
-
         let clampedNew = clampSelection(newSelection, for: newText)
-        textView.selectedRange = clampedNew
-
         let clampedPrev = clampSelection(previousSelection, for: previousText)
-        textView.undoManager?.registerUndo(withTarget: self) { target in
-            MainActor.assumeIsolated {
-                guard let tv = target.textView else { return }
-                target.replaceTextStoragePreservingUndo(
-                    in: tv,
-                    from: newText,
-                    previousSelection: clampedNew,
-                    to: previousText,
-                    newSelection: clampedPrev
-                )
-                target.onExternalTextSync?(previousText)
-                target.updateMetadata(for: previousText)
-                target.updateSelection(clampedPrev)
+
+        let undoManager = textView.undoManager
+        let isRecordingNewEdit = undoManager.map { !$0.isUndoing && !$0.isRedoing } ?? false
+        let previousGroupsByEvent = undoManager?.groupsByEvent ?? true
+        var didTemporarilyDisableGroupsByEvent = false
+        if isRecordingNewEdit, let undoManager {
+            // When no implicit event group is open (`groupingLevel == 0`), temporarily turn off
+            // `groupsByEvent` around our explicit group so back-to-back programmatic edits in the
+            // same run-loop turn (e.g. frontmatter insert + checkbox toggle) seal into discrete
+            // non-coalesced Undo groups without tripping `_UITextUndoManager` group-mismatch checks.
+            if previousGroupsByEvent && undoManager.groupingLevel == 0 {
+                undoManager.groupsByEvent = false
+                didTemporarilyDisableGroupsByEvent = true
+            }
+            undoManager.beginUndoGrouping()
+        }
+        defer {
+            if didTemporarilyDisableGroupsByEvent, let undoManager {
+                undoManager.groupsByEvent = previousGroupsByEvent
             }
         }
+
+        // Compute the minimal changed UTF-16 span so single-char toggles (checkboxes) or prefix
+        // insertions (frontmatter) never replace unchanged text or confuse UIKit's undo coalescer.
+        let diff = Self.minimalUTF16Diff(from: previousText, to: newText)
+
+        var appliedViaTextInput = false
+        isApplyingProgrammaticEdit = true
+        defer { isApplyingProgrammaticEdit = false }
+        if let start = textView.position(from: textView.beginningOfDocument, offset: diff.range.location),
+           let end = textView.position(from: start, offset: diff.range.length),
+           let textRange = textView.textRange(from: start, to: end) {
+            textView.replace(textRange, withText: diff.replacement)
+            appliedViaTextInput = (textView.text == newText)
+        }
+
+        if !appliedViaTextInput {
+            let storage = textView.textStorage
+            let fullRange = NSRange(location: 0, length: storage.length)
+            storage.beginEditing()
+            storage.replaceCharacters(in: fullRange, with: newText)
+            storage.endEditing()
+
+            undoManager?.registerUndo(withTarget: self) { target in
+                MainActor.assumeIsolated {
+                    guard let tv = target.textView else { return }
+                    target.replaceTextStoragePreservingUndo(
+                        in: tv,
+                        from: newText,
+                        previousSelection: clampedNew,
+                        to: previousText,
+                        newSelection: clampedPrev
+                    )
+                    target.onExternalTextSync?(previousText)
+                    target.updateSelection(clampedPrev)
+                    target.onRefreshEditorVisuals?()
+                }
+            }
+        }
+
+        // Update fold regions & diagnostics BEFORE mutating `selectedRange`, which synchronously
+        // triggers `textViewDidChangeSelection` -> `revealRangeIfCollapsed`.
+        updateMetadata(for: newText)
+        textView.selectedRange = clampedNew
+
+        if isRecordingNewEdit, let undoManager, undoManager.groupingLevel > 0 {
+            undoManager.endUndoGrouping()
+        }
+        refreshUndoState()
+    }
+
+    private static func minimalUTF16Diff(from oldText: String, to newText: String) -> (range: NSRange, replacement: String) {
+        let oldUnits = Array(oldText.utf16)
+        let newUnits = Array(newText.utf16)
+        let minLen = min(oldUnits.count, newUnits.count)
+
+        var prefix = 0
+        while prefix < minLen && oldUnits[prefix] == newUnits[prefix] {
+            prefix += 1
+        }
+
+        var oldEnd = oldUnits.count
+        var newEnd = newUnits.count
+        while oldEnd > prefix && newEnd > prefix && oldUnits[oldEnd - 1] == newUnits[newEnd - 1] {
+            oldEnd -= 1
+            newEnd -= 1
+        }
+
+        let nsNew = newText as NSString
+        let replacement = nsNew.substring(with: NSRange(location: prefix, length: newEnd - prefix))
+        return (NSRange(location: prefix, length: oldEnd - prefix), replacement)
     }
 
     private func clampSelection(_ selection: NSRange, for text: String) -> NSRange {
@@ -772,6 +878,27 @@ final class iOSActiveEditorActions: Equatable {
     var unfoldSectionAtCursor: @MainActor () -> Void = {}
     var foldAllSections: @MainActor () -> Void = {}
     var unfoldAllSections: @MainActor () -> Void = {}
+
+    /// Resets all action closures back to no-ops to release any captured references on teardown.
+    func clear() {
+        setPaneMode = { _ in }
+        togglePreviewPane = {}
+        presentSaveAs = {}
+        presentSearch = { _ in }
+        findNext = {}
+        findPrevious = {}
+        applyFormatting = { _ in }
+        insertYAMLFrontmatter = {}
+        insertAgenticTemplate = { _ in }
+        presentCustomXMLTagPrompt = {}
+        cleanUpTextToMarkdown = {}
+        copyAsAgentXMLContext = {}
+        toggleFoldAtCursor = {}
+        foldSectionAtCursor = {}
+        unfoldSectionAtCursor = {}
+        foldAllSections = {}
+        unfoldAllSections = {}
+    }
 
     nonisolated static func == (lhs: iOSActiveEditorActions, rhs: iOSActiveEditorActions) -> Bool {
         lhs === rhs

@@ -39,7 +39,9 @@ struct iOSDocumentEditorView: View {
     let fileURL: URL?
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.dismiss) private var dismiss
     @State private var controller = iOSEditorSessionController()
+    @State private var dismissRegistrationID = UUID()
     @State private var showYAMLDiagnosticsPopover = false
     @State private var hasAppliedInitialSizeClass = false
 
@@ -106,7 +108,11 @@ struct iOSDocumentEditorView: View {
                         Label(iOSL10n.string("toolbar.undo"), systemImage: "arrow.uturn.backward")
                     }
                     .disabled(!isEditorVisible || !controller.canUndo)
-                    .keyboardShortcut("z", modifiers: .command)
+                    .modifier(iOSOptionalKeyboardShortcutModifier(
+                        key: "z",
+                        modifiers: .command,
+                        isEnabled: !controller.isSearchFieldFocused
+                    ))
                     .accessibilityIdentifier("iosUndoButton")
 
                     Button {
@@ -115,7 +121,11 @@ struct iOSDocumentEditorView: View {
                         Label(iOSL10n.string("toolbar.redo"), systemImage: "arrow.uturn.forward")
                     }
                     .disabled(!isEditorVisible || !controller.canRedo)
-                    .keyboardShortcut("z", modifiers: [.command, .shift])
+                    .modifier(iOSOptionalKeyboardShortcutModifier(
+                        key: "z",
+                        modifiers: [.command, .shift],
+                        isEnabled: !controller.isSearchFieldFocused
+                    ))
                     .accessibilityIdentifier("iosRedoButton")
                 }
 
@@ -127,6 +137,10 @@ struct iOSDocumentEditorView: View {
         .focusedSceneValue(\.iOSActiveEditorActions, controller.activeEditorActions)
         .onAppear {
             wireActiveEditorActions()
+            let dismissAction = dismiss
+            iOSShareHandoffCoordinator.shared.registerDismissCurrentDocumentHandler(id: dismissRegistrationID) {
+                dismissAction()
+            }
             if !hasAppliedInitialSizeClass {
                 hasAppliedInitialSizeClass = true
                 controller.paneMode = layout.isCompact ? .editorOnly : .split
@@ -135,7 +149,8 @@ struct iOSDocumentEditorView: View {
         }
         .onDisappear {
             showYAMLDiagnosticsPopover = false
-            controller.dismissKeyboard()
+            iOSShareHandoffCoordinator.shared.unregisterDismissCurrentDocumentHandler(id: dismissRegistrationID)
+            controller.teardown()
         }
         .onChange(of: horizontalSizeClass) { _, newClass in
             if newClass == .compact && controller.paneMode == .split {
@@ -149,6 +164,9 @@ struct iOSDocumentEditorView: View {
             } else {
                 controller.refreshUndoState()
             }
+            wireActiveEditorActions()
+        }
+        .onChange(of: fileURL) { _, _ in
             wireActiveEditorActions()
         }
         .fileExporter(
@@ -263,10 +281,7 @@ struct iOSDocumentEditorView: View {
             isSyntaxHighlightingEnabled: controller.isSyntaxHighlightingEnabled,
             showsKeyboardAccessoryToolbar: layout.showsKeyboardAccessoryToolbar,
             isVisible: isEditorVisible,
-            controller: controller,
-            onScrollPositionChange: { position in
-                controller.editorScrollPosition = position
-            }
+            controller: controller
         )
     }
 
@@ -274,7 +289,7 @@ struct iOSDocumentEditorView: View {
         iOSMarkdownPreviewView(
             markdown: document.text,
             documentURL: fileURL,
-            scrollPosition: controller.editorScrollPosition,
+            controller: controller,
             collapsedStartLines: controller.collapsedFoldLines,
             isVisible: isPreviewVisible,
             onToggleCheckbox: { index in
@@ -282,9 +297,6 @@ struct iOSDocumentEditorView: View {
             },
             onToggleFold: { line in
                 controller.toggleFold(atStartLine: line)
-            },
-            onPreviewScrollLineChange: { line in
-                controller.requestEditorScroll(toPreviewLine: line)
             }
         )
     }
@@ -487,6 +499,8 @@ struct iOSDocumentEditorView: View {
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
+                .minimumScaleFactor(0.85)
+                .layoutPriority(1)
                 .accessibilityIdentifier("iosStatusBarSummary")
 
             if let opLabel = controller.activeOperationLabel {
@@ -519,8 +533,11 @@ struct iOSDocumentEditorView: View {
                     Label(label, systemImage: "chevron.right.circle")
                         .font(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
                 .buttonStyle(.plain)
+                .layoutPriority(3)
                 .accessibilityIdentifier("iosStatusBarFoldedCount")
             }
 
@@ -535,7 +552,10 @@ struct iOSDocumentEditorView: View {
                     Label(label, systemImage: "exclamationmark.triangle.fill")
                         .font(.caption)
                         .foregroundStyle(.orange)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
+                .layoutPriority(2)
                 .popover(isPresented: $showYAMLDiagnosticsPopover) {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(iOSL10n.string("status.yaml.popoverTitle"))
@@ -563,78 +583,98 @@ struct iOSDocumentEditorView: View {
                 }
             }
 
-            if let filename = displayFilename {
+            // On compact iPhone, the full filename with extension already appears in `.navigationSubtitle`,
+            // so omitting it here prevents status bar compression when folded badges are visible.
+            if !layout.isCompact, let filename = displayFilename {
                 Text(filename)
                     .font(.caption.monospaced())
                     .foregroundStyle(.tertiary)
                     .lineLimit(1)
                     .truncationMode(.middle)
+                    .layoutPriority(0)
                     .accessibilityIdentifier("iosStatusBarFilename")
             }
         }
-        .padding(.horizontal, 14)
+        .padding(.leading, 14)
+        // Extra trailing margin on iPadOS keeps status bar text clear of the iPadOS 26 window resize grabber arc.
+        .padding(.trailing, layout.isCompact ? 14 : 24)
         .padding(.vertical, 6)
         .background(.bar)
     }
 
     private func wireActiveEditorActions() {
         let actions = controller.activeEditorActions
-        actions.setPaneMode = { mode in
-            controller.paneMode = layout.effectivePaneMode(for: mode)
+        let currentLayout = layout
+        let editorVisible = isEditorVisible
+        let currentFileURL = fileURL
+        let textBinding = $document.text
+
+        // Capture `[weak controller]` and plain value copies (never `self`) to prevent
+        // a permanent `controller -> activeEditorActions -> closure -> controller` retain cycle.
+        actions.setPaneMode = { [weak controller] mode in
+            controller?.paneMode = currentLayout.effectivePaneMode(for: mode)
         }
-        actions.togglePreviewPane = {
-            controller.togglePreviewPane(isCompact: layout.isCompact)
+        actions.togglePreviewPane = { [weak controller] in
+            controller?.togglePreviewPane(isCompact: currentLayout.isCompact)
         }
-        actions.presentSaveAs = {
-            controller.isPresentingFileExporter = true
+        actions.presentSaveAs = { [weak controller] in
+            controller?.isPresentingFileExporter = true
         }
-        actions.presentSearch = { withReplace in
-            controller.presentSearchBar(withReplace: withReplace, isCompact: layout.isCompact)
+        actions.presentSearch = { [weak controller] withReplace in
+            controller?.presentSearchBar(withReplace: withReplace, isCompact: currentLayout.isCompact)
         }
-        actions.findNext = {
-            controller.findNextMatch()
+        actions.findNext = { [weak controller] in
+            controller?.findNextMatch()
         }
-        actions.findPrevious = {
-            controller.findPreviousMatch()
+        actions.findPrevious = { [weak controller] in
+            controller?.findPreviousMatch()
         }
-        actions.applyFormatting = { command in
-            guard isEditorVisible else { return }
-            controller.applyFormatting(command, documentText: &document.text)
+        actions.applyFormatting = { [weak controller] command in
+            guard let controller, editorVisible else { return }
+            var updated = textBinding.wrappedValue
+            controller.applyFormatting(command, documentText: &updated)
+            textBinding.wrappedValue = updated
         }
-        actions.insertYAMLFrontmatter = {
-            guard isEditorVisible else { return }
-            controller.insertYAMLFrontmatter(documentText: &document.text, fileURL: fileURL)
+        actions.insertYAMLFrontmatter = { [weak controller] in
+            guard let controller, editorVisible else { return }
+            var updated = textBinding.wrappedValue
+            controller.insertYAMLFrontmatter(documentText: &updated, fileURL: currentFileURL)
+            textBinding.wrappedValue = updated
         }
-        actions.insertAgenticTemplate = { kind in
-            guard isEditorVisible else { return }
-            controller.insertAgenticTemplate(kind, documentText: &document.text, fileURL: fileURL)
+        actions.insertAgenticTemplate = { [weak controller] kind in
+            guard let controller, editorVisible else { return }
+            var updated = textBinding.wrappedValue
+            controller.insertAgenticTemplate(kind, documentText: &updated, fileURL: currentFileURL)
+            textBinding.wrappedValue = updated
         }
-        actions.presentCustomXMLTagPrompt = {
-            guard isEditorVisible else { return }
+        actions.presentCustomXMLTagPrompt = { [weak controller] in
+            guard let controller, editorVisible else { return }
             controller.customXMLTagDraft = controller.lastCustomXMLTagName
             controller.isPresentingCustomXMLAlert = true
         }
-        actions.cleanUpTextToMarkdown = {
-            guard isEditorVisible else { return }
-            controller.cleanUpTextToMarkdown(documentText: &document.text)
+        actions.cleanUpTextToMarkdown = { [weak controller] in
+            guard let controller, editorVisible else { return }
+            var updated = textBinding.wrappedValue
+            controller.cleanUpTextToMarkdown(documentText: &updated)
+            textBinding.wrappedValue = updated
         }
-        actions.copyAsAgentXMLContext = {
-            controller.copyAsAgentXMLContext(documentText: document.text, fileURL: fileURL)
+        actions.copyAsAgentXMLContext = { [weak controller] in
+            controller?.copyAsAgentXMLContext(documentText: textBinding.wrappedValue, fileURL: currentFileURL)
         }
-        actions.toggleFoldAtCursor = {
-            controller.toggleFoldAtCursor()
+        actions.toggleFoldAtCursor = { [weak controller] in
+            controller?.toggleFoldAtCursor()
         }
-        actions.foldSectionAtCursor = {
-            controller.foldSectionAtCursor()
+        actions.foldSectionAtCursor = { [weak controller] in
+            controller?.foldSectionAtCursor()
         }
-        actions.unfoldSectionAtCursor = {
-            controller.unfoldSectionAtCursor()
+        actions.unfoldSectionAtCursor = { [weak controller] in
+            controller?.unfoldSectionAtCursor()
         }
-        actions.foldAllSections = {
-            controller.foldAllSections()
+        actions.foldAllSections = { [weak controller] in
+            controller?.foldAllSections()
         }
-        actions.unfoldAllSections = {
-            controller.unfoldAllSections()
+        actions.unfoldAllSections = { [weak controller] in
+            controller?.unfoldAllSections()
         }
     }
 
@@ -662,6 +702,22 @@ private struct iOSDocumentFilenameSubtitleModifier: ViewModifier {
     func body(content: Content) -> some View {
         if let filename {
             content.navigationSubtitle(filename)
+        } else {
+            content
+        }
+    }
+}
+
+/// Conditionally applies a SwiftUI `.keyboardShortcut` so toolbar shortcuts (such as `⌘Z` / `⇧⌘Z`)
+/// do not hijack native undo/redo while the user is typing inside the inline Search/Replace fields.
+private struct iOSOptionalKeyboardShortcutModifier: ViewModifier {
+    let key: KeyEquivalent
+    let modifiers: EventModifiers
+    let isEnabled: Bool
+
+    func body(content: Content) -> some View {
+        if isEnabled {
+            content.keyboardShortcut(key, modifiers: modifiers)
         } else {
             content
         }

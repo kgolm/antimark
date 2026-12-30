@@ -64,7 +64,7 @@ final class iOSLocalAssetSchemeHandler: NSObject, WKURLSchemeHandler {
 struct iOSMarkdownPreviewView: UIViewRepresentable {
     let markdown: String
     let documentURL: URL?
-    var scrollPosition: iOSScrollSyncPosition = .top
+    var controller: iOSEditorSessionController? = nil
     var collapsedStartLines: Set<Int> = []
     var isVisible: Bool = true
     var onToggleCheckbox: (Int) -> Void
@@ -96,6 +96,7 @@ struct iOSMarkdownPreviewView: UIViewRepresentable {
 
         context.coordinator.webView = webView
         context.coordinator.schemeHandler = schemeHandler
+        context.coordinator.bindScrollSync()
         context.coordinator.renderImmediately(
             markdown: markdown,
             documentURL: documentURL,
@@ -106,6 +107,7 @@ struct iOSMarkdownPreviewView: UIViewRepresentable {
 
     func updateUIView(_ webView: WKWebView, context: Context) {
         context.coordinator.parent = self
+        context.coordinator.bindScrollSync()
         if webView.isHidden != !isVisible {
             webView.isHidden = !isVisible
         }
@@ -115,7 +117,6 @@ struct iOSMarkdownPreviewView: UIViewRepresentable {
             documentURL: documentURL,
             collapsedStartLines: collapsedStartLines
         )
-        context.coordinator.syncScroll(to: scrollPosition)
     }
 
     static func dismantleUIView(_ uiView: WKWebView, coordinator: Coordinator) {
@@ -134,19 +135,30 @@ struct iOSMarkdownPreviewView: UIViewRepresentable {
         private var lastRenderedMarkdown: String?
         private var lastRenderedDocumentURL: URL?
         private var lastRenderedCollapsedLines: Set<Int>?
+        private var cachedTotalLines: Int = 1
         private var lastScrollPosition: iOSScrollSyncPosition?
         private var isShellLoaded = false
-        private var isApplyingEditorScroll = false
+        private(set) var isApplyingEditorScroll = false
         private var isQueryingPreviewLine = false
         private var pendingRenderTask: Task<Void, Never>?
+        private var clearEditorScrollGuardTask: Task<Void, Never>?
 
         init(parent: iOSMarkdownPreviewView) {
             self.parent = parent
         }
 
+        func bindScrollSync() {
+            parent.controller?.onEditorScrollPositionChanged = { [weak self] position in
+                self?.syncScroll(to: position)
+            }
+        }
+
         func cancelPendingRender() {
             pendingRenderTask?.cancel()
             pendingRenderTask = nil
+            clearEditorScrollGuardTask?.cancel()
+            clearEditorScrollGuardTask = nil
+            isApplyingEditorScroll = false
         }
 
         func scheduleRender(markdown: String, documentURL: URL?, collapsedStartLines: Set<Int>) {
@@ -182,6 +194,7 @@ struct iOSMarkdownPreviewView: UIViewRepresentable {
             lastRenderedMarkdown = markdown
             lastRenderedDocumentURL = documentURL
             lastRenderedCollapsedLines = collapsedStartLines
+            cachedTotalLines = max(1, MarkdownLineMapper.totalLineCount(in: markdown))
 
             let options = HTMLRenderOptions(
                 mode: .preview,
@@ -231,14 +244,20 @@ struct iOSMarkdownPreviewView: UIViewRepresentable {
 
         private func applyScrollPosition(_ position: iOSScrollSyncPosition, in webView: WKWebView?) {
             guard let webView else { return }
+            clearEditorScrollGuardTask?.cancel()
             isApplyingEditorScroll = true
             let atBottomLiteral = position.isAtBottom ? "true" : "false"
             webView.evaluateJavaScript(
                 "window.antimarkScrollToLine(\(position.exactLine), \(position.totalLines), \(atBottomLiteral));"
             ) { [weak self] _, _ in
                 Task { @MainActor [weak self] in
-                    try? await Task.sleep(for: .milliseconds(90))
-                    self?.isApplyingEditorScroll = false
+                    guard let self else { return }
+                    self.clearEditorScrollGuardTask?.cancel()
+                    self.clearEditorScrollGuardTask = Task { @MainActor [weak self] in
+                        try? await Task.sleep(for: .milliseconds(90))
+                        guard !Task.isCancelled else { return }
+                        self?.isApplyingEditorScroll = false
+                    }
                 }
             }
         }
@@ -246,9 +265,10 @@ struct iOSMarkdownPreviewView: UIViewRepresentable {
         func scrollViewDidScroll(_ scrollView: UIScrollView) {
             guard !isApplyingEditorScroll, isShellLoaded, !isQueryingPreviewLine else { return }
             guard scrollView.isDragging || scrollView.isDecelerating else { return }
-            guard let webView, parent.onPreviewScrollLineChange != nil else { return }
+            guard let webView,
+                  parent.controller != nil || parent.onPreviewScrollLineChange != nil else { return }
 
-            let totalLines = max(1, MarkdownLineMapper.totalLineCount(in: parent.markdown))
+            let totalLines = cachedTotalLines
             isQueryingPreviewLine = true
             let topLineJS = """
             (function(totalLines) {
@@ -275,10 +295,17 @@ struct iOSMarkdownPreviewView: UIViewRepresentable {
                 Task { @MainActor [weak self] in
                     guard let self else { return }
                     self.isQueryingPreviewLine = false
+                    let resolvedLine: Double?
                     if let lineNum = value as? Double {
-                        self.parent.onPreviewScrollLineChange?(lineNum)
+                        resolvedLine = lineNum
                     } else if let lineInt = value as? Int {
-                        self.parent.onPreviewScrollLineChange?(Double(lineInt))
+                        resolvedLine = Double(lineInt)
+                    } else {
+                        resolvedLine = nil
+                    }
+                    if let resolvedLine {
+                        self.parent.controller?.requestEditorScroll(toPreviewLine: resolvedLine)
+                        self.parent.onPreviewScrollLineChange?(resolvedLine)
                     }
                 }
             }
