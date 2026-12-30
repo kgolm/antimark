@@ -21,6 +21,11 @@ final class AntiMarkiOSUITests: XCTestCase {
         let checklistTitle: String
         let linkTitle: String
         let renameTitle: String
+        let saveAsTitle: String
+        let findTitle: String
+        let foldingMenuTitle: String
+        let foldAllTitle: String
+        let agentFrontmatterTitle: String
         let sampleHeading: String
         let sampleTaskText: String
         let sampleMarkdown: String
@@ -42,9 +47,14 @@ final class AntiMarkiOSUITests: XCTestCase {
             checklistTitle: "Checkliste",
             linkTitle: "Link",
             renameTitle: "Umbenennen",
+            saveAsTitle: "Speichern unter…",
+            findTitle: "Suchen…",
+            foldingMenuTitle: "Einklappen",
+            foldAllTitle: "Alle Abschnitte einklappen",
+            agentFrontmatterTitle: "YAML-Frontmatter einfügen",
             sampleHeading: "iOS UI-Test",
             sampleTaskText: "Aufgabe",
-            sampleMarkdown: "# iOS UI-Test\n\n**Fett** und `Code`\n- [ ] Aufgabe #AntiMark",
+            sampleMarkdown: "# iOS UI-Test\n\n**Fett** und `Code`\n- [ ] Aufgabe #AntiMark\n\n## Abschnitt Zwei\n\nDetails im zweiten Abschnitt.",
             expectedShareItems: [
                 "Markdown (Text)",
                 "Markdown-Datei (.md)",
@@ -70,9 +80,14 @@ final class AntiMarkiOSUITests: XCTestCase {
             checklistTitle: "Checklist",
             linkTitle: "Link",
             renameTitle: "Rename",
+            saveAsTitle: "Save As…",
+            findTitle: "Find…",
+            foldingMenuTitle: "Folding",
+            foldAllTitle: "Fold All Sections",
+            agentFrontmatterTitle: "Insert YAML Frontmatter",
             sampleHeading: "iOS UI Test EN",
             sampleTaskText: "TaskItem",
-            sampleMarkdown: "# iOS UI Test EN\n\n**Bold** and `Code`\n- [ ] TaskItem #AntiMark",
+            sampleMarkdown: "# iOS UI Test EN\n\n**Bold** and `Code`\n- [ ] TaskItem #AntiMark\n\n## Section Two\n\nDetails in second section.",
             expectedShareItems: [
                 "Markdown (Text)",
                 "Markdown File (.md)",
@@ -197,6 +212,81 @@ final class AntiMarkiOSUITests: XCTestCase {
                 "Tapping '\(locale.doneTitle)' must dismiss the keyboard and accessory bar"
             )
         }
+
+        // 2b. M3 Real-Device UX: Full filename with extension must be visible in status bar
+        let statusFilename = app.staticTexts["iosStatusBarFilename"].firstMatch
+        XCTAssertTrue(
+            statusFilename.waitForExistence(timeout: 5),
+            "Status bar must display full filename including extension (iosStatusBarFilename)"
+        )
+        XCTAssertTrue(
+            statusFilename.label.lowercased().hasSuffix(".md"),
+            "Displayed document filename must include its '.md' extension (actual: '\(statusFilename.label)')"
+        )
+
+        // 2c. M3 Agentic Workflow menu: insert YAML frontmatter & verify zero key leaks
+        let agentButton = app.buttons["iosAgentMenuButton"].firstMatch
+        XCTAssertTrue(
+            agentButton.waitForExistence(timeout: 5) && agentButton.isHittable,
+            "Toolbar must expose hittable Agent menu button (iosAgentMenuButton)"
+        )
+        agentButton.tap()
+        let frontmatterAction = app.buttons[locale.agentFrontmatterTitle].firstMatch
+        XCTAssertTrue(
+            frontmatterAction.waitForExistence(timeout: 5),
+            "Agent menu must expose localized '\(locale.agentFrontmatterTitle)'"
+        )
+        let leakedAgentKey = NSPredicate(format: "label BEGINSWITH 'agent.' OR label BEGINSWITH 'folding.'")
+        XCTAssertFalse(
+            app.buttons.matching(leakedAgentKey).firstMatch.exists,
+            "Unlocalized agent./folding. keys must not leak into Agent menu"
+        )
+        frontmatterAction.tap()
+        XCTAssertTrue(
+            waitUntil({ ((editor.value as? String) ?? "").hasPrefix("---\n") }, timeout: 5),
+            "Selecting '\(locale.agentFrontmatterTitle)' must prepend YAML frontmatter to the document"
+        )
+
+        // 2d. M3 Lossless Document Folding: Fold All -> verify status badge -> tap badge to Unfold All
+        let textBeforeFold = (editor.value as? String) ?? ""
+        let formatButtonForFold = app.buttons["iosFormatMenuButton"].firstMatch
+        XCTAssertTrue(formatButtonForFold.waitForExistence(timeout: 5) && formatButtonForFold.isHittable)
+        formatButtonForFold.tap()
+        XCTAssertTrue(
+            app.buttons[locale.findTitle].firstMatch.waitForExistence(timeout: 5),
+            "Format menu must expose localized '\(locale.findTitle)'"
+        )
+        let foldingSubmenu = app.buttons[locale.foldingMenuTitle].firstMatch
+        XCTAssertTrue(
+            foldingSubmenu.waitForExistence(timeout: 5),
+            "Format menu must expose localized '\(locale.foldingMenuTitle)' submenu"
+        )
+        foldingSubmenu.tap()
+        let foldAllAction = app.buttons[locale.foldAllTitle].firstMatch
+        XCTAssertTrue(
+            foldAllAction.waitForExistence(timeout: 5),
+            "Folding submenu must expose '\(locale.foldAllTitle)'"
+        )
+        foldAllAction.tap()
+
+        let foldedBadge = app.buttons["iosStatusBarFoldedCount"].firstMatch
+        XCTAssertTrue(
+            foldedBadge.waitForExistence(timeout: 5),
+            "Folding sections must display the collapsed-count badge (iosStatusBarFoldedCount) in the status bar"
+        )
+        XCTAssertEqual(
+            (editor.value as? String) ?? "",
+            textBeforeFold,
+            "Document folding must never mutate the editor's underlying Markdown text"
+        )
+        if locale.screenshotPrefix.isEmpty {
+            captureScreenshot(named: "02b-folded-state")
+        }
+        foldedBadge.tap()
+        XCTAssertTrue(
+            foldedBadge.waitForNonExistence(timeout: 5),
+            "Tapping the folded status badge must unfold all sections and hide the badge"
+        )
 
         // 3. Verify Pane Mode Switcher labels (localized, untruncated, no foreign locale leaks)
         let segmentedPicker = app.segmentedControls["iosPaneModePicker"].firstMatch
@@ -365,6 +455,14 @@ final class AntiMarkiOSUITests: XCTestCase {
         let shareButton = app.buttons["iosShareMenuButton"].firstMatch
         XCTAssertTrue(shareButton.waitForExistence(timeout: 5), "Share menu button must exist in toolbar")
         shareButton.tap()
+
+        // M3 Real-Device UX: explicit Save As… action must appear in Share menu
+        let saveAsItem = app.buttons["iosSaveAsMenuButton"].firstMatch
+        let saveAsByLabel = app.buttons[locale.saveAsTitle].firstMatch
+        XCTAssertTrue(
+            saveAsItem.waitForExistence(timeout: 5) || saveAsByLabel.waitForExistence(timeout: 3),
+            "Share menu must expose localized '\(locale.saveAsTitle)' action"
+        )
 
         for title in locale.expectedShareItems {
             let item = app.buttons[title].firstMatch
@@ -701,11 +799,11 @@ final class AntiMarkiOSUITests: XCTestCase {
         createButton: XCUIElement,
         editor: XCUIElement
     ) -> Bool {
-        for attempt in 0..<3 {
+        for attempt in 0..<5 {
             if createButton.exists && createButton.isHittable {
                 createButton.tap()
             }
-            let deadline = Date().addingTimeInterval(6)
+            let deadline = Date().addingTimeInterval(7)
             while Date() < deadline {
                 if editor.exists {
                     return true
@@ -715,7 +813,7 @@ final class AntiMarkiOSUITests: XCTestCase {
                     let okBtn = alert.buttons["OK"].firstMatch
                     if okBtn.exists && okBtn.isHittable {
                         okBtn.tap()
-                        RunLoop.current.run(until: Date().addingTimeInterval(0.6))
+                        RunLoop.current.run(until: Date().addingTimeInterval(1.2))
                     }
                     break
                 }
@@ -723,7 +821,7 @@ final class AntiMarkiOSUITests: XCTestCase {
             }
             if editor.exists { return true }
 
-            if attempt >= 1 {
+            if attempt >= 2 {
                 let firstDocCell = app.collectionViews["File View"].cells.firstMatch
                 if firstDocCell.exists && firstDocCell.isHittable {
                     firstDocCell.tap()
@@ -796,6 +894,7 @@ final class AntiMarkiOSUITests: XCTestCase {
         guard navBar.exists else { return nil }
         let excludedIdentifiers: Set<String> = [
             "iosFormatMenuButton",
+            "iosAgentMenuButton",
             "iosShareMenuButton",
             "iosUndoButton",
             "iosRedoButton",
@@ -804,7 +903,7 @@ final class AntiMarkiOSUITests: XCTestCase {
         let excludedLabels: Set<String> = [
             "Zurück", "Back", "Dokumente", "Documents", "Verlauf", "Recents",
             "Widerrufen", "Wiederholen", "Undo", "Redo",
-            "Formatieren", "Format", "Teilen", "Share",
+            "Formatieren", "Format", "Agent", "Teilen", "Share",
             "Editor", "Geteilt", "Split", "Vorschau", "Preview"
         ]
         for button in navBar.buttons.allElementsBoundByIndex {

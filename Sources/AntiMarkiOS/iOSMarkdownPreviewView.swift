@@ -59,12 +59,17 @@ final class iOSLocalAssetSchemeHandler: NSObject, WKURLSchemeHandler {
 }
 
 /// Offline `WKWebView` live preview pane for iPadOS and iOS powered by `CoreMarkdown.MarkdownHTMLRenderer`.
-/// Supports Light/Dark Mode, Apple Notes tags/attachments, interactive checkboxes, and in-place DOM updates.
+/// Supports Light/Dark Mode, Apple Notes tags/attachments, interactive checkboxes, lossless folding controls,
+/// in-place DOM updates, and bidirectional Split View scroll synchronization.
 struct iOSMarkdownPreviewView: UIViewRepresentable {
     let markdown: String
     let documentURL: URL?
+    var scrollPosition: iOSScrollSyncPosition = .top
+    var collapsedStartLines: Set<Int> = []
     var isVisible: Bool = true
     var onToggleCheckbox: (Int) -> Void
+    var onToggleFold: ((Int) -> Void)? = nil
+    var onPreviewScrollLineChange: ((Double) -> Void)? = nil
 
     func makeCoordinator() -> Coordinator {
         Coordinator(parent: self)
@@ -82,6 +87,7 @@ struct iOSMarkdownPreviewView: UIViewRepresentable {
 
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = context.coordinator
+        webView.scrollView.delegate = context.coordinator
         webView.isOpaque = false
         webView.backgroundColor = .systemBackground
         webView.scrollView.backgroundColor = .systemBackground
@@ -90,7 +96,11 @@ struct iOSMarkdownPreviewView: UIViewRepresentable {
 
         context.coordinator.webView = webView
         context.coordinator.schemeHandler = schemeHandler
-        context.coordinator.renderImmediately(markdown: markdown, documentURL: documentURL)
+        context.coordinator.renderImmediately(
+            markdown: markdown,
+            documentURL: documentURL,
+            collapsedStartLines: collapsedStartLines
+        )
         return webView
     }
 
@@ -100,16 +110,22 @@ struct iOSMarkdownPreviewView: UIViewRepresentable {
             webView.isHidden = !isVisible
         }
         context.coordinator.schemeHandler?.documentURL = documentURL
-        context.coordinator.scheduleRender(markdown: markdown, documentURL: documentURL)
+        context.coordinator.scheduleRender(
+            markdown: markdown,
+            documentURL: documentURL,
+            collapsedStartLines: collapsedStartLines
+        )
+        context.coordinator.syncScroll(to: scrollPosition)
     }
 
     static func dismantleUIView(_ uiView: WKWebView, coordinator: Coordinator) {
+        uiView.scrollView.delegate = nil
         uiView.configuration.userContentController.removeScriptMessageHandler(forName: "antimark")
         coordinator.cancelPendingRender()
     }
 
     @MainActor
-    final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
+    final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler, UIScrollViewDelegate {
         var parent: iOSMarkdownPreviewView
         weak var webView: WKWebView?
         var schemeHandler: iOSLocalAssetSchemeHandler?
@@ -117,7 +133,11 @@ struct iOSMarkdownPreviewView: UIViewRepresentable {
         private let engine = MarkdownEngine()
         private var lastRenderedMarkdown: String?
         private var lastRenderedDocumentURL: URL?
+        private var lastRenderedCollapsedLines: Set<Int>?
+        private var lastScrollPosition: iOSScrollSyncPosition?
         private var isShellLoaded = false
+        private var isApplyingEditorScroll = false
+        private var isQueryingPreviewLine = false
         private var pendingRenderTask: Task<Void, Never>?
 
         init(parent: iOSMarkdownPreviewView) {
@@ -129,23 +149,39 @@ struct iOSMarkdownPreviewView: UIViewRepresentable {
             pendingRenderTask = nil
         }
 
-        func scheduleRender(markdown: String, documentURL: URL?) {
-            guard markdown != lastRenderedMarkdown || documentURL != lastRenderedDocumentURL else {
+        func scheduleRender(markdown: String, documentURL: URL?, collapsedStartLines: Set<Int>) {
+            let textOrDocChanged = (markdown != lastRenderedMarkdown || documentURL != lastRenderedDocumentURL)
+            let foldsChanged = (collapsedStartLines != lastRenderedCollapsedLines)
+            guard textOrDocChanged || foldsChanged else {
                 return
             }
             pendingRenderTask?.cancel()
+            // Pure fold toggles render immediately without debounce for crisp responsiveness
+            if foldsChanged && !textOrDocChanged {
+                renderImmediately(
+                    markdown: markdown,
+                    documentURL: documentURL,
+                    collapsedStartLines: collapsedStartLines
+                )
+                return
+            }
             pendingRenderTask = Task { [weak self] in
                 try? await Task.sleep(for: .milliseconds(75))
                 guard !Task.isCancelled else { return }
-                self?.renderImmediately(markdown: markdown, documentURL: documentURL)
+                self?.renderImmediately(
+                    markdown: markdown,
+                    documentURL: documentURL,
+                    collapsedStartLines: collapsedStartLines
+                )
             }
         }
 
-        func renderImmediately(markdown: String, documentURL: URL?) {
+        func renderImmediately(markdown: String, documentURL: URL?, collapsedStartLines: Set<Int>) {
             guard let webView else { return }
             let documentChanged = (documentURL != lastRenderedDocumentURL)
             lastRenderedMarkdown = markdown
             lastRenderedDocumentURL = documentURL
+            lastRenderedCollapsedLines = collapsedStartLines
 
             let options = HTMLRenderOptions(
                 mode: .preview,
@@ -156,7 +192,8 @@ struct iOSMarkdownPreviewView: UIViewRepresentable {
                     guard documentURL != nil else { return rawDestination }
                     return iOSLocalAssetSchemeHandler.assetURLString(for: rawDestination)
                 },
-                enableFoldingControls: false
+                collapsedStartLines: collapsedStartLines,
+                enableFoldingControls: parent.onToggleFold != nil
             )
 
             if isShellLoaded && !documentChanged {
@@ -175,10 +212,85 @@ struct iOSMarkdownPreviewView: UIViewRepresentable {
             }
         }
 
+        // MARK: - Bidirectional Scroll Sync
+
+        func syncScroll(to position: iOSScrollSyncPosition) {
+            if let last = lastScrollPosition,
+               abs(position.exactLine - last.exactLine) < 0.05,
+               position.isAtBottom == last.isAtBottom,
+               position.totalLines == last.totalLines {
+                return
+            }
+            lastScrollPosition = position
+            guard isShellLoaded else { return }
+            guard let webView, !webView.scrollView.isDragging, !webView.scrollView.isDecelerating else {
+                return
+            }
+            applyScrollPosition(position, in: webView)
+        }
+
+        private func applyScrollPosition(_ position: iOSScrollSyncPosition, in webView: WKWebView?) {
+            guard let webView else { return }
+            isApplyingEditorScroll = true
+            let atBottomLiteral = position.isAtBottom ? "true" : "false"
+            webView.evaluateJavaScript(
+                "window.antimarkScrollToLine(\(position.exactLine), \(position.totalLines), \(atBottomLiteral));"
+            ) { [weak self] _, _ in
+                Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .milliseconds(90))
+                    self?.isApplyingEditorScroll = false
+                }
+            }
+        }
+
+        func scrollViewDidScroll(_ scrollView: UIScrollView) {
+            guard !isApplyingEditorScroll, isShellLoaded, !isQueryingPreviewLine else { return }
+            guard scrollView.isDragging || scrollView.isDecelerating else { return }
+            guard let webView, parent.onPreviewScrollLineChange != nil else { return }
+
+            let totalLines = max(1, MarkdownLineMapper.totalLineCount(in: parent.markdown))
+            isQueryingPreviewLine = true
+            let topLineJS = """
+            (function(totalLines) {
+                const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+                if (maxScroll <= 0 || window.scrollY <= 1) return 1.0;
+                if (window.scrollY >= maxScroll - 2) return totalLines;
+                const nodes = document.querySelectorAll('[data-line]');
+                let bestLine = 1.0;
+                for (const node of nodes) {
+                    const rect = node.getBoundingClientRect();
+                    if (rect.height === 0 && rect.width === 0) continue;
+                    const line = parseInt(node.getAttribute('data-line'), 10);
+                    if (isNaN(line)) continue;
+                    if (rect.top <= 24) {
+                        bestLine = line;
+                    } else {
+                        break;
+                    }
+                }
+                return bestLine;
+            })(\(totalLines));
+            """
+            webView.evaluateJavaScript(topLineJS) { [weak self] value, _ in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    self.isQueryingPreviewLine = false
+                    if let lineNum = value as? Double {
+                        self.parent.onPreviewScrollLineChange?(lineNum)
+                    } else if let lineInt = value as? Int {
+                        self.parent.onPreviewScrollLineChange?(Double(lineInt))
+                    }
+                }
+            }
+        }
+
         // MARK: - WKNavigationDelegate
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             isShellLoaded = true
+            if let lastScrollPosition, lastScrollPosition.exactLine > 1.02 || lastScrollPosition.isAtBottom {
+                applyScrollPosition(lastScrollPosition, in: webView)
+            }
         }
 
         func webView(
@@ -212,8 +324,17 @@ struct iOSMarkdownPreviewView: UIViewRepresentable {
                   let type = payload["type"] as? String else {
                 return
             }
-            if type == "toggleCheckbox", let index = payload["index"] as? Int {
-                parent.onToggleCheckbox(index)
+            switch type {
+            case "toggleCheckbox":
+                if let index = payload["index"] as? Int {
+                    parent.onToggleCheckbox(index)
+                }
+            case "toggleFold":
+                if let line = payload["line"] as? Int {
+                    parent.onToggleFold?(line)
+                }
+            default:
+                break
             }
         }
     }

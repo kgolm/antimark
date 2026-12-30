@@ -1,0 +1,6 @@
+"shareExtension.sending" = "An AntiMark senden…";
+"shareExtension.close" = "Schließen";
+"shareExtension.error.empty" = "Nichts zum Teilen";
+"shareExtension.error.emptyDetail" = "Es wurde kein unterstützter Text, Link oder keine Markdown-Datei übergeben.";
+"shareExtension.error.unsupportedTypes.format" = "Nicht unterstützte geteilte Datentypen: %@";
+"shareExtension.error.openFailed" = "AntiMark konnte nicht geöffnet werden";

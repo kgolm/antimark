@@ -1,16 +1,16 @@
 # Projektstatus: AntiMark
 
 ## Git-Stand
-- **Aktueller Branch:** `feat/v2.0-ios-ipados-architecture` (synchronisiert mit `main` @ `d8beef8` inkl. **V1.7.1 macOS QA-Hardening**; **V2.0 M1, M2 & iOS-QA-Hardening** umgesetzt & verifiziert)
-- **App-Version:** macOS `AntiMark` & `AntiMarkShareExtension`: `1.7.1` (Build `9`); iOS/iPadOS `AntiMarkiOS`: `2.0.0` (Build `1`, Bundle-ID `de.antimark.ios`)
+- **Aktueller Branch:** `feat/v2.0-ios-ipados-architecture` (synchronisiert mit `main` @ `d8beef8` inkl. **V1.7.1 macOS QA-Hardening**; **V2.0 M1, M2, Real-Device-Fix & M3** umgesetzt & vollständig verifiziert)
+- **App-Version:** macOS `AntiMark` & `AntiMarkShareExtension`: `1.7.1` (Build `9`); iOS/iPadOS `AntiMarkiOS` & `AntiMarkiOSShareExtension`: `2.0.0` (Build `1`, Bundle-IDs `de.antimark.ios` / `de.antimark.ios.ShareExtension`, App Group `group.de.antimark.shared`)
 - **Build- / Teststatus:**
   - `./scripts/verify.sh`: **GRÜN** (4 Gates, 0 eigene Warnings/Errors)
-  - `./scripts/verify-ios-ui.sh`: **GRÜN** (`AntiMarkiOSTests` 13/13 live auf Simulator + `AntiMarkiOSUITests` Dual-Locale DE & EN headless auf **iPhone 17e** mit 10 Screenshots + **iPad Pro 13-inch (M5)** mit 12 Screenshots unter `/tmp/antimark-ios-screenshots/`)
+  - `./scripts/verify-ios-ui.sh`: **GRÜN** (`AntiMarkiOSTests` 21/21 live auf Simulator + `AntiMarkiOSUITests` Dual-Locale DE & EN headless auf **iPhone 17e** mit 11 Screenshots + **iPad Pro 13-inch (M5)** mit 13 Screenshots unter `/tmp/antimark-ios-screenshots/`)
   - `swift test --package-path Packages/AntiMarkKit`: **GRÜN** (`CoreMarkdownTests` 32/32; `DocumentIOTests` 28/28 inkl. `V20-M1-3` & `/var/folders/` Ephemeral-Check)
   - `AntiMarkKit` iOS 26 Simulator SDK (`build-for-testing`): **GRÜN** (`CoreMarkdown`, `DocumentIO`, `CoreMarkdownTests`, `DocumentIOTests`)
-  - `AntiMarkiOS` iOS 26 Simulator App & Tests (`xcodebuild test` in `verify-ios-ui.sh` + `build-for-testing` in `verify.sh`): **GRÜN** (`AntiMarkiOSTests` 13/13 + `AntiMarkiOSUITests` 4/4 — DE & EN auf iPhone 17e & iPad Pro 13-inch (M5))
-  - `xcodebuild test` (macOS): **GRÜN** (`AntiMarkTests` 33/33 inkl. Host-App-Entitlements, PDF-Share-Link-Filter, Picker-Concurrency, atomarem `replaceItemAt`, Share-Extension-Failure-Cleanup, IME-/Performance-Guard & `XCTSkip`-Gates; `AntiMarkUITests` 2/2 Dual-Locale EN & DE)
-  - **Gesamt:** 112/112 automatisierte Tests (95 macOS/SwiftPM + 13 iOS-Unit/E2E + 4 iOS/iPadOS-XCUITest-Läufe) grün
+  - `AntiMarkiOS` + `AntiMarkiOSShareExtension` iOS 26 Simulator App & Tests (`xcodebuild test` in `verify-ios-ui.sh` + `build-for-testing` in `verify.sh`): **GRÜN** (`AntiMarkiOSTests` 21/21 + `AntiMarkiOSUITests` 4/4 — DE & EN auf iPhone 17e & iPad Pro 13-inch (M5))
+  - `xcodebuild test` (macOS): **GRÜN** (`AntiMarkTests` 33/33; `AntiMarkUITests` 2/2 Dual-Locale EN & DE)
+  - **Gesamt:** 120/120 automatisierte Tests (95 macOS/SwiftPM + 21 iOS-Unit/E2E + 4 iOS/iPadOS-XCUITest-Läufe) grün
 
 ## Dauerhafte iOS-/iPadOS-Qualitätsregel
 - Für `AntiMarkiOS` gilt ab sofort verbindlich: **Kein Meilenstein ohne grüne XCUITests (`./scripts/verify-ios-ui.sh`) + automatisch geprüfte Screenshots für iPhone & iPad** (getrennt vom schnellen Pre-Commit-Gate `./scripts/verify.sh`).
@@ -36,10 +36,31 @@
 - [x] **V2.0 M2 & QA-Hardening — Lauffähiger iPadOS-/iOS-Editor-Prototyp `AntiMarkiOS` (`db272fe` auf `feat/v2.0-ios-ipados-architecture`):**
   - Eigenes Target `AntiMarkiOS` (`platform: iOS`, `26.0`, `de.antimark.ios`) + `AntiMarkiOSTests` + `AntiMarkiOSUITests` deklarativ in `project.yml`.
   - Kompakte iPhone-Keyboard-Accessory-Bar (`UIInputView` + Scroll-Strip + festes `Fertig`), stabiler `UITextView`-View-Baum über alle Modus-Wechsel, beobachtbarer `ShareLink`-Selection-State, PDF-Link-Filter, Dual-Locale-XCUITests (DE & EN) auf iPhone 17e & iPad Pro 13-inch (M5).
+- [x] **V2.0 M3 — Real-Device-UX, Scroll-Sync, Document Folding, Agentic Workflows, iPadOS-Shortcuts & `AntiMarkiOSShareExtension` (bereit für QA-Re-Check):**
+  - **Real-Device-Fixes & Dokument-UX:** Getrennte `CFBundleDocumentTypes` (`net.daringfireball.markdown` als `Default` + `public.plain-text` als `Alternate`), `text/markdown` MIME-Type & erweiterte `MarkdownDocument.readableContentTypes` für iCloud-Drive-*Verlauf*; voller Dateiname inkl. Extension via `.navigationSubtitle` + Statusbar-Badge (`iosStatusBarFilename`) bei intaktem System-Umbenennen; explizites **„Speichern unter…“** via `.fileExporter` (`⇧⌘S`); `Rectangle().fill(Color(uiColor: .separator))` Split-Divider.
+  - **Bidirektionaler Scroll-Sync:** Zeilen-Anker-Sync Editor ↔ Vorschau (`computeScrollPosition`, `antimarkScrollToLine`, Preview-`UIScrollViewDelegate` + Anti-Feedback-Guard `isSuppressingScrollSync`).
+  - **Verlustfreies Document Folding:** TextKit-1-`AntiMarkiOSTextView` + thread-sicherer `iOSFoldLayoutManagerDelegate` (`OSAllocatedUnfairLock`), Touch-Chevron-/Ellipsis-Overlay (`layer.zPosition` + `hitTest`), synchronisierte `WKWebView`-Fold-Controls, Statusbar-Badge (`iosStatusBarFoldedCount`), Auto-Reveal bei Edits/Auswahl sowie verlustfreies `textStorage`-Undo über alle Modi hinweg.
+  - **Agentic Workflows & Inline Search/Replace:** Schlankes `Agent`-Toolbar-Menü (idempotentes YAML-Frontmatter, 3 Templates, Preset-/Custom-XML-Tag-Wrapping inkl. Validation, *Clean Up Text to Markdown*, Copy as Agent XML) + Inline-Such-/Ersetzen-Leiste (`iOSSearchReplaceBarView`, Plain & Regex).
+  - **iPadOS-Hardware-Tastaturkürzel:** Vollständige `.commands`-Menüstruktur (`iOSKeyboardShortcutCatalog`, referenzstabiles `iOSActiveEditorActions`) für das iPadOS-`⌘`-Overlay.
+  - **Eingehende `AntiMarkiOSShareExtension`:** Neues iOS-App-Extension-Target (`de.antimark.ios.ShareExtension`) mit App Group `group.de.antimark.shared`, `antimark://`-URL-Handoff, `iOSShareExtensionPayloadExtractor` (Text, Markdown, HTML, Web-URLs, `.md`/`.txt`, `.pdf` via `PDFKit`), kollisionsfreier Persistenz & striktem Failure-/Temp-Cleanup.
+
+## Testmatrix V2.0 M3 (`AntiMarkiOS`, alle 8 Szenarien GRÜN)
+
+| ID & Szenario | Input / Fixture | Erwartetes Artefakt / Ergebnis | Geprüfte Invariante / Negative Assertion |
+| :--- | :--- | :--- | :--- |
+| **V20-M3-1:** Dateiname mit Extension & *Speichern unter…* | Geöffnetes `.md`/`.mdc`/`.prompt`-Dokument | Voller Dateiname inkl. Extension sichtbar; *Speichern unter…* konfiguriert `.fileExporter` mit passendem Dateinamen & `UTType` | Natives `DocumentGroup`-Umbenennen-Menü bleibt 100 % intakt; Quelldatei wird nicht mutiert |
+| **V20-M3-2:** Bidirektionaler Scroll-Sync | Mehrseitiges Markdown (80 Zeilen) im Split-View | `computeScrollPosition` liefert monotone Zeilen-Anker für `antimarkScrollToLine`; Preview→Editor-Offset konvergiert deterministisch | Keine Rückkopplungsschleife (`isSuppressingScrollSync`); Tippen & Checkbox-Toggle springen nicht |
+| **V20-M3-3:** Verlustfreies Document Folding | Markdown mit `#`/`##`-Überschriften & `<instructions>`-XML-Block | `iOSFoldLayoutManagerDelegate` blendet Body-Glyphen rein visuell aus; Preview zeigt interaktive Chevrons & Statusbar-Badge | `textStorage.string` bleibt byte-identisch; PDF-/XML-Exporte enthalten 100 % des Inhalts; Edit im versteckten Bereich klappt automatisch auf |
+| **V20-M3-4:** Agentic Workflows & Cleanup | Rohtext + Auswahl / Cursor | Idempotentes YAML-Frontmatter, 3 Templates, Preset-/Custom-XML-Wrapping, *Clean Up Text to Markdown*, Agent-XML-Copy | Kein doppeltes Frontmatter; ungültige/gefährliche XML-Tags (`<script>`, `123bad!tag`) abgewiesen; atomares Undo pro Aktion |
+| **V20-M3-5:** Inline Search & Replace (`⌘F`/`⌥⌘F`) | Markdown mit Plain-Text- & Regex-Mustern | Trefferzähler, Next/Prev, Single-/Replace-All, Auto-Switch aus `previewOnly` | Ungültiger Regex crasht nie; Replace-All per Undo reversibel |
+| **V20-M3-6:** iPadOS-Hardware-Tastaturkürzel | `iOSKeyboardShortcutCatalog` / SwiftUI `.commands` | Bindings für Format (`⌘B`/`⌘I`/`⌘K`), Modus (`⌃⌘1/2/3/P`), Suche (`⌘F`/`⌥⌘F`), Folding (`⌃⌥F`/`⌥⌘←`/`→`), *Speichern unter…* (`⇧⌘S`) | 0 doppelte Chords; im `previewOnly`-Modus keine blinden Textmutationen |
+| **V20-M3-7:** `AntiMarkiOSShareExtension` App-Group-Handoff | `NSExtensionItem` (Text, Markdown, `.md`-URL, `.pdf`) via `group.de.antimark.shared` | Staging-JSON + Datei → `antimark://share?file=...` → konsumiert & kollisionsfrei als `.md` persistiert | Path-Traversal (`../`) blockiert; Failure-Cleanup hinterlässt 0 Temp-Dateien; `.appex`-Bundle, `antimark://`-Schema & EN/DE-Key-Parität verifiziert |
+| **V20-M3-8:** Dual-Locale XCUITests (DE & EN, iPhone + iPad) | Live-Session auf `iPhone 17e` & `iPad Pro 13-inch (M5)` | Voller Dateiname (`.md`), *Speichern unter…*, Agent-Menü (Frontmatter), Folding + Badge, Undo über Modus-Wechsel, alle 5 Share-Formate, Rename & Persistenz | 0 unlokalisierte Keys, 0 iPhone-Keyboard-Overflow, 0 `Umbenennen`-Overlay nach Back |
 
 ## Nächste Arbeitsschritte
-1. **V2.0 M3 starten (nach Freigabe):** Agentic Workflows (XML-Prompt-Tag-Wrapping, YAML-Frontmatter-/Snippet-Templates, Text-to-Markdown Cleanup), Section-/XML-Folding auf Touch/Hardware-Tastatur, iPadOS-Hardware-Tastaturkürzel & eingehende `AntiMarkiOSShareExtension` (App Group `group.de.antimark.shared`).
-2. **TestFlight / Geräte-Signatur:** `SignedRelease` für `AntiMarkiOS` inkl. App-Group-Entitlements (`group.de.antimark.shared`) auf realem iPad/iPhone verifizieren.
+1. **Unabhängigen QA-Re-Check für V2.0 M3** auf `feat/v2.0-ios-ipados-architecture` durchführen.
+2. **Real-Device-Check (iPad Pro & iPhone):** iCloud-Drive-*Verlauf*, Split-View-Scroll-Sync, Folding, Hardware-Tastaturkürzel (`⌘`-Overlay) und eingehende Share Extension über `SignedRelease` (`Q5T8G47UPB`) inkl. App Group `group.de.antimark.shared` auf echten Geräten verifizieren.
+3. **V2.0 M4 — TestFlight / App Store Release-Pipeline:** Archive-Skript, Provisioning & Beta-Distribution vorbereiten.
 
 ## Offene Fragen / Blocker
-- Keine – `./scripts/verify.sh` (4 Gates inkl. voller macOS-1.7.1-Regression) und `./scripts/verify-ios-ui.sh` sind grün.
+- Keine – `./scripts/verify.sh` (4 Gates inkl. voller macOS-1.7.1-Regression) und `./scripts/verify-ios-ui.sh` (21 Unit-/E2E-Tests + 4 DE/EN XCUITest-Läufe auf iPhone 17e & iPad Pro 13-inch (M5)) sind zu 100 % grün.

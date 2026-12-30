@@ -2,8 +2,8 @@ import CoreMarkdown
 import SwiftUI
 import UIKit
 
-/// Applies subtle, lossless Markdown syntax-highlighting attributes onto a `UITextView`'s `NSTextStorage`
-/// without mutating a single character of the underlying Markdown source.
+/// Applies subtle, lossless Markdown syntax-highlighting and search-match attributes onto a
+/// `UITextView`'s `NSTextStorage` without mutating a single character of the underlying Markdown source.
 @MainActor
 enum iOSSyntaxHighlightApplier {
     static let baseFontSize: CGFloat = 16
@@ -11,6 +11,8 @@ enum iOSSyntaxHighlightApplier {
     static func apply(
         to textView: UITextView,
         enabled: Bool,
+        searchMatches: [NSRange] = [],
+        activeSearchMatchIndex: Int? = nil,
         engine: MarkdownEngine = MarkdownEngine()
     ) {
         // Never disturb active IME composition (e.g. Japanese/Chinese/dead-key accent input).
@@ -50,6 +52,16 @@ enum iOSSyntaxHighlightApplier {
                 if !attrs.isEmpty {
                     storage.addAttributes(attrs, range: range)
                 }
+            }
+        }
+
+        if !searchMatches.isEmpty {
+            let matchBg = UIColor.systemYellow.withAlphaComponent(0.30)
+            let activeBg = UIColor.systemOrange.withAlphaComponent(0.45)
+            for (idx, range) in searchMatches.enumerated()
+            where range.location >= 0 && range.length > 0 && NSMaxRange(range) <= fullLength {
+                let bg = (activeSearchMatchIndex == idx) ? activeBg : matchBg
+                storage.addAttribute(.backgroundColor, value: bg, range: range)
             }
         }
         storage.endEditing()
@@ -349,27 +361,29 @@ final class iOSKeyboardAccessoryToolbar: UIInputView {
     }
 }
 
-/// Lossless `UITextView`-backed Markdown source editor for iPadOS and iOS.
-/// Disables smart quotes, smart dashes, and autocorrection so Markdown, YAML frontmatter,
-/// and XML prompt tags are never corrupted.
+/// Lossless TextKit-1 `UITextView`-backed Markdown source editor for iPadOS and iOS.
+/// Disables smart quotes, smart dashes, and autocorrection, supports non-destructive section/XML
+/// folding via `iOSFoldLayoutManagerDelegate`, and reports exact visible line anchors for Split View scroll sync.
 struct iOSMarkdownEditorView: UIViewRepresentable {
     @Binding var text: String
     let isSyntaxHighlightingEnabled: Bool
     let showsKeyboardAccessoryToolbar: Bool
     var isVisible: Bool = true
     let controller: iOSEditorSessionController
+    var onScrollPositionChange: ((iOSScrollSyncPosition) -> Void)? = nil
 
     func makeCoordinator() -> Coordinator {
         Coordinator(parent: self)
     }
 
-    func makeUIView(context: Context) -> UITextView {
-        let textView = UITextView(usingTextLayoutManager: false)
+    func makeUIView(context: Context) -> AntiMarkiOSTextView {
+        let textView = AntiMarkiOSTextView.makeTextKit1()
         textView.delegate = context.coordinator
+        textView.layoutManager.delegate = context.coordinator.foldLayoutDelegate
         textView.backgroundColor = .systemBackground
         textView.textColor = .label
         textView.font = UIFont.monospacedSystemFont(ofSize: iOSSyntaxHighlightApplier.baseFontSize, weight: .regular)
-        textView.textContainerInset = UIEdgeInsets(top: 18, left: 16, bottom: 32, right: 16)
+        textView.textContainerInset = UIEdgeInsets(top: 18, left: 26, bottom: 32, right: 16)
         textView.alwaysBounceVertical = true
         textView.keyboardDismissMode = .interactive
 
@@ -385,19 +399,26 @@ struct iOSMarkdownEditorView: UIViewRepresentable {
         textView.isHidden = !isVisible
         textView.text = text
 
+        textView.onToggleFoldLine = { [weak coordinator = context.coordinator] line in
+            coordinator?.parent.controller.toggleFold(atStartLine: line)
+        }
+
         controller.textView = textView
+        context.coordinator.textView = textView
         context.coordinator.bindControllerSync()
         context.coordinator.configureKeyboardAccessory(for: textView, enabled: showsKeyboardAccessoryToolbar)
-        iOSSyntaxHighlightApplier.apply(to: textView, enabled: isSyntaxHighlightingEnabled)
+        context.coordinator.applyHighlights(to: textView)
         controller.updateMetadata(for: text)
         controller.updateSelection(textView.selectedRange)
+        context.coordinator.applyFoldState(to: textView)
 
         context.coordinator.lastHighlightingEnabled = isSyntaxHighlightingEnabled
         return textView
     }
 
-    func updateUIView(_ textView: UITextView, context: Context) {
+    func updateUIView(_ textView: AntiMarkiOSTextView, context: Context) {
         context.coordinator.parent = self
+        context.coordinator.textView = textView
         if controller.textView !== textView {
             controller.textView = textView
         }
@@ -417,11 +438,21 @@ struct iOSMarkdownEditorView: UIViewRepresentable {
             let clampedLocation = min(savedSelection.location, newLength)
             let clampedLength = min(savedSelection.length, newLength - clampedLocation)
             textView.selectedRange = NSRange(location: clampedLocation, length: clampedLength)
-            iOSSyntaxHighlightApplier.apply(to: textView, enabled: isSyntaxHighlightingEnabled)
+            context.coordinator.applyHighlights(to: textView)
             controller.updateMetadata(for: text)
             controller.updateSelection(textView.selectedRange)
+            context.coordinator.applyFoldState(to: textView)
         } else if highlightToggleChanged {
-            iOSSyntaxHighlightApplier.apply(to: textView, enabled: isSyntaxHighlightingEnabled)
+            context.coordinator.applyHighlights(to: textView)
+        } else {
+            context.coordinator.syncFoldDecorationsIfNeeded(to: textView)
+        }
+
+        // Apply preview-initiated scroll sync if a new request arrived
+        if let targetLine = controller.previewRequestedScrollLine,
+           controller.previewScrollRequestToken != context.coordinator.lastHandledPreviewScrollToken {
+            context.coordinator.lastHandledPreviewScrollToken = controller.previewScrollRequestToken
+            context.coordinator.scrollEditor(toLine: targetLine, in: textView)
         }
 
         context.coordinator.syncAccessoryUndoState(for: textView)
@@ -431,10 +462,20 @@ struct iOSMarkdownEditorView: UIViewRepresentable {
     @MainActor
     final class Coordinator: NSObject, UITextViewDelegate {
         var parent: iOSMarkdownEditorView
+        weak var textView: AntiMarkiOSTextView?
         var isUpdatingFromDelegate = false
         var lastHighlightingEnabled: Bool = true
+        var lastHandledPreviewScrollToken: Int = 0
+
+        let foldLayoutDelegate = iOSFoldLayoutManagerDelegate()
+        private var collapsedUTF16Ranges: [NSRange] = []
+        private var lastAppliedCollapsedLines: Set<Int> = []
+        private var lastAppliedFoldRegions: [FoldRegion] = []
+
         private var accessoryToolbar: iOSKeyboardAccessoryToolbar?
         private var highlightTask: Task<Void, Never>?
+        private var isApplyingPreviewScroll = false
+        private var lastReportedScrollLine: Double = 1.0
 
         init(parent: iOSMarkdownEditorView) {
             self.parent = parent
@@ -448,12 +489,87 @@ struct iOSMarkdownEditorView: UIViewRepresentable {
                     self.parent.text = updatedText
                     self.isUpdatingFromDelegate = false
                 }
-                if let tv = self.parent.controller.textView {
-                    iOSSyntaxHighlightApplier.apply(to: tv, enabled: self.parent.isSyntaxHighlightingEnabled)
+                if let tv = self.textView {
+                    self.applyHighlights(to: tv)
+                    self.applyFoldState(to: tv)
                     self.syncAccessoryUndoState(for: tv)
                 }
             }
+            parent.controller.onRefreshEditorVisuals = { [weak self] in
+                guard let self, let tv = self.textView else { return }
+                self.applyHighlights(to: tv)
+                self.applyFoldState(to: tv)
+                self.syncAccessoryUndoState(for: tv)
+            }
+            parent.controller.onRefreshFoldingLayout = { [weak self] in
+                guard let self, let tv = self.textView else { return }
+                self.applyFoldState(to: tv)
+            }
+            parent.controller.onRefreshSearchHighlights = { [weak self] in
+                guard let self, let tv = self.textView else { return }
+                self.applyHighlights(to: tv)
+            }
         }
+
+        func applyHighlights(to textView: UITextView) {
+            iOSSyntaxHighlightApplier.apply(
+                to: textView,
+                enabled: parent.isSyntaxHighlightingEnabled,
+                searchMatches: parent.controller.isSearchBarVisible ? parent.controller.searchMatches : [],
+                activeSearchMatchIndex: parent.controller.activeSearchMatchIndex
+            )
+        }
+
+        // MARK: - Non-Destructive Glyph Folding (TextKit 1)
+
+        func applyFoldState(to textView: AntiMarkiOSTextView) {
+            let source = textView.text ?? ""
+            let regions = parent.controller.foldRegions
+            let collapsed = parent.controller.collapsedFoldLines
+            let newRanges = MarkdownFoldAnalyzer.collapsedUTF16Ranges(
+                in: source,
+                regions: regions,
+                collapsedStartLines: collapsed
+            )
+            let rangesChanged = (newRanges != collapsedUTF16Ranges)
+            collapsedUTF16Ranges = newRanges
+            foldLayoutDelegate.updateCollapsedRanges(newRanges)
+            lastAppliedFoldRegions = regions
+            lastAppliedCollapsedLines = collapsed
+
+            textView.foldRegions = regions
+            textView.collapsedStartLines = collapsed
+            textView.cursorLine = MarkdownLineMapper.lineNumber(
+                atUTF16Offset: textView.selectedRange.location,
+                in: source
+            )
+
+            if rangesChanged {
+                let fullRange = NSRange(location: 0, length: (source as NSString).length)
+                if fullRange.length > 0 {
+                    textView.layoutManager.invalidateGlyphs(
+                        forCharacterRange: fullRange,
+                        changeInLength: 0,
+                        actualCharacterRange: nil
+                    )
+                    textView.layoutManager.invalidateLayout(
+                        forCharacterRange: fullRange,
+                        actualCharacterRange: nil
+                    )
+                    textView.layoutManager.ensureLayout(for: textView.textContainer)
+                }
+            }
+            textView.refreshFoldOverlayDisplay()
+        }
+
+        func syncFoldDecorationsIfNeeded(to textView: AntiMarkiOSTextView) {
+            if parent.controller.foldRegions != lastAppliedFoldRegions
+                || parent.controller.collapsedFoldLines != lastAppliedCollapsedLines {
+                applyFoldState(to: textView)
+            }
+        }
+
+        // MARK: - Keyboard Accessory Bar
 
         func configureKeyboardAccessory(for textView: UITextView, enabled: Bool) {
             if enabled {
@@ -504,6 +620,126 @@ struct iOSMarkdownEditorView: UIViewRepresentable {
             )
         }
 
+        // MARK: - Scroll-Sync Geometry
+
+        static func computeScrollPosition(for textView: UITextView) -> iOSScrollSyncPosition {
+            let source = textView.text ?? ""
+            let totalLines = MarkdownLineMapper.totalLineCount(in: source)
+            let visibleHeight = textView.bounds.height
+            let maxOffset = max(0, textView.contentSize.height - visibleHeight)
+            let offsetY = textView.contentOffset.y
+
+            guard !source.isEmpty else {
+                return iOSScrollSyncPosition(exactLine: 1.0, totalLines: totalLines, isAtBottom: false)
+            }
+            if offsetY <= 1.0 {
+                return iOSScrollSyncPosition(exactLine: 1.0, totalLines: totalLines, isAtBottom: false)
+            }
+
+            let isAtBottom = maxOffset > 0 && offsetY >= maxOffset - 2.0
+            let layoutManager = textView.layoutManager
+            let textContainer = textView.textContainer
+            layoutManager.ensureLayout(for: textContainer)
+
+            let visiblePoint = CGPoint(
+                x: 0,
+                y: max(0, offsetY - textView.textContainerInset.top)
+            )
+            let glyphIndex = layoutManager.glyphIndex(
+                for: visiblePoint,
+                in: textContainer,
+                fractionOfDistanceThroughGlyph: nil
+            )
+            let charIndex = layoutManager.characterIndexForGlyph(at: glyphIndex)
+            let lineNum = MarkdownLineMapper.lineNumber(atUTF16Offset: charIndex, in: source)
+
+            var fraction = 0.0
+            if glyphIndex < layoutManager.numberOfGlyphs {
+                let lineRect = layoutManager.lineFragmentRect(forGlyphAt: glyphIndex, effectiveRange: nil)
+                if lineRect.height > 0 {
+                    fraction = min(max(Double((visiblePoint.y - lineRect.minY) / lineRect.height), 0.0), 0.999)
+                }
+            }
+
+            return iOSScrollSyncPosition(
+                exactLine: Double(lineNum) + fraction,
+                totalLines: totalLines,
+                isAtBottom: isAtBottom
+            )
+        }
+
+        static func computeTargetOffsetY(forLine exactLine: Double, in textView: UITextView) -> CGFloat {
+            let source = textView.text ?? ""
+            let maxOffset = max(0, textView.contentSize.height - textView.bounds.height)
+            guard !source.isEmpty, maxOffset > 0 else { return 0 }
+            if exactLine <= 1.02 { return 0 }
+
+            let lineRanges = MarkdownFoldAnalyzer.utf16LineRanges(in: source)
+            guard !lineRanges.isEmpty else { return 0 }
+
+            let wholeLine = max(1, Int(floor(exactLine)))
+            let fraction = min(max(exactLine - Double(wholeLine), 0), 0.999)
+            let lineIndex = min(wholeLine - 1, lineRanges.count - 1)
+            let charRange = lineRanges[lineIndex]
+
+            let layoutManager = textView.layoutManager
+            layoutManager.ensureLayout(for: textView.textContainer)
+            let glyphRange = layoutManager.glyphRange(forCharacterRange: charRange, actualCharacterRange: nil)
+            guard glyphRange.location < layoutManager.numberOfGlyphs else {
+                return maxOffset
+            }
+
+            let lineRect = layoutManager.lineFragmentRect(forGlyphAt: glyphRange.location, effectiveRange: nil)
+            let targetY = textView.textContainerInset.top + lineRect.minY + (lineRect.height * CGFloat(fraction))
+            return min(max(0, targetY), maxOffset)
+        }
+
+        func scrollEditor(toLine line: Double, in textView: UITextView) {
+            guard !textView.isDragging, !textView.isDecelerating, !isUpdatingFromDelegate else { return }
+            let targetY = Self.computeTargetOffsetY(forLine: line, in: textView)
+            guard abs(textView.contentOffset.y - targetY) > 2.0 else { return }
+
+            isApplyingPreviewScroll = true
+            textView.setContentOffset(CGPoint(x: textView.contentOffset.x, y: targetY), animated: false)
+            lastReportedScrollLine = line
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(80))
+                self?.isApplyingPreviewScroll = false
+            }
+        }
+
+        // MARK: - UIScrollViewDelegate & UITextViewDelegate
+
+        func scrollViewDidScroll(_ scrollView: UIScrollView) {
+            guard let textView = scrollView as? UITextView else { return }
+            guard !isApplyingPreviewScroll, !isUpdatingFromDelegate, !parent.controller.isSuppressingScrollSync else {
+                return
+            }
+            // Only drive preview scroll when the user is actively scrolling the editor
+            guard scrollView.isDragging || scrollView.isDecelerating || scrollView.isTracking else {
+                return
+            }
+            let pos = Self.computeScrollPosition(for: textView)
+            if abs(pos.exactLine - lastReportedScrollLine) >= 0.08 || pos.isAtBottom {
+                lastReportedScrollLine = pos.exactLine
+                parent.onScrollPositionChange?(pos)
+            }
+        }
+
+        func textView(
+            _ textView: UITextView,
+            shouldChangeTextIn range: NSRange,
+            replacementText text: String
+        ) -> Bool {
+            let source = textView.text ?? ""
+            let fullLength = (source as NSString).length
+            let isFullReplace = (range.location == 0 && range.length == fullLength)
+            if !isFullReplace && !parent.controller.collapsedFoldLines.isEmpty {
+                parent.controller.revealRangeIfCollapsed(range, in: source)
+            }
+            return true
+        }
+
         func textViewDidChange(_ textView: UITextView) {
             guard textView.markedTextRange == nil else { return }
             isUpdatingFromDelegate = true
@@ -511,20 +747,34 @@ struct iOSMarkdownEditorView: UIViewRepresentable {
             parent.text = currentText
             parent.controller.updateMetadata(for: currentText)
             parent.controller.updateSelection(textView.selectedRange)
+            if let amTextView = textView as? AntiMarkiOSTextView {
+                applyFoldState(to: amTextView)
+            }
             syncAccessoryUndoState(for: textView)
             isUpdatingFromDelegate = false
 
             highlightTask?.cancel()
-            let shouldHighlight = parent.isSyntaxHighlightingEnabled
-            highlightTask = Task { [weak textView] in
+            highlightTask = Task { [weak self, weak textView] in
                 try? await Task.sleep(for: .milliseconds(50))
-                guard !Task.isCancelled, let textView else { return }
-                iOSSyntaxHighlightApplier.apply(to: textView, enabled: shouldHighlight)
+                guard !Task.isCancelled, let self, let textView else { return }
+                self.applyHighlights(to: textView)
             }
         }
 
         func textViewDidChangeSelection(_ textView: UITextView) {
-            parent.controller.updateSelection(textView.selectedRange)
+            let source = textView.text ?? ""
+            let sel = textView.selectedRange
+            if let amTextView = textView as? AntiMarkiOSTextView {
+                let line = MarkdownLineMapper.lineNumber(atUTF16Offset: sel.location, in: source)
+                if amTextView.cursorLine != line {
+                    amTextView.cursorLine = line
+                    amTextView.refreshFoldOverlayDisplay()
+                }
+            }
+            if !parent.controller.collapsedFoldLines.isEmpty {
+                parent.controller.revealRangeIfCollapsed(sel, in: source)
+            }
+            parent.controller.updateSelection(sel)
             syncAccessoryUndoState(for: textView)
         }
     }

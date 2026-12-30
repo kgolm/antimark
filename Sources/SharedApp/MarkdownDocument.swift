@@ -30,7 +30,16 @@ final class PendingDocumentTextQueue: Sendable {
 }
 
 struct MarkdownDocument: FileDocument {
-    static let readableContentTypes: [UTType] = [.markdownDocument, .plainText]
+    static var readableContentTypes: [UTType] {
+        var types: [UTType] = [.markdownDocument, .plainText, .utf8PlainText]
+        for ext in ["md", "markdown", "mdown", "mkd", "mdc", "prompt"] {
+            if let resolved = UTType(filenameExtension: ext), !types.contains(resolved) {
+                types.append(resolved)
+            }
+        }
+        return types
+    }
+
     static let writableContentTypes: [UTType] = [.markdownDocument, .plainText]
 
     var text: String

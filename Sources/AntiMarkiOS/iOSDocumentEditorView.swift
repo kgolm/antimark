@@ -1,5 +1,6 @@
 import CoreMarkdown
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Describes the adaptive toolbar & switcher placement for compact (iPhone) vs. regular (iPadOS) widths.
 /// Never occupies `.principal` inside a SwiftUI `DocumentGroup`, because iOS/iPadOS 26 attaches the system
@@ -58,10 +59,18 @@ struct iOSDocumentEditorView: View {
         effectiveMode == .previewOnly || effectiveMode == .split
     }
 
+    private var displayFilename: String? {
+        iOSSaveAsHelper.displayFilename(for: fileURL)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             if layout.showsCompactModeBar {
                 compactModeBar
+                Divider()
+            }
+            if controller.isSearchBarVisible {
+                iOSSearchReplaceBarView(controller: controller, documentText: $document.text)
                 Divider()
             }
             contentArea
@@ -71,6 +80,7 @@ struct iOSDocumentEditorView: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .toolbarRole(.editor)
+        .modifier(iOSDocumentFilenameSubtitleModifier(filename: displayFilename))
         .toolbar {
             if layout.showsTopBarModePicker {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -110,10 +120,13 @@ struct iOSDocumentEditorView: View {
                 }
 
                 formattingMenu
+                agentMenu
                 shareMenu
             }
         }
+        .focusedSceneValue(\.iOSActiveEditorActions, controller.activeEditorActions)
         .onAppear {
+            wireActiveEditorActions()
             if !hasAppliedInitialSizeClass {
                 hasAppliedInitialSizeClass = true
                 controller.paneMode = layout.isCompact ? .editorOnly : .split
@@ -128,6 +141,7 @@ struct iOSDocumentEditorView: View {
             if newClass == .compact && controller.paneMode == .split {
                 controller.paneMode = .editorOnly
             }
+            wireActiveEditorActions()
         }
         .onChange(of: effectiveMode) { _, newMode in
             if newMode == .previewOnly {
@@ -135,6 +149,43 @@ struct iOSDocumentEditorView: View {
             } else {
                 controller.refreshUndoState()
             }
+            wireActiveEditorActions()
+        }
+        .fileExporter(
+            isPresented: $controller.isPresentingFileExporter,
+            document: MarkdownDocument(text: document.text),
+            contentType: iOSSaveAsHelper.exportContentType(for: fileURL),
+            defaultFilename: iOSSaveAsHelper.suggestedExportFilename(markdown: document.text, sourceURL: fileURL)
+        ) { result in
+            switch result {
+            case .success(let exportedURL):
+                controller.showTransientStatus(
+                    iOSL10n.format("status.savedCopy.format", exportedURL.lastPathComponent)
+                )
+            case .failure(let error):
+                let nsError = error as NSError
+                if nsError.domain == NSCocoaErrorDomain && nsError.code == NSUserCancelledError {
+                    return
+                }
+                controller.alertMessage = iOSL10n.format("saveAs.failed.format", error.localizedDescription)
+            }
+        }
+        .alert(
+            iOSL10n.string("agent.customXMLTag.title"),
+            isPresented: $controller.isPresentingCustomXMLAlert
+        ) {
+            TextField(
+                iOSL10n.string("agent.customXMLTag.placeholder"),
+                text: $controller.customXMLTagDraft
+            )
+            .autocorrectionDisabled()
+            .textInputAutocapitalization(.never)
+            Button(iOSL10n.string("agent.customXMLTag.wrap")) {
+                controller.wrapCustomXMLTag(controller.customXMLTagDraft, documentText: &document.text)
+            }
+            Button(iOSL10n.string("common.cancel"), role: .cancel) {}
+        } message: {
+            Text(iOSL10n.string("agent.customXMLTag.message"))
         }
         .alert(
             "AntiMark",
@@ -187,7 +238,8 @@ struct iOSDocumentEditorView: View {
                     .zIndex(showEditor ? 1 : 0)
 
                 if isSplit {
-                    Divider()
+                    Rectangle()
+                        .fill(Color(uiColor: .separator))
                         .frame(width: dividerWidth, height: totalHeight)
                         .offset(x: editorWidth)
                         .zIndex(2)
@@ -211,7 +263,10 @@ struct iOSDocumentEditorView: View {
             isSyntaxHighlightingEnabled: controller.isSyntaxHighlightingEnabled,
             showsKeyboardAccessoryToolbar: layout.showsKeyboardAccessoryToolbar,
             isVisible: isEditorVisible,
-            controller: controller
+            controller: controller,
+            onScrollPositionChange: { position in
+                controller.editorScrollPosition = position
+            }
         )
     }
 
@@ -219,9 +274,17 @@ struct iOSDocumentEditorView: View {
         iOSMarkdownPreviewView(
             markdown: document.text,
             documentURL: fileURL,
+            scrollPosition: controller.editorScrollPosition,
+            collapsedStartLines: controller.collapsedFoldLines,
             isVisible: isPreviewVisible,
             onToggleCheckbox: { index in
                 controller.toggleCheckbox(at: index, documentText: &document.text)
+            },
+            onToggleFold: { line in
+                controller.toggleFold(atStartLine: line)
+            },
+            onPreviewScrollLineChange: { line in
+                controller.requestEditorScroll(toPreviewLine: line)
             }
         )
     }
@@ -247,12 +310,45 @@ struct iOSDocumentEditorView: View {
             }
 
             Button {
+                controller.presentSearchBar(withReplace: false, isCompact: layout.isCompact)
+            } label: {
+                Label(iOSL10n.string("toolbar.find"), systemImage: "magnifyingglass")
+            }
+            .accessibilityIdentifier("iosFindMenuButton")
+
+            Menu {
+                Button {
+                    controller.toggleFoldAtCursor()
+                } label: {
+                    Label(iOSL10n.string("folding.toggle"), systemImage: "chevron.up.chevron.down")
+                }
+                .disabled(controller.foldRegions.isEmpty)
+
+                Button {
+                    controller.foldAllSections()
+                } label: {
+                    Label(iOSL10n.string("folding.foldAll"), systemImage: "rectangle.compress.vertical")
+                }
+                .disabled(controller.foldRegions.isEmpty)
+
+                Button {
+                    controller.unfoldAllSections()
+                } label: {
+                    Label(iOSL10n.string("folding.unfoldAll"), systemImage: "rectangle.expand.vertical")
+                }
+                .disabled(controller.collapsedFoldLines.isEmpty)
+            } label: {
+                Label(iOSL10n.string("folding.menu"), systemImage: "chevron.right.circle")
+            }
+
+            Divider()
+
+            Button {
                 controller.applyFormatting(.bold, documentText: &document.text)
             } label: {
                 Label(iOSL10n.string("toolbar.bold"), systemImage: "bold")
             }
             .disabled(!isEditorVisible)
-            .keyboardShortcut("b", modifiers: .command)
 
             Button {
                 controller.applyFormatting(.italic, documentText: &document.text)
@@ -260,7 +356,6 @@ struct iOSDocumentEditorView: View {
                 Label(iOSL10n.string("toolbar.italic"), systemImage: "italic")
             }
             .disabled(!isEditorVisible)
-            .keyboardShortcut("i", modifiers: .command)
 
             Button {
                 controller.applyFormatting(.heading2, documentText: &document.text)
@@ -282,7 +377,6 @@ struct iOSDocumentEditorView: View {
                 Label(iOSL10n.string("toolbar.link"), systemImage: "link")
             }
             .disabled(!isEditorVisible)
-            .keyboardShortcut("k", modifiers: .command)
 
             Divider()
 
@@ -295,8 +389,78 @@ struct iOSDocumentEditorView: View {
         .accessibilityIdentifier("iosFormatMenuButton")
     }
 
+    private var agentMenu: some View {
+        Menu {
+            Button {
+                controller.insertYAMLFrontmatter(documentText: &document.text, fileURL: fileURL)
+            } label: {
+                Label(iOSL10n.string("agent.insertFrontmatter"), systemImage: "list.bullet.rectangle")
+            }
+            .disabled(!isEditorVisible)
+
+            Menu {
+                ForEach(AgenticTemplateKind.allCases) { template in
+                    Button(iOSL10n.templateTitle(template)) {
+                        controller.insertAgenticTemplate(template, documentText: &document.text, fileURL: fileURL)
+                    }
+                    .disabled(!isEditorVisible)
+                }
+            } label: {
+                Label(iOSL10n.string("agent.insertTemplate"), systemImage: "doc.badge.plus")
+            }
+
+            Menu {
+                ForEach(XMLPromptBlockSupport.presetTagNames, id: \.self) { preset in
+                    Button("<\(preset)>") {
+                        controller.applyFormatting(.wrapXMLTag(name: preset), documentText: &document.text)
+                    }
+                    .disabled(!isEditorVisible)
+                }
+
+                Divider()
+
+                Button {
+                    controller.customXMLTagDraft = controller.lastCustomXMLTagName
+                    controller.isPresentingCustomXMLAlert = true
+                } label: {
+                    Label(iOSL10n.string("agent.customXMLTag"), systemImage: "chevron.left.forwardslash.chevron.right")
+                }
+                .disabled(!isEditorVisible)
+            } label: {
+                Label(iOSL10n.string("agent.wrapXMLTag"), systemImage: "chevron.left.forwardslash.chevron.right")
+            }
+
+            Divider()
+
+            Button {
+                controller.cleanUpTextToMarkdown(documentText: &document.text)
+            } label: {
+                Label(iOSL10n.string("agent.cleanUpMarkdown"), systemImage: "wand.and.stars")
+            }
+            .disabled(!isEditorVisible)
+
+            Button {
+                controller.copyAsAgentXMLContext(documentText: document.text, fileURL: fileURL)
+            } label: {
+                Label(iOSL10n.string("agent.copyXMLContext"), systemImage: "doc.on.clipboard")
+            }
+        } label: {
+            Label(iOSL10n.string("toolbar.agent"), systemImage: "sparkles")
+        }
+        .accessibilityIdentifier("iosAgentMenuButton")
+    }
+
     private var shareMenu: some View {
         Menu {
+            Button {
+                controller.isPresentingFileExporter = true
+            } label: {
+                Label(iOSL10n.string("toolbar.saveAs"), systemImage: "square.and.arrow.down")
+            }
+            .accessibilityIdentifier("iosSaveAsMenuButton")
+
+            Divider()
+
             // Native SwiftUI ShareLink for instant Markdown plain-text sharing (reactive to observable selection)
             ShareLink(item: controller.shareableMarkdownText(for: document.text)) {
                 Label(iOSOutgoingShareFormat.markdownText.localizedTitle, systemImage: iOSOutgoingShareFormat.markdownText.systemImage)
@@ -318,10 +482,11 @@ struct iOSDocumentEditorView: View {
     }
 
     private var statusBar: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             Text(controller.statusSummary)
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
+                .lineLimit(1)
                 .accessibilityIdentifier("iosStatusBarSummary")
 
             if let opLabel = controller.activeOperationLabel {
@@ -331,10 +496,33 @@ struct iOSDocumentEditorView: View {
                     Text(opLabel)
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
+            } else if let transient = controller.transientStatusMessage {
+                Text(transient)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .accessibilityIdentifier("iosStatusBarTransientMessage")
             }
 
-            Spacer()
+            Spacer(minLength: 4)
+
+            if !controller.collapsedFoldLines.isEmpty {
+                Button {
+                    controller.unfoldAllSections()
+                } label: {
+                    let count = controller.collapsedFoldLines.count
+                    let label = count == 1
+                        ? iOSL10n.string("status.folded.one")
+                        : iOSL10n.format("status.folded.many.format", count)
+                    Label(label, systemImage: "chevron.right.circle")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("iosStatusBarFoldedCount")
+            }
 
             if !controller.frontmatterDiagnostics.isEmpty {
                 Button {
@@ -353,23 +541,101 @@ struct iOSDocumentEditorView: View {
                         Text(iOSL10n.string("status.yaml.popoverTitle"))
                             .font(.headline)
                         ForEach(controller.frontmatterDiagnostics) { diag in
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(iOSL10n.format("status.yaml.line.format", diag.lineNumber))
-                                    .font(.caption.bold())
-                                    .foregroundStyle(.orange)
-                                Text(diag.localizedMessage())
-                                    .font(.caption)
+                            Button {
+                                showYAMLDiagnosticsPopover = false
+                                controller.jumpToLine(diag.lineNumber, isCompact: layout.isCompact)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(iOSL10n.format("status.yaml.line.format", diag.lineNumber))
+                                        .font(.caption.bold())
+                                        .foregroundStyle(.orange)
+                                    Text(diag.localizedMessage())
+                                        .font(.caption)
+                                        .foregroundStyle(.primary)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
                             }
+                            .buttonStyle(.plain)
                         }
                     }
                     .padding()
                     .frame(minWidth: 260, maxWidth: 340)
                 }
             }
+
+            if let filename = displayFilename {
+                Text(filename)
+                    .font(.caption.monospaced())
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .accessibilityIdentifier("iosStatusBarFilename")
+            }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 6)
         .background(.bar)
+    }
+
+    private func wireActiveEditorActions() {
+        let actions = controller.activeEditorActions
+        actions.setPaneMode = { mode in
+            controller.paneMode = layout.effectivePaneMode(for: mode)
+        }
+        actions.togglePreviewPane = {
+            controller.togglePreviewPane(isCompact: layout.isCompact)
+        }
+        actions.presentSaveAs = {
+            controller.isPresentingFileExporter = true
+        }
+        actions.presentSearch = { withReplace in
+            controller.presentSearchBar(withReplace: withReplace, isCompact: layout.isCompact)
+        }
+        actions.findNext = {
+            controller.findNextMatch()
+        }
+        actions.findPrevious = {
+            controller.findPreviousMatch()
+        }
+        actions.applyFormatting = { command in
+            guard isEditorVisible else { return }
+            controller.applyFormatting(command, documentText: &document.text)
+        }
+        actions.insertYAMLFrontmatter = {
+            guard isEditorVisible else { return }
+            controller.insertYAMLFrontmatter(documentText: &document.text, fileURL: fileURL)
+        }
+        actions.insertAgenticTemplate = { kind in
+            guard isEditorVisible else { return }
+            controller.insertAgenticTemplate(kind, documentText: &document.text, fileURL: fileURL)
+        }
+        actions.presentCustomXMLTagPrompt = {
+            guard isEditorVisible else { return }
+            controller.customXMLTagDraft = controller.lastCustomXMLTagName
+            controller.isPresentingCustomXMLAlert = true
+        }
+        actions.cleanUpTextToMarkdown = {
+            guard isEditorVisible else { return }
+            controller.cleanUpTextToMarkdown(documentText: &document.text)
+        }
+        actions.copyAsAgentXMLContext = {
+            controller.copyAsAgentXMLContext(documentText: document.text, fileURL: fileURL)
+        }
+        actions.toggleFoldAtCursor = {
+            controller.toggleFoldAtCursor()
+        }
+        actions.foldSectionAtCursor = {
+            controller.foldSectionAtCursor()
+        }
+        actions.unfoldSectionAtCursor = {
+            controller.unfoldSectionAtCursor()
+        }
+        actions.foldAllSections = {
+            controller.foldAllSections()
+        }
+        actions.unfoldAllSections = {
+            controller.unfoldAllSections()
+        }
     }
 
     private func triggerShare(format: iOSOutgoingShareFormat) {
@@ -385,5 +651,19 @@ struct iOSDocumentEditorView: View {
                 controller.alertMessage = message
             }
         )
+    }
+}
+
+/// Exposes the full filename including extension (e.g. `.md`, `.mdc`, `.prompt`) via `.navigationSubtitle`
+/// without overriding `DocumentGroup`'s system title & Rename menu.
+private struct iOSDocumentFilenameSubtitleModifier: ViewModifier {
+    let filename: String?
+
+    func body(content: Content) -> some View {
+        if let filename {
+            content.navigationSubtitle(filename)
+        } else {
+            content
+        }
     }
 }

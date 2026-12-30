@@ -126,6 +126,7 @@ targets:
         PRODUCT_NAME: AntiMark
         PRODUCT_MODULE_NAME: AntiMarkiOS
         INFOPLIST_FILE: Sources/AntiMarkiOS/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Sources/AntiMarkiOS/AntiMarkiOS.entitlements
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "1,2"
         SUPPORTS_MACCATALYST: NO
@@ -151,6 +152,46 @@ targets:
         product: CoreMarkdown
       - package: AntiMarkKit
         product: DocumentIO
+      - target: AntiMarkiOSShareExtension
+        embed: true
+
+  AntiMarkiOSShareExtension:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "26.0"
+    sources:
+      - path: Sources/AntiMarkiOSShareExtension
+      - path: Sources/SharediOSShareExtension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: de.antimark.ios.ShareExtension
+        PRODUCT_NAME: AntiMarkiOSShareExtension
+        PRODUCT_MODULE_NAME: AntiMarkiOSShareExtension
+        INFOPLIST_FILE: Sources/AntiMarkiOSShareExtension/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Sources/AntiMarkiOSShareExtension/AntiMarkiOSShareExtension.entitlements
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SUPPORTS_MACCATALYST: NO
+        IPHONEOS_DEPLOYMENT_TARGET: "26.0"
+        ENABLE_HARDENED_RUNTIME: NO
+        OTHER_CODE_SIGN_FLAGS: ""
+        GENERATE_INFOPLIST_FILE: NO
+        SKIP_INSTALL: YES
+      configs:
+        Debug:
+          CODE_SIGN_STYLE: Manual
+          CODE_SIGN_IDENTITY: "-"
+          DEVELOPMENT_TEAM: ""
+        Release:
+          CODE_SIGN_STYLE: Manual
+          CODE_SIGN_IDENTITY: "-"
+          DEVELOPMENT_TEAM: ""
+        SignedRelease:
+          CODE_SIGN_STYLE: Automatic
+          CODE_SIGN_IDENTITY: "Apple Development"
+          DEVELOPMENT_TEAM: Q5T8G47UPB
+    dependencies:
+      - package: AntiMarkKit
+        product: DocumentIO
 
   AntiMarkiOSTests:
     type: bundle.unit-test
@@ -158,6 +199,7 @@ targets:
     deploymentTarget: "26.0"
     sources:
       - path: Sources/AntiMarkiOSTests
+      - path: Sources/SharediOSShareExtension
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: de.antimark.ios.tests

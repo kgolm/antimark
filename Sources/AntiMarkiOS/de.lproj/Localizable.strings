@@ -6,16 +6,72 @@
 "toolbar.undo" = "Widerrufen";
 "toolbar.redo" = "Wiederholen";
 "toolbar.format" = "Formatieren";
+"toolbar.agent" = "Agent";
 "toolbar.bold" = "Fett";
 "toolbar.italic" = "Kursiv";
+"toolbar.strikethrough" = "Durchgestrichen";
+"toolbar.monospace" = "Festbreite";
+"toolbar.heading1" = "Titel (H1)";
 "toolbar.heading" = "Überschrift (H2)";
+"toolbar.heading3" = "Unterüberschrift (H3)";
+"toolbar.body" = "Fließtext";
 "toolbar.checklist" = "Checkliste";
+"toolbar.toggleChecklist" = "Checkliste umschalten";
+"toolbar.bulletList" = "Aufzählung";
+"toolbar.numberedList" = "Nummerierte Liste";
+"toolbar.blockquote" = "Zitat";
 "toolbar.link" = "Link";
 "toolbar.syntaxHighlighting" = "Syntax-Hervorhebung";
 "toolbar.share" = "Teilen";
 "toolbar.done" = "Fertig";
+"toolbar.saveAs" = "Speichern unter…";
+"toolbar.find" = "Suchen…";
+"toolbar.findAndReplace" = "Suchen & Ersetzen…";
 
-/* Share Formats */
+/* Folding */
+"folding.menu" = "Einklappen";
+"folding.toggle" = "Abschnitt ein-/ausklappen";
+"folding.fold" = "Abschnitt einklappen";
+"folding.unfold" = "Abschnitt ausklappen";
+"folding.foldAll" = "Alle Abschnitte einklappen";
+"folding.unfoldAll" = "Alle Abschnitte ausklappen";
+"status.folded.one" = "1 eingeklappt";
+"status.folded.many.format" = "%d eingeklappt";
+
+/* Agentic Workflows */
+"agent.insertFrontmatter" = "YAML-Frontmatter einfügen";
+"agent.insertTemplate" = "Vorlage einfügen";
+"agent.template.structuredPrompt" = "Strukturierter Agent-Prompt";
+"agent.template.preCodeTestMatrix" = "Vorab-Testmatrix";
+"agent.template.agentSkillSkeleton" = "Agent-Skill / Regel-Skelett";
+"agent.wrapXMLTag" = "In XML-Tag einbetten";
+"agent.customXMLTag" = "Eigenes XML-Tag…";
+"agent.customXMLTag.title" = "In eigenes XML-Tag einbetten";
+"agent.customXMLTag.message" = "Gültigen XML-Tagnamen eingeben (Buchstaben, Ziffern, Bindestrich, Unterstrich).";
+"agent.customXMLTag.placeholder" = "context";
+"agent.customXMLTag.wrap" = "Einbetten";
+"agent.customXMLTag.invalid.format" = "Ungültiger XML-Tagname: ‚%@‘. Nur Buchstaben, Ziffern, Bindestrich oder Unterstrich verwenden.";
+"agent.cleanUpMarkdown" = "Text zu Markdown bereinigen";
+"agent.copyXMLContext" = "Als Agent-XML-Kontext kopieren";
+"status.frontmatter.exists" = "YAML-Frontmatter bereits vorhanden";
+"status.copiedXML.format" = "Agent-XML kopiert (%d Zeichen · ~%d Token)";
+"status.savedCopy.format" = "Kopie gesichert: %@";
+
+/* Search & Replace */
+"search.placeholder" = "In Markdown suchen…";
+"search.replace.placeholder" = "Ersetzen durch…";
+"search.replaceRegex.placeholder" = "Ersetzen ($1, $2…)";
+"search.replace.button" = "Ersetzen";
+"search.replaceAll.button" = "Alle";
+"search.invalidRegex" = "Ungültiger Regex";
+"search.zeroMatches" = "0 Treffer";
+"search.matchIndex.format" = "%d / %d";
+"search.matchCount.format" = "%d Treffer";
+"search.next" = "Weitersuchen";
+"search.previous" = "Rückwärts suchen";
+"search.close" = "Suche schließen";
+
+/* Share Formats & Incoming Handoff */
 "share.markdownText" = "Markdown (Text)";
 "share.markdownFile" = "Markdown-Datei (.md)";
 "share.richText" = "Rich Text / HTML";
@@ -23,6 +79,17 @@
 "share.agentXML" = "Agent-Kontext-Bundle (.xml)";
 "share.progress.format" = "Bereite %@ vor…";
 "share.failed.format" = "Dokument konnte nicht zum Teilen vorbereitet werden: %@";
+"saveAs.failed.format" = "Kopie konnte nicht gesichert werden: %@";
+"share.incoming.failed.format" = "Geteilter Inhalt konnte nicht importiert werden: %@";
+"share.incoming.unsupported.format" = "‚%@‘ (%@) wird von AntiMark nicht direkt unterstützt.";
+
+/* Hardware Keyboard Menu Titles */
+"menu.file" = "Ablage";
+"menu.find" = "Suchen";
+"menu.format" = "Format";
+"menu.agent" = "Agent";
+"menu.view" = "Darstellung";
+"menu.view.togglePreview" = "Vorschau ein-/ausblenden";
 
 /* Status Bar & Diagnostics */
 "status.summary.format" = "%d Wörter · %d Zeichen · %d Zeilen";
@@ -33,3 +100,4 @@
 
 /* Common */
 "common.ok" = "OK";
+"common.cancel" = "Abbrechen";

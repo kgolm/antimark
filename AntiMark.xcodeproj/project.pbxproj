@@ -8,8 +8,10 @@
 
 /* Begin PBXBuildFile section */
 		017CCD42C398D6C43DCCC503 /* iOSOutgoingShareService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59B0CC89F99FA718CCF88067 /* iOSOutgoingShareService.swift */; };
+		0A1E879702A8D939C7AFD1AA /* iOSShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C517DFB0CBBD95DF84AD05D /* iOSShareViewController.swift */; };
 		0A6707C31E2E0D8538D80574 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = AC7DAC4EDC53CE7F32F68346 /* Localizable.strings */; };
 		0A9DB01045CA201705DFD632 /* iOSMarkdownEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A882FF060548570B3BA81E5 /* iOSMarkdownEditorView.swift */; };
+		0C3316152AAA0505427B9F7E /* DocumentIO in Frameworks */ = {isa = PBXBuildFile; productRef = A2634DD75020BE02B2B2D3A4 /* DocumentIO */; };
 		0EBA6C6C92E6E4220796E02F /* FileMenuOrganizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFD15A3358DB8D027BFF0563 /* FileMenuOrganizer.swift */; };
 		129EBBD189B3867496DEFE72 /* AntiMarkShareExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = D01865128EE4F919545DB80E /* AntiMarkShareExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		147B6A6632B083179B77BDD2 /* MarkdownEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6A5324D8478157BE0292FD6 /* MarkdownEditorView.swift */; };
@@ -25,18 +27,22 @@
 		373E55B51DBD83259D3FD5B1 /* DocumentIO in Frameworks */ = {isa = PBXBuildFile; productRef = F7822CBFC1B4485326AA34CF /* DocumentIO */; };
 		3E2D83DBF3EB0CFE648FD9E7 /* ImportExportCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 686CF26263E7CCEF66E8B43F /* ImportExportCoordinator.swift */; };
 		40F30F6D8AB487FF767CA6E6 /* iOSMarkdownPreviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A8FC8BAFAC13A0E78FB36A9 /* iOSMarkdownPreviewView.swift */; };
+		4700C107C894A0DE00F94C9E /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 4D5060D640486F42E96DA1F4 /* InfoPlist.strings */; };
 		4F3FAEF930931DFF95178CA1 /* iOSNativePDFExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A3D04554221E6553214CA37 /* iOSNativePDFExporter.swift */; };
 		4FF5F620ECFFFA329FCF923E /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97C44933EC47989BB929B4DC /* ShareViewController.swift */; };
 		500796A18305730B46784148 /* MarkdownPreviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECF666BB2D59713F25D08E74 /* MarkdownPreviewView.swift */; };
+		543DC5D4F2EE4438F197CF85 /* iOSFoldSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78EC3B3A51FED34A9367CB0E /* iOSFoldSupport.swift */; };
 		55FDD8C350AA1F9180B54196 /* CoreMarkdown in Frameworks */ = {isa = PBXBuildFile; productRef = 206B0C6CB155B474387E9C87 /* CoreMarkdown */; };
 		57889F7AC888F7850DEC8109 /* DocumentIO in Frameworks */ = {isa = PBXBuildFile; productRef = 252A4AB4AB26EE844B31F361 /* DocumentIO */; };
 		5A4BC0761CFC338799DA4633 /* AntiMarkiOSUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1A42BA9A92C720B31D0F124 /* AntiMarkiOSUITests.swift */; };
 		6BDB17E70CFEACA95724D190 /* AgentContextPreviewWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = D83D41C50C92AA1361167A3E /* AgentContextPreviewWindowController.swift */; };
+		6EB1379E016C669987F5D052 /* iOSShareExtensionPayloadExtractor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 050E9609D8586ACF94A5A4CF /* iOSShareExtensionPayloadExtractor.swift */; };
 		7412DE407017D16B7FBEB427 /* ShareHandoffCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED5A84264B109E6F2E12ED46 /* ShareHandoffCoordinator.swift */; };
 		75567754C6EA9ACB127AF764 /* iOSDocumentEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0B0E1923EB33F990E978E69 /* iOSDocumentEditorView.swift */; };
 		7A0F569DF345B35FC54C72A3 /* HelpWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6A2281A228433076FCCC8C6 /* HelpWindowController.swift */; };
 		7A879502C59CF457EBA60E97 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 0C0AE696C5ED0926772F1606 /* InfoPlist.strings */; };
 		7E0C3CB4F7DEEBDDB1E8BEBA /* iOSEditorSessionController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EA0EECECCE4EA0E9D70F219 /* iOSEditorSessionController.swift */; };
+		863BBAAB6BE3EE3921F6BFF1 /* iOSShareHandoffCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F8915E1B65F3DF6E3AC9071 /* iOSShareHandoffCoordinator.swift */; };
 		8A95BB5DAF4816BD3BA13C48 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8711F57F78596CF14B6FFFB /* ContentView.swift */; };
 		8C134BFB3DC6890244BDD962 /* DocumentIO in Frameworks */ = {isa = PBXBuildFile; productRef = C7B2BF42DC9F02863F294617 /* DocumentIO */; };
 		9C1D4CB7FC476CD707CD2BD4 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 4B3A8FB4B90AE6462B230FEC /* InfoPlist.strings */; };
@@ -44,13 +50,17 @@
 		9F1D8524A2FD686005A8B834 /* AntiMarkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F09E32A2CF52FF719CF9FDC3 /* AntiMarkTests.swift */; };
 		9F804FEABA4DE59443760006 /* GoldenMaster in Resources */ = {isa = PBXBuildFile; fileRef = C1CBB8B77FB481FB027D8F37 /* GoldenMaster */; };
 		A0645D9DCD9D212EB7F97955 /* MarkdownDocument.swift in Sources */ = {isa = PBXBuildFile; fileRef = 821734C369BF1FB22B067B4E /* MarkdownDocument.swift */; };
+		A628D8E89503332E74A892EA /* iOSSearchReplaceBarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47EB67725BEBB7C7A05E869F /* iOSSearchReplaceBarView.swift */; };
 		AB3145A88323DFCAB44423C0 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 6263C7C02AC7BA81FD5C9650 /* Localizable.strings */; };
 		AD14BC59F86A5FA83610F0BD /* PasteboardBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2E06AE8383B831EEDBD461 /* PasteboardBridge.swift */; };
 		AF2DA6AB872B1F52D08265E0 /* AntiMarkiOSApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E7334D221D4B9D42F04E7E7 /* AntiMarkiOSApp.swift */; };
 		B22AE32BB3DF034FA91A70E8 /* ShareExtensionPayloadExtractor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F6C0E6034AF8E19718093A5 /* ShareExtensionPayloadExtractor.swift */; };
+		B735EE91A6371824D0B885BF /* AntiMarkiOSShareExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 644EED1D86467AF45921427A /* AntiMarkiOSShareExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		B7D5F4ADF856D4E740E50611 /* DocumentIO in Frameworks */ = {isa = PBXBuildFile; productRef = EB2F53AF54D131296A7B8D73 /* DocumentIO */; };
 		BFC0C5EC359F9BDC63578279 /* CoreMarkdown in Frameworks */ = {isa = PBXBuildFile; productRef = B2312346105D01E58F3AEC89 /* CoreMarkdown */; };
 		C1DD81CBA8A25EF147AB7CD7 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 33C6541CCC6D61F30CA9D967 /* InfoPlist.strings */; };
+		C2CD604DE77990F0EB23EC55 /* iOSShareExtensionPayloadExtractor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 050E9609D8586ACF94A5A4CF /* iOSShareExtensionPayloadExtractor.swift */; };
+		C518EED556B8E11C375E32A7 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 2A4AA8563D816D34CC67D9BD /* Localizable.strings */; };
 		CA6BF8BF7EBBE48E91A0FBC5 /* AboutWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDC32CECB65C6BB3ACFAB572 /* AboutWindowController.swift */; };
 		D020EC60EAD651045E4FEBE7 /* DocumentIO in Frameworks */ = {isa = PBXBuildFile; productRef = B6C847D214BBB9ADE6250404 /* DocumentIO */; };
 		D2F554521B23704711FBA269 /* AntiMarkApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3814AB167FFC000B675E270E /* AntiMarkApp.swift */; };
@@ -68,6 +78,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = 73A38252D7405D597E72CD3B;
 			remoteInfo = AntiMarkiOS;
+		};
+		3018F44B7E44A8153585F54A /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = AC5F3DB8AD057E581570842F /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = D24A3BA8AFFCB021B504DE24;
+			remoteInfo = AntiMarkiOSShareExtension;
 		};
 		9180EB987D6F49377BE7A544 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -100,6 +117,17 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
+		5F0894CE240F212687157A7D /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				B735EE91A6371824D0B885BF /* AntiMarkiOSShareExtension.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		B26074DBAAAFEA99F0C331E9 /* Embed Foundation Extensions */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
@@ -114,33 +142,44 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		050E9609D8586ACF94A5A4CF /* iOSShareExtensionPayloadExtractor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = iOSShareExtensionPayloadExtractor.swift; sourceTree = "<group>"; };
 		06743E6E08533261CADC2B9A /* de */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = de; path = de.lproj/Localizable.strings; sourceTree = "<group>"; };
 		0A3D04554221E6553214CA37 /* iOSNativePDFExporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = iOSNativePDFExporter.swift; sourceTree = "<group>"; };
+		0C517DFB0CBBD95DF84AD05D /* iOSShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = iOSShareViewController.swift; sourceTree = "<group>"; };
 		0F4960CCAAE42A9ECED7E57A /* L10n.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = L10n.swift; sourceTree = "<group>"; };
 		116401A44B142A7DB3650690 /* de */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = de; path = de.lproj/Localizable.strings; sourceTree = "<group>"; };
 		11F0610FB09D3EF9354C48BC /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		120F8420CC9F0D1C7B8AD537 /* AntiMarkiOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = AntiMarkiOS.entitlements; sourceTree = "<group>"; };
 		150EC096B68082105CF901D0 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		15CD14D168F8FA61E2B7ACF3 /* AntiMark.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = AntiMark.entitlements; sourceTree = "<group>"; };
 		1C2E06AE8383B831EEDBD461 /* PasteboardBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PasteboardBridge.swift; sourceTree = "<group>"; };
 		217E62F6079572C9BB272705 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
 		2EA0EECECCE4EA0E9D70F219 /* iOSEditorSessionController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = iOSEditorSessionController.swift; sourceTree = "<group>"; };
 		2F6C0E6034AF8E19718093A5 /* ShareExtensionPayloadExtractor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareExtensionPayloadExtractor.swift; sourceTree = "<group>"; };
+		2F8915E1B65F3DF6E3AC9071 /* iOSShareHandoffCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = iOSShareHandoffCoordinator.swift; sourceTree = "<group>"; };
 		3814AB167FFC000B675E270E /* AntiMarkApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AntiMarkApp.swift; sourceTree = "<group>"; };
+		3E25DAD1924BB7A51D1E6D38 /* de */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = de; path = de.lproj/Localizable.strings; sourceTree = "<group>"; };
 		43968D75E0EEDF8E240DAC2B /* AntiMarkUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AntiMarkUITests.swift; sourceTree = "<group>"; };
+		47EB67725BEBB7C7A05E869F /* iOSSearchReplaceBarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = iOSSearchReplaceBarView.swift; sourceTree = "<group>"; };
 		4D6702246A528F9B3EDF9939 /* OutgoingShareService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OutgoingShareService.swift; sourceTree = "<group>"; };
 		50208089B60D420835FB1190 /* AntiMarkiOSUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = AntiMarkiOSUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		506D14726605C2DF8CA2F4AF /* AntiMarkUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AntiMarkUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		50ED4F4329B685C138897A9A /* AntiMarkShareExtension.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = AntiMarkShareExtension.entitlements; sourceTree = "<group>"; };
 		523DE1C64FC4F840CF81F068 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
+		54CB450CFB19612CA96FC9D0 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		56E47FF084654635CFEA7DC1 /* de */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = de; path = de.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		59B0CC89F99FA718CCF88067 /* iOSOutgoingShareService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = iOSOutgoingShareService.swift; sourceTree = "<group>"; };
 		5A882FF060548570B3BA81E5 /* iOSMarkdownEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = iOSMarkdownEditorView.swift; sourceTree = "<group>"; };
+		5F861C1DB8B494DE5E4288C8 /* AntiMarkiOSShareExtension.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = AntiMarkiOSShareExtension.entitlements; sourceTree = "<group>"; };
 		617551CF7970793CF9AC7EEB /* iOSL10n.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = iOSL10n.swift; sourceTree = "<group>"; };
+		644EED1D86467AF45921427A /* AntiMarkiOSShareExtension.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = AntiMarkiOSShareExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		6496ACE02242AF5565C9912A /* de */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = de; path = de.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		6668BBE23A87F2A70ABEAA5B /* de */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = de; path = de.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		67B2B863056C4A24A6E01D4A /* SearchReplaceBarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchReplaceBarView.swift; sourceTree = "<group>"; };
 		686CF26263E7CCEF66E8B43F /* ImportExportCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportExportCoordinator.swift; sourceTree = "<group>"; };
 		697755711774344C9D43A7A9 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		6E7334D221D4B9D42F04E7E7 /* AntiMarkiOSApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AntiMarkiOSApp.swift; sourceTree = "<group>"; };
+		78EC3B3A51FED34A9367CB0E /* iOSFoldSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = iOSFoldSupport.swift; sourceTree = "<group>"; };
 		7C3AE4384E1E472F823EBBBD /* de */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = de; path = de.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		821734C369BF1FB22B067B4E /* MarkdownDocument.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownDocument.swift; sourceTree = "<group>"; };
 		830D1C66120FC5F7B7123CD9 /* de */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = de; path = de.lproj/Localizable.strings; sourceTree = "<group>"; };
@@ -162,9 +201,11 @@
 		C788EF96E9F40EBD7E5231C0 /* NativePDFExporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativePDFExporter.swift; sourceTree = "<group>"; };
 		CC0BE1DB259828E1EC95D8E8 /* AntiMarkTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AntiMarkTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		D01865128EE4F919545DB80E /* AntiMarkShareExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = AntiMarkShareExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		D2FE38DBB1F1F11FA25EE6DB /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
 		D5E57C7FA902FCCD832DB0E5 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		D6A5324D8478157BE0292FD6 /* MarkdownEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownEditorView.swift; sourceTree = "<group>"; };
 		D83D41C50C92AA1361167A3E /* AgentContextPreviewWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentContextPreviewWindowController.swift; sourceTree = "<group>"; };
+		DC2B37EC00E0AB171BC5A022 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		E0B0E1923EB33F990E978E69 /* iOSDocumentEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = iOSDocumentEditorView.swift; sourceTree = "<group>"; };
 		E6A2281A228433076FCCC8C6 /* HelpWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HelpWindowController.swift; sourceTree = "<group>"; };
 		E73BBC9E093B3E717318FE5E /* AntiMarkiOS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = AntiMarkiOS.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -204,6 +245,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		5CBFB5F15F38AF9895989EF5 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				0C3316152AAA0505427B9F7E /* DocumentIO in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		BFF1674177455B4C7851ACE8 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -224,6 +273,19 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		0D66677CB7B0AB322C52EC63 /* AntiMarkiOSShareExtension */ = {
+			isa = PBXGroup;
+			children = (
+				5F861C1DB8B494DE5E4288C8 /* AntiMarkiOSShareExtension.entitlements */,
+				54CB450CFB19612CA96FC9D0 /* Info.plist */,
+				0C517DFB0CBBD95DF84AD05D /* iOSShareViewController.swift */,
+				4D5060D640486F42E96DA1F4 /* InfoPlist.strings */,
+				2A4AA8563D816D34CC67D9BD /* Localizable.strings */,
+			);
+			name = AntiMarkiOSShareExtension;
+			path = Sources/AntiMarkiOSShareExtension;
+			sourceTree = "<group>";
+		};
 		112E3CEED63E93FED3695AAE /* SharedShareExtension */ = {
 			isa = PBXGroup;
 			children = (
@@ -258,16 +320,20 @@
 		442765D726002AB9946AA1EA /* AntiMarkiOS */ = {
 			isa = PBXGroup;
 			children = (
+				120F8420CC9F0D1C7B8AD537 /* AntiMarkiOS.entitlements */,
 				6E7334D221D4B9D42F04E7E7 /* AntiMarkiOSApp.swift */,
 				9100784CCA6C068365B56A06 /* Assets.xcassets */,
 				D5E57C7FA902FCCD832DB0E5 /* Info.plist */,
 				E0B0E1923EB33F990E978E69 /* iOSDocumentEditorView.swift */,
 				2EA0EECECCE4EA0E9D70F219 /* iOSEditorSessionController.swift */,
+				78EC3B3A51FED34A9367CB0E /* iOSFoldSupport.swift */,
 				617551CF7970793CF9AC7EEB /* iOSL10n.swift */,
 				5A882FF060548570B3BA81E5 /* iOSMarkdownEditorView.swift */,
 				9A8FC8BAFAC13A0E78FB36A9 /* iOSMarkdownPreviewView.swift */,
 				0A3D04554221E6553214CA37 /* iOSNativePDFExporter.swift */,
 				59B0CC89F99FA718CCF88067 /* iOSOutgoingShareService.swift */,
+				47EB67725BEBB7C7A05E869F /* iOSSearchReplaceBarView.swift */,
+				2F8915E1B65F3DF6E3AC9071 /* iOSShareHandoffCoordinator.swift */,
 				33C6541CCC6D61F30CA9D967 /* InfoPlist.strings */,
 				AC7DAC4EDC53CE7F32F68346 /* Localizable.strings */,
 			);
@@ -318,6 +384,7 @@
 				C1CBB8B77FB481FB027D8F37 /* GoldenMaster */,
 				55CAEF7CFF4BE598E0A08C89 /* AntiMarkApp */,
 				442765D726002AB9946AA1EA /* AntiMarkiOS */,
+				0D66677CB7B0AB322C52EC63 /* AntiMarkiOSShareExtension */,
 				D4B01F19E54E9E07AFCB3B71 /* AntiMarkiOSTests */,
 				877B34CB354B243AAFFAF6E6 /* AntiMarkiOSUITests */,
 				3F66BEDC89F55AE860BCF2AA /* AntiMarkShareExtension */,
@@ -326,6 +393,7 @@
 				8C5EDDAD5C12A29B039B0DA6 /* Config */,
 				4E05F4CBE6C6894CCD061E29 /* Packages */,
 				C473BA4C451E378FE72BB5EE /* SharedApp */,
+				9BD4511854485D8004E45A3C /* SharediOSShareExtension */,
 				112E3CEED63E93FED3695AAE /* SharedShareExtension */,
 				878C27256F352FCA3A38E5C8 /* Products */,
 			);
@@ -345,6 +413,7 @@
 			children = (
 				A1D16C5924DA1264640A8EE3 /* AntiMark.app */,
 				E73BBC9E093B3E717318FE5E /* AntiMarkiOS.app */,
+				644EED1D86467AF45921427A /* AntiMarkiOSShareExtension.appex */,
 				C537C8BED0FC9C44E758DFF4 /* AntiMarkiOSTests.xctest */,
 				50208089B60D420835FB1190 /* AntiMarkiOSUITests.xctest */,
 				D01865128EE4F919545DB80E /* AntiMarkShareExtension.appex */,
@@ -369,6 +438,15 @@
 			);
 			name = AntiMarkUITests;
 			path = Sources/AntiMarkUITests;
+			sourceTree = "<group>";
+		};
+		9BD4511854485D8004E45A3C /* SharediOSShareExtension */ = {
+			isa = PBXGroup;
+			children = (
+				050E9609D8586ACF94A5A4CF /* iOSShareExtensionPayloadExtractor.swift */,
+			);
+			name = SharediOSShareExtension;
+			path = Sources/SharediOSShareExtension;
 			sourceTree = "<group>";
 		};
 		C473BA4C451E378FE72BB5EE /* SharedApp */ = {
@@ -499,10 +577,12 @@
 				72EF0D4E9B19EE738B5A989C /* Sources */,
 				A9067F3A1F99F7E41731016B /* Resources */,
 				BFF1674177455B4C7851ACE8 /* Frameworks */,
+				5F0894CE240F212687157A7D /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				9EE8EFE2D978B002B8DCB797 /* PBXTargetDependency */,
 			);
 			name = AntiMarkiOS;
 			packageProductDependencies = (
@@ -534,6 +614,26 @@
 			productName = AntiMarkTests;
 			productReference = CC0BE1DB259828E1EC95D8E8 /* AntiMarkTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		D24A3BA8AFFCB021B504DE24 /* AntiMarkiOSShareExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 10A58EAD1CAFC59039E31054 /* Build configuration list for PBXNativeTarget "AntiMarkiOSShareExtension" */;
+			buildPhases = (
+				39779DF8EE72FCEE41C8328D /* Sources */,
+				61B783C0F576A50572454F4C /* Resources */,
+				5CBFB5F15F38AF9895989EF5 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = AntiMarkiOSShareExtension;
+			packageProductDependencies = (
+				A2634DD75020BE02B2B2D3A4 /* DocumentIO */,
+			);
+			productName = AntiMarkiOSShareExtension;
+			productReference = 644EED1D86467AF45921427A /* AntiMarkiOSShareExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -585,6 +685,7 @@
 				8343215F9A6888DDFF7313A5 /* AntiMarkTests */,
 				2B974655B5689B13427645A1 /* AntiMarkUITests */,
 				73A38252D7405D597E72CD3B /* AntiMarkiOS */,
+				D24A3BA8AFFCB021B504DE24 /* AntiMarkiOSShareExtension */,
 				3778759212AA9459BC1BE45C /* AntiMarkiOSTests */,
 				16F7770DE8EB6C00C602BAD4 /* AntiMarkiOSUITests */,
 			);
@@ -592,6 +693,15 @@
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		61B783C0F576A50572454F4C /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				4700C107C894A0DE00F94C9E /* InfoPlist.strings in Resources */,
+				C518EED556B8E11C375E32A7 /* Localizable.strings in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		69BD9F989A013F2A920EDA3A /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -646,6 +756,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				235B67B80D97AF6EA4D7A9F6 /* AntiMarkiOSTests.swift in Sources */,
+				6EB1379E016C669987F5D052 /* iOSShareExtensionPayloadExtractor.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -657,6 +768,15 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		39779DF8EE72FCEE41C8328D /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C2CD604DE77990F0EB23EC55 /* iOSShareExtensionPayloadExtractor.swift in Sources */,
+				0A1E879702A8D939C7AFD1AA /* iOSShareViewController.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		72EF0D4E9B19EE738B5A989C /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -665,11 +785,14 @@
 				9CCFB77065826B5F1CE9EC77 /* MarkdownDocument.swift in Sources */,
 				75567754C6EA9ACB127AF764 /* iOSDocumentEditorView.swift in Sources */,
 				7E0C3CB4F7DEEBDDB1E8BEBA /* iOSEditorSessionController.swift in Sources */,
+				543DC5D4F2EE4438F197CF85 /* iOSFoldSupport.swift in Sources */,
 				F232E0E932B6B5FED0B6F87A /* iOSL10n.swift in Sources */,
 				0A9DB01045CA201705DFD632 /* iOSMarkdownEditorView.swift in Sources */,
 				40F30F6D8AB487FF767CA6E6 /* iOSMarkdownPreviewView.swift in Sources */,
 				4F3FAEF930931DFF95178CA1 /* iOSNativePDFExporter.swift in Sources */,
 				017CCD42C398D6C43DCCC503 /* iOSOutgoingShareService.swift in Sources */,
+				A628D8E89503332E74A892EA /* iOSSearchReplaceBarView.swift in Sources */,
+				863BBAAB6BE3EE3921F6BFF1 /* iOSShareHandoffCoordinator.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -742,6 +865,11 @@
 			target = 73A38252D7405D597E72CD3B /* AntiMarkiOS */;
 			targetProxy = DA7B573F115C78857824F5C8 /* PBXContainerItemProxy */;
 		};
+		9EE8EFE2D978B002B8DCB797 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = D24A3BA8AFFCB021B504DE24 /* AntiMarkiOSShareExtension */;
+			targetProxy = 3018F44B7E44A8153585F54A /* PBXContainerItemProxy */;
+		};
 /* End PBXTargetDependency section */
 
 /* Begin PBXVariantGroup section */
@@ -752,6 +880,15 @@
 				150EC096B68082105CF901D0 /* en */,
 			);
 			name = InfoPlist.strings;
+			sourceTree = "<group>";
+		};
+		2A4AA8563D816D34CC67D9BD /* Localizable.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				3E25DAD1924BB7A51D1E6D38 /* de */,
+				D2FE38DBB1F1F11FA25EE6DB /* en */,
+			);
+			name = Localizable.strings;
 			sourceTree = "<group>";
 		};
 		33C6541CCC6D61F30CA9D967 /* InfoPlist.strings */ = {
@@ -768,6 +905,15 @@
 			children = (
 				7C3AE4384E1E472F823EBBBD /* de */,
 				9822C5D7470A71A5F7A3D214 /* en */,
+			);
+			name = InfoPlist.strings;
+			sourceTree = "<group>";
+		};
+		4D5060D640486F42E96DA1F4 /* InfoPlist.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				56E47FF084654635CFEA7DC1 /* de */,
+				DC2B37EC00E0AB171BC5A022 /* en */,
 			);
 			name = InfoPlist.strings;
 			sourceTree = "<group>";
@@ -840,6 +986,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Sources/AntiMarkiOS/AntiMarkiOS.entitlements;
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Manual;
 				DEVELOPMENT_TEAM = "";
@@ -896,6 +1043,33 @@
 			};
 			name = Release;
 		};
+		2F12E10EBFF211E1EA824EA2 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Sources/AntiMarkiOSShareExtension/AntiMarkiOSShareExtension.entitlements;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_HARDENED_RUNTIME = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Sources/AntiMarkiOSShareExtension/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				OTHER_CODE_SIGN_FLAGS = "";
+				PRODUCT_BUNDLE_IDENTIFIER = de.antimark.ios.ShareExtension;
+				PRODUCT_MODULE_NAME = AntiMarkiOSShareExtension;
+				PRODUCT_NAME = AntiMarkiOSShareExtension;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 		331D2B20B2121D10529289B0 /* SignedRelease */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -918,6 +1092,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Sources/AntiMarkiOS/AntiMarkiOS.entitlements;
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Manual;
 				DEVELOPMENT_TEAM = "";
@@ -1048,10 +1223,38 @@
 			};
 			name = Release;
 		};
+		60C3F166F8888300D2202874 /* SignedRelease */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Sources/AntiMarkiOSShareExtension/AntiMarkiOSShareExtension.entitlements;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = Q5T8G47UPB;
+				ENABLE_HARDENED_RUNTIME = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Sources/AntiMarkiOSShareExtension/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				OTHER_CODE_SIGN_FLAGS = "";
+				PRODUCT_BUNDLE_IDENTIFIER = de.antimark.ios.ShareExtension;
+				PRODUCT_MODULE_NAME = AntiMarkiOSShareExtension;
+				PRODUCT_NAME = AntiMarkiOSShareExtension;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = SignedRelease;
+		};
 		77F71FB3642326D7D0AF0A14 /* SignedRelease */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Sources/AntiMarkiOS/AntiMarkiOS.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_TEAM = Q5T8G47UPB;
@@ -1264,6 +1467,33 @@
 			};
 			name = SignedRelease;
 		};
+		D5F9E54BCF7E078309D633F0 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Sources/AntiMarkiOSShareExtension/AntiMarkiOSShareExtension.entitlements;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_HARDENED_RUNTIME = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Sources/AntiMarkiOSShareExtension/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				OTHER_CODE_SIGN_FLAGS = "";
+				PRODUCT_BUNDLE_IDENTIFIER = de.antimark.ios.ShareExtension;
+				PRODUCT_MODULE_NAME = AntiMarkiOSShareExtension;
+				PRODUCT_NAME = AntiMarkiOSShareExtension;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
 		D69030CE1773565CB067FE2F /* SignedRelease */ = {
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = C133F95EAE70E93C70732ABF /* ReleaseSigning.xcconfig */;
@@ -1428,6 +1658,16 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
 		};
+		10A58EAD1CAFC59039E31054 /* Build configuration list for PBXNativeTarget "AntiMarkiOSShareExtension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D5F9E54BCF7E078309D633F0 /* Debug */,
+				2F12E10EBFF211E1EA824EA2 /* Release */,
+				60C3F166F8888300D2202874 /* SignedRelease */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
 		1C35C8F8B83F055591F53BE3 /* Build configuration list for PBXNativeTarget "AntiMark" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
@@ -1517,6 +1757,10 @@
 			productName = CoreMarkdown;
 		};
 		252A4AB4AB26EE844B31F361 /* DocumentIO */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = DocumentIO;
+		};
+		A2634DD75020BE02B2B2D3A4 /* DocumentIO */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = DocumentIO;
 		};
