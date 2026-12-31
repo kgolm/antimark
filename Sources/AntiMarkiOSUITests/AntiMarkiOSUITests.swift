@@ -603,13 +603,34 @@ final class AntiMarkiOSUITests: XCTestCase {
         }
         captureScreenshot(named: "\(locale.screenshotPrefix)04-share-menu")
 
-        // M3 Real-Device UX: Actually open "Save As…" (.fileExporter), verify system exporter sheet, screenshot & dismiss
+        // M3 Real-Device UX: Actually open "Save As…" -> Extension Picker Sheet (.md/.mdc/.prompt/.txt) -> .fileExporter
         let activeSaveAsButton = saveAsItem.exists ? saveAsItem : saveAsByLabel
         activeSaveAsButton.tap()
+
+        let saveAsExtensionPicker = app.segmentedControls["iosSaveAsExtensionPicker"].firstMatch
+        XCTAssertTrue(
+            saveAsExtensionPicker.waitForExistence(timeout: 6),
+            "Tapping '\(locale.saveAsTitle)' must present the Save As extension picker sheet (.md/.mdc/.prompt/.txt)"
+        )
+        let mdcOption = saveAsExtensionPicker.buttons[".mdc"].firstMatch
+        XCTAssertTrue(mdcOption.exists, "Save As extension picker must offer '.mdc'")
+        XCTAssertTrue(saveAsExtensionPicker.buttons[".prompt"].firstMatch.exists, "Save As extension picker must offer '.prompt'")
+        XCTAssertTrue(saveAsExtensionPicker.buttons[".txt"].firstMatch.exists, "Save As extension picker must offer '.txt'")
+        mdcOption.tap()
+
+        let previewFilename = app.staticTexts["iosSaveAsPreviewFilename"].firstMatch
+        XCTAssertTrue(
+            waitUntil({ previewFilename.exists && previewFilename.label.lowercased().hasSuffix(".mdc") }, timeout: 4),
+            "Selecting '.mdc' in Save As options must update target filename preview to end with '.mdc' (actual: '\(previewFilename.label)')"
+        )
+        let continueSaveAs = app.buttons["iosSaveAsContinueButton"].firstMatch
+        XCTAssertTrue(continueSaveAs.waitForExistence(timeout: 4) && continueSaveAs.isHittable)
+        continueSaveAs.tap()
+
         let exporterVisible = waitForFileExporter(in: app, timeout: 10)
         XCTAssertTrue(
             exporterVisible,
-            "Tapping '\(locale.saveAsTitle)' must present the system .fileExporter document export sheet"
+            "Confirming Save As options must present the system .fileExporter document export sheet"
         )
         if locale.screenshotPrefix.isEmpty {
             captureScreenshot(named: "04b-save-as-exporter")

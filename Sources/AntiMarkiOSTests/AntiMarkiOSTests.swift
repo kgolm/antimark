@@ -304,7 +304,7 @@ final class AntiMarkiOSTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: fileURL.path))
     }
 
-    func testOutgoingShareRichTextOmitsFrontmatterAndInternalScheme() async throws {
+    func testOutgoingShareRichTextProducesValidHTMLFileWithoutFrontmatterOrLocalLinks() async throws {
         let stagingStore = OutgoingShareStagingStore(rootDirectory: tempRoot.appendingPathComponent("staging-rt"))
         let service = iOSOutgoingShareService(stagingStore: stagingStore)
         let markdown = """
@@ -313,19 +313,35 @@ final class AntiMarkiOSTests: XCTestCase {
         ---
         # Rich Heading
 
-        Paragraph with **bold** text and [External](https://example.com).
+        Paragraph with **bold** text, `inline`, [External](https://example.com), [Relative](docs/spec.md), and [Sandbox](file:///var/mobile/secret.txt).
         """
 
         let pkg = try await service.prepareSharePackage(format: .richText, markdown: markdown)
-        let attributed = try XCTUnwrap(pkg.items.first as? NSAttributedString)
-        let plain = attributed.string
+        let htmlURL = try XCTUnwrap(pkg.items.first as? URL, "Rich Text / HTML export must stage and return a real .html file URL.")
+        let session = try XCTUnwrap(pkg.stagedSession, "Rich Text / HTML export must track a staged session for async Mail/AirDrop receivers.")
+        XCTAssertEqual(htmlURL.pathExtension.lowercased(), "html")
+        XCTAssertEqual(UTType(filenameExtension: htmlURL.pathExtension), .html)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: htmlURL.path))
 
-        XCTAssertTrue(plain.contains("Rich Heading"))
-        XCTAssertTrue(plain.contains("Paragraph with bold text"))
+        let html = try String(contentsOf: htmlURL, encoding: .utf8)
+        XCTAssertTrue(html.hasPrefix("<!DOCTYPE html>"), "Exported .html file must be a valid HTML5 document.")
+        XCTAssertTrue(html.contains("<meta charset=\"utf-8\">"))
+        XCTAssertTrue(html.contains("<h1") && html.contains("Rich Heading"))
+        XCTAssertTrue(html.contains("<strong>bold</strong>"))
+        XCTAssertTrue(html.contains("<code>inline</code>"))
+        XCTAssertTrue(html.contains("https://example.com"))
+
         // Negative assertions
-        XCTAssertFalse(plain.contains("secret_meta_key"), "YAML frontmatter keys must not leak into Rich Text share output.")
-        XCTAssertFalse(plain.contains("hidden_value_42"), "YAML frontmatter values must not leak into Rich Text share output.")
-        XCTAssertFalse(plain.contains("antimark-asset://"), "Internal asset scheme must never leak into Rich Text share output.")
+        XCTAssertFalse(html.contains("secret_meta_key"), "YAML frontmatter keys must not leak into HTML share output.")
+        XCTAssertFalse(html.contains("hidden_value_42"), "YAML frontmatter values must not leak into HTML share output.")
+        XCTAssertFalse(html.contains("antimark-asset://"), "Internal asset scheme must never leak into HTML share output.")
+        XCTAssertFalse(html.contains("file:///"), "Local sandbox file:/// URLs must never leak into HTML share output.")
+
+        // Completed share keeps staged .html alive for async receivers; cancel cleans up immediately
+        service.handleActivityCompletion(completed: true, stagedSession: session)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: htmlURL.path))
+        service.handleActivityCompletion(completed: false, stagedSession: session)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: htmlURL.path))
     }
 
     func testOutgoingShareFormatsUseDistinctValidSFSymbols() throws {
@@ -457,11 +473,14 @@ final class AntiMarkiOSTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(docTypes.count, 2, "Markdown and Plain Text must be declared as separate CFBundleDocumentTypes entries.")
 
         let markdownEntry = try XCTUnwrap(
-            docTypes.first { (($0["LSItemContentTypes"] as? [String]) ?? []) == ["net.daringfireball.markdown"] },
+            docTypes.first { (($0["LSItemContentTypes"] as? [String]) ?? []).contains("net.daringfireball.markdown") },
             "Expected dedicated CFBundleDocumentTypes entry for net.daringfireball.markdown"
         )
         XCTAssertEqual(markdownEntry["CFBundleTypeRole"] as? String, "Editor")
         XCTAssertEqual(markdownEntry["LSHandlerRank"] as? String, "Default")
+        let markdownDocContentTypes = Set((markdownEntry["LSItemContentTypes"] as? [String]) ?? [])
+        XCTAssertTrue(markdownDocContentTypes.contains("de.antimark.mdc"))
+        XCTAssertTrue(markdownDocContentTypes.contains("de.antimark.prompt"))
 
         let plainTextEntry = try XCTUnwrap(
             docTypes.first { (($0["LSItemContentTypes"] as? [String]) ?? []) == ["public.plain-text"] },
@@ -480,13 +499,21 @@ final class AntiMarkiOSTests: XCTestCase {
 
         let tagSpec = try XCTUnwrap(markdownUTI["UTTypeTagSpecification"] as? [String: Any])
         let extensions = Set((tagSpec["public.filename-extension"] as? [String]) ?? [])
-        for expectedExt in ["md", "markdown", "mdown", "mkd", "mdc", "prompt"] {
-            XCTAssertTrue(extensions.contains(expectedExt), "Missing filename extension '\(expectedExt)' in UTImportedTypeDeclarations")
+        for expectedExt in ["md", "markdown", "mdown", "mkd"] {
+            XCTAssertTrue(extensions.contains(expectedExt), "Missing filename extension '\(expectedExt)' in net.daringfireball.markdown")
         }
         let mimeTypes = Set((tagSpec["public.mime-type"] as? [String]) ?? [])
         XCTAssertTrue(mimeTypes.contains("text/markdown"), "UTImportedTypeDeclarations must include text/markdown MIME type for iCloud Drive / FileProvider matching")
 
-        // Verify FileDocument readable/writable content types include Markdown, Plain Text, and resolved extensions
+        // Dedicated UTTypes for .mdc and .prompt ensure .fileExporter preserves the chosen extension
+        XCTAssertNotNil(importedTypes.first { ($0["UTTypeIdentifier"] as? String) == "de.antimark.mdc" })
+        XCTAssertNotNil(importedTypes.first { ($0["UTTypeIdentifier"] as? String) == "de.antimark.prompt" })
+        XCTAssertEqual(UTType.markdownDocument.preferredFilenameExtension, "md")
+        XCTAssertEqual(UTType.mdcDocument.preferredFilenameExtension, "mdc")
+        XCTAssertEqual(UTType.promptDocument.preferredFilenameExtension, "prompt")
+        XCTAssertEqual(UTType.plainText.preferredFilenameExtension, "txt")
+
+        // Verify FileDocument readable/writable content types include Markdown, .mdc, .prompt, and Plain Text
         let readable = MarkdownDocument.readableContentTypes
         XCTAssertTrue(readable.contains(.markdownDocument))
         XCTAssertTrue(readable.contains(.plainText))
@@ -497,6 +524,9 @@ final class AntiMarkiOSTests: XCTestCase {
             }
         }
         XCTAssertEqual(MarkdownDocument.writableContentTypes.first, .markdownDocument)
+        XCTAssertTrue(MarkdownDocument.writableContentTypes.contains(.mdcDocument))
+        XCTAssertTrue(MarkdownDocument.writableContentTypes.contains(.promptDocument))
+        XCTAssertTrue(MarkdownDocument.writableContentTypes.contains(.plainText))
     }
 
     // MARK: - V20-M3-1: Filename Extension Display & Save As Helper
@@ -521,10 +551,70 @@ final class AntiMarkiOSTests: XCTestCase {
         )
 
         XCTAssertEqual(iOSSaveAsHelper.exportContentType(for: mdURL), .markdownDocument)
-        XCTAssertEqual(iOSSaveAsHelper.exportContentType(for: mdcURL), .markdownDocument)
-        XCTAssertEqual(iOSSaveAsHelper.exportContentType(for: promptURL), .markdownDocument)
+        XCTAssertEqual(iOSSaveAsHelper.exportContentType(for: mdcURL), .mdcDocument)
+        XCTAssertEqual(iOSSaveAsHelper.exportContentType(for: promptURL), .promptDocument)
         XCTAssertEqual(iOSSaveAsHelper.exportContentType(for: txtURL), .plainText)
         XCTAssertEqual(iOSSaveAsHelper.exportContentType(for: nil), .markdownDocument)
+
+        // Extension picker helper & controller Save As options flow
+        XCTAssertEqual(iOSSaveAsHelper.exportFilename(stem: "Rules.mdc", extension: .prompt), "Rules.prompt")
+        XCTAssertEqual(iOSSaveAsHelper.exportFilename(stem: "Notes", extension: .txt), "Notes.txt")
+        XCTAssertEqual(iOSSaveAsHelper.exportFilename(stem: "   ", extension: .mdc, fallbackMarkdown: "# Fallback Title"), "Fallback Title.mdc")
+
+        let controller = iOSEditorSessionController()
+        controller.presentSaveAsOptions(markdown: "# Spec", sourceURL: mdURL)
+        XCTAssertTrue(controller.isPresentingSaveAsOptions)
+        XCTAssertEqual(controller.saveAsFilenameStem, "Architecture")
+        XCTAssertEqual(controller.saveAsSelectedExtension, .md)
+
+        controller.saveAsSelectedExtension = .mdc
+        controller.confirmSaveAsOptions(markdown: "# Spec", sourceURL: mdURL)
+        XCTAssertFalse(controller.isPresentingSaveAsOptions)
+        XCTAssertEqual(controller.activeSaveAsFilename, "Architecture.mdc")
+        XCTAssertEqual(controller.activeSaveAsContentType, .mdcDocument)
+        XCTAssertFalse(controller.isPresentingFileExporter, "File exporter must wait for options sheet onDismiss before presenting.")
+
+        controller.presentPendingFileExporterIfReady()
+        XCTAssertTrue(controller.isPresentingFileExporter)
+    }
+
+    func testActiveSceneActionsRegistryTracksActiveDocumentWeaklyWithoutLeaks() {
+        let registry = iOSActiveSceneActionsRegistry.shared
+        registry.resetForTesting()
+        defer { registry.resetForTesting() }
+
+        XCTAssertNil(registry.activeActions)
+
+        let idA = UUID()
+        let idB = UUID()
+        let controllerA = iOSEditorSessionController()
+        let controllerB = iOSEditorSessionController()
+
+        registry.register(id: idA, actions: controllerA.activeEditorActions)
+        XCTAssertTrue(registry.activeActions === controllerA.activeEditorActions)
+
+        registry.register(id: idB, actions: controllerB.activeEditorActions)
+        XCTAssertTrue(registry.activeActions === controllerB.activeEditorActions)
+
+        registry.markActive(id: idA, actions: controllerA.activeEditorActions)
+        XCTAssertTrue(registry.activeActions === controllerA.activeEditorActions)
+
+        registry.unregister(id: idA)
+        XCTAssertTrue(registry.activeActions === controllerB.activeEditorActions)
+
+        registry.unregister(id: idB)
+        XCTAssertNil(registry.activeActions)
+
+        // Weak-reference leak test: deallocating a registered controller must release it immediately
+        weak var weakController: iOSEditorSessionController?
+        do {
+            let ephemeral = iOSEditorSessionController()
+            weakController = ephemeral
+            registry.register(id: UUID(), actions: ephemeral.activeEditorActions)
+            XCTAssertTrue(registry.activeActions === ephemeral.activeEditorActions)
+        }
+        XCTAssertNil(weakController, "iOSActiveSceneActionsRegistry must never retain iOSEditorSessionController.")
+        XCTAssertNil(registry.activeActions, "Deallocated controller must disappear automatically from activeActions.")
     }
 
     // MARK: - V20-M3-2: Bidirectional Scroll-Sync Geometry & Loop Suppression

@@ -80,6 +80,12 @@
 "share.progress.format" = "Preparing %@…";
 "share.failed.format" = "Could not prepare document for sharing: %@";
 "saveAs.failed.format" = "Could not save a copy: %@";
+"saveAs.sheet.title" = "Save As…";
+"saveAs.sheet.filename" = "Filename";
+"saveAs.sheet.filenamePlaceholder" = "Document name";
+"saveAs.sheet.extension" = "File Extension";
+"saveAs.sheet.preview" = "Target file";
+"saveAs.sheet.continue" = "Continue…";
 "share.incoming.failed.format" = "Could not import shared content: %@";
 "share.incoming.unsupported.format" = "'%@' (%@) is not supported directly by AntiMark.";
 

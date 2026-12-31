@@ -5,12 +5,12 @@
 - **App-Version:** macOS `AntiMark` & `AntiMarkShareExtension`: `1.7.1` (Build `9`); iOS/iPadOS `AntiMarkiOS` & `AntiMarkiOSShareExtension`: `2.0.0` (Build `1`, Bundle-IDs `de.antimark.ios` / `de.antimark.ios.ShareExtension`, App Group `group.de.antimark.shared`)
 - **Build- / Teststatus:**
   - `./scripts/verify.sh`: **GRÜN** (4 Gates, 0 eigene Warnings/Errors)
-  - `./scripts/verify-ios-ui.sh`: **GRÜN** (`AntiMarkiOSTests` 25/25 live auf Simulator + `AntiMarkiOSUITests` Dual-Locale DE & EN headless auf **iPhone 17e** mit 13 Screenshots + **iPad Pro 13-inch (M5)** mit 15 Screenshots unter `/tmp/antimark-ios-screenshots/`)
+  - `./scripts/verify-ios-ui.sh`: **GRÜN** (`AntiMarkiOSTests` 26/26 live auf Simulator + `AntiMarkiOSUITests` Dual-Locale DE & EN headless auf **iPhone 17e** mit 13 Screenshots + **iPad Pro 13-inch (M5)** mit 15 Screenshots unter `/tmp/antimark-ios-screenshots/`)
   - `swift test --package-path Packages/AntiMarkKit`: **GRÜN** (`CoreMarkdownTests` 32/32; `DocumentIOTests` 28/28 inkl. `V20-M1-3` & `/var/folders/` Ephemeral-Check)
   - `AntiMarkKit` iOS 26 Simulator SDK (`build-for-testing`): **GRÜN** (`CoreMarkdown`, `DocumentIO`, `CoreMarkdownTests`, `DocumentIOTests`)
-  - `AntiMarkiOS` + `AntiMarkiOSShareExtension` iOS 26 Simulator App & Tests (`xcodebuild test` in `verify-ios-ui.sh` + `build-for-testing` in `verify.sh`): **GRÜN** (`AntiMarkiOSTests` 25/25 + `AntiMarkiOSUITests` 4/4 — DE & EN auf iPhone 17e & iPad Pro 13-inch (M5))
+  - `AntiMarkiOS` + `AntiMarkiOSShareExtension` iOS 26 Simulator App & Tests (`xcodebuild test` in `verify-ios-ui.sh` + `build-for-testing` in `verify.sh`): **GRÜN** (`AntiMarkiOSTests` 26/26 + `AntiMarkiOSUITests` 4/4 — DE & EN auf iPhone 17e & iPad Pro 13-inch (M5))
   - `xcodebuild test` (macOS): **GRÜN** (`AntiMarkTests` 33/33; `AntiMarkUITests` 2/2 Dual-Locale EN & DE)
-  - **Gesamt:** 124/124 automatisierte Tests (95 macOS/SwiftPM + 25 iOS-Unit/E2E + 4 iOS/iPadOS-XCUITest-Läufe) grün
+  - **Gesamt:** 125/125 automatisierte Tests (95 macOS/SwiftPM + 26 iOS-Unit/E2E + 4 iOS/iPadOS-XCUITest-Läufe) grün
 
 ## Dauerhafte iOS-/iPadOS-Qualitätsregel
 - Für `AntiMarkiOS` gilt ab sofort verbindlich: **Kein Meilenstein ohne grüne XCUITests (`./scripts/verify-ios-ui.sh`) + automatisch geprüfte Screenshots für iPhone & iPad** (getrennt vom schnellen Pre-Commit-Gate `./scripts/verify.sh`).
@@ -50,6 +50,12 @@
   - **P1-4 (Viewport-begrenztes `foldOverlayView`):** Frame strikt auf `bounds` + `contentOffset` begrenzt (verhindert Metal-Texturlimit/OOM ab ~300 Zeilen @3x) + Sichtbereichs-Filterung.
   - **P2-1 bis P2-6 & P3:** Kompakte iPhone-Statusbar ohne redundanten Dateinamen + `.layoutPriority`; zweizeilige `iOSSearchReplaceBarView` auf iPhone; `.onChange(of: fileURL)` für Shortcut-Closures; natives `UITextView.replace(_:withText:)` mit minimalem UTF-16-Diff, sauberem Undo-Grouping, `updateMetadata` vor `selectedRange` und `⌘Z`/`⇧⌘Z`-Deaktivierung bei Fokus in der Suchleiste; gecancelte Scroll-Sync-Guard-Tasks + `@ObservationIgnored` Direct-Callbacks + `O(log N)` `iOSLineRangeIndex`; `loadFileRepresentation` + `copyItem` für Non-File-PDFs, `autoreleasepool` pro PDF-Seite, striktes `ShareHandoffStore.requireAppGroup()` und nutzerfreundliche Fehlermeldungen; iPadOS-26-Trailing-Padding (24 pt) & Chevron-Hit-Buffer.
   - **7 Testlücken geschlossen:** Leak-Test (`weak var`), Share-URL-Einstieg inkl. Fehler-States, echter Coordinator-Folding-/Hit-Test + 600-Zeilen-Viewport-Overlay-Test, Scroll-Sync-Test mit enger Toleranz inkl. eingeklappter Abschnitte, Mixed-Native+Programmatic+Replace-All-Undo-Test, sowie XCUITests für `iOSSearchReplaceBarView`, `.fileExporter` (*Speichern unter…*), echten Chevron-Tap, Statusbar-Truncation auf iPhone 17e und entschärftes `createAndOpenDocument`.
+- [x] **V2.0 M3 Real-Device-Polish (iPad Pro / iPadOS 27.3 Feedback):**
+  - **Menüleiste & Touch-Parität:** Schwach referenzierte `iOSActiveSceneActionsRegistry` + dedizierte `AntiMarkiOSCommands` + `UIMenuSystem.main.setNeedsRebuild()` halten `Ablage -> Speichern unter…` und alle Menüpunkte auch bei geöffneter iPadOS-Menüleiste aktiv; statische `Button`-Einträge für alle 3 Agentic-Vorlagen und 5 XML-Presets verhindern leere `UIMenuSystem`-Untermenüs; *Suchen & Ersetzen…* sowie *Abschnitt ein-/ausklappen* direkt per Touch in der In-App-Toolbar erreichbar.
+  - **Echter `.html`-Export (`UTType.html`):** *Rich Text / HTML* erzeugt nun eine valide, eigenständige UTF-8-HTML5-Datei (`\(stem).html`) ohne Frontmatter oder lokale Link-Leaks (mit Unit-Test & Staging-Lifecycle).
+  - **„Speichern unter…“ mit Extension-Auswahl:** Vorgeschaltetes kompaktes Options-Sheet (`iOSSaveAsOptionsSheet`) mit Dateiname + Extension-Picker (`.md`, `.mdc`, `.prompt`, `.txt`) und dedizierten UTTypes (`de.antimark.mdc`, `de.antimark.prompt`) vor `.fileExporter`.
+  - **Teilen per Mail / `UIActivityViewController`:** Alle 5 Share-Formate einheitlich über `UIActivityViewController` (statt `ShareLink`) mit Dismiss-Abwarten & sauberem iPad-Popover-Anchoring.
+  - **CI-Stabilisierung:** `scripts/verify-ios-ui.sh` leert nur noch `Documents/` und stoppt `com.apple.FileProvider` sauber neu (kein `simctl uninstall` + `sleep 1` mehr).
 
 ## Testmatrix V2.0 M3 (`AntiMarkiOS`, alle 8 Szenarien GRÜN)
 
@@ -70,4 +76,4 @@
 3. **V2.0 M4 — TestFlight / App Store Release-Pipeline:** Archive-Skript, Provisioning & Beta-Distribution vorbereiten.
 
 ## Offene Fragen / Blocker
-- Keine – `./scripts/verify.sh` (4 Gates inkl. voller macOS-1.7.1-Regression) und `./scripts/verify-ios-ui.sh` (25 Unit-/E2E-Tests + 4 DE/EN XCUITest-Läufe mit 13 iPhone- & 15 iPad-Screenshots auf `iPhone 17e` & `iPad Pro 13-inch (M5)`) sind zu 100 % grün.
+- Keine – `./scripts/verify.sh` (4 Gates inkl. voller macOS-1.7.1-Regression) und `./scripts/verify-ios-ui.sh` (26 Unit-/E2E-Tests + 4 DE/EN XCUITest-Läufe mit 13 iPhone- & 15 iPad-Screenshots auf `iPhone 17e` & `iPad Pro 13-inch (M5)`) sind zu 100 % grün.

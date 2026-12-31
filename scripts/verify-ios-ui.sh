@@ -89,11 +89,14 @@ run_device_suite() {
         "AntiMarkiOSUITests/AntiMarkiOSUITests/testEnglishLocaleCoreFlows"
     )
     for test_id in "${ui_tests[@]}"; do
-        # Reset app container cleanly via simctl uninstall so Simulator's FileProvider LocalStorage
-        # daemon drops stale bookmarks between locale passes (avoiding DOCErrorDomain 1).
+        # Clear only Documents/ inside the existing app container and reset Simulator's FileProvider
+        # daemon cleanly (no `simctl uninstall` / `sleep` flake, no stale bookmark DOCErrorDomain 1).
         xcrun simctl terminate "$device_name" de.antimark.ios 2>/dev/null || true
-        xcrun simctl uninstall "$device_name" de.antimark.ios 2>/dev/null || true
-        sleep 1
+        local data_dir=""
+        if data_dir="$(xcrun simctl get_app_container "$device_name" de.antimark.ios data 2>/dev/null)" && [[ -d "${data_dir}/Documents" ]]; then
+            find "${data_dir}/Documents" -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null || true
+        fi
+        xcrun simctl spawn "$device_name" launchctl stop com.apple.FileProvider 2>/dev/null || true
 
         if command -v xcbeautify >/dev/null 2>&1; then
             TEST_RUNNER_ANTIMARK_SCREENSHOT_DIR="$screenshot_dir" \

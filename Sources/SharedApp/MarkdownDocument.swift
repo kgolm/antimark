@@ -4,6 +4,8 @@ import UniformTypeIdentifiers
 
 extension UTType {
     nonisolated static let markdownDocument = UTType(importedAs: "net.daringfireball.markdown", conformingTo: .plainText)
+    nonisolated static let mdcDocument = UTType(filenameExtension: "mdc", conformingTo: .markdownDocument) ?? .markdownDocument
+    nonisolated static let promptDocument = UTType(filenameExtension: "prompt", conformingTo: .markdownDocument) ?? .markdownDocument
 }
 
 /// Thread-safe FIFO queue supplying initial Markdown text for new unsaved windows opened via
@@ -40,7 +42,7 @@ struct MarkdownDocument: FileDocument {
         return types
     }
 
-    static let writableContentTypes: [UTType] = [.markdownDocument, .plainText]
+    static let writableContentTypes: [UTType] = [.markdownDocument, .mdcDocument, .promptDocument, .plainText]
 
     var text: String
 

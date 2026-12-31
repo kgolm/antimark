@@ -39,9 +39,11 @@ struct iOSDocumentEditorView: View {
     let fileURL: URL?
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
     @State private var controller = iOSEditorSessionController()
     @State private var dismissRegistrationID = UUID()
+    @State private var sceneActionsRegistrationID = UUID()
     @State private var showYAMLDiagnosticsPopover = false
     @State private var hasAppliedInitialSizeClass = false
 
@@ -137,6 +139,10 @@ struct iOSDocumentEditorView: View {
         .focusedSceneValue(\.iOSActiveEditorActions, controller.activeEditorActions)
         .onAppear {
             wireActiveEditorActions()
+            iOSActiveSceneActionsRegistry.shared.register(
+                id: sceneActionsRegistrationID,
+                actions: controller.activeEditorActions
+            )
             let dismissAction = dismiss
             iOSShareHandoffCoordinator.shared.registerDismissCurrentDocumentHandler(id: dismissRegistrationID) {
                 dismissAction()
@@ -149,8 +155,17 @@ struct iOSDocumentEditorView: View {
         }
         .onDisappear {
             showYAMLDiagnosticsPopover = false
+            iOSActiveSceneActionsRegistry.shared.unregister(id: sceneActionsRegistrationID)
             iOSShareHandoffCoordinator.shared.unregisterDismissCurrentDocumentHandler(id: dismissRegistrationID)
             controller.teardown()
+        }
+        .onChange(of: scenePhase) { _, newPhase in
+            if newPhase == .active {
+                iOSActiveSceneActionsRegistry.shared.markActive(
+                    id: sceneActionsRegistrationID,
+                    actions: controller.activeEditorActions
+                )
+            }
         }
         .onChange(of: horizontalSizeClass) { _, newClass in
             if newClass == .compact && controller.paneMode == .split {
@@ -169,11 +184,32 @@ struct iOSDocumentEditorView: View {
         .onChange(of: fileURL) { _, _ in
             wireActiveEditorActions()
         }
+        .sheet(
+            isPresented: $controller.isPresentingSaveAsOptions,
+            onDismiss: {
+                controller.presentPendingFileExporterIfReady()
+            }
+        ) {
+            iOSSaveAsOptionsSheet(
+                filenameStem: $controller.saveAsFilenameStem,
+                selectedExtension: $controller.saveAsSelectedExtension,
+                fallbackMarkdown: document.text,
+                sourceURL: fileURL,
+                onCancel: {
+                    controller.isPresentingSaveAsOptions = false
+                },
+                onContinue: {
+                    controller.confirmSaveAsOptions(markdown: document.text, sourceURL: fileURL)
+                }
+            )
+            .presentationDetents([.height(300)])
+            .presentationDragIndicator(.visible)
+        }
         .fileExporter(
             isPresented: $controller.isPresentingFileExporter,
             document: MarkdownDocument(text: document.text),
-            contentType: iOSSaveAsHelper.exportContentType(for: fileURL),
-            defaultFilename: iOSSaveAsHelper.suggestedExportFilename(markdown: document.text, sourceURL: fileURL)
+            contentType: controller.activeSaveAsContentType,
+            defaultFilename: controller.activeSaveAsFilename
         ) { result in
             switch result {
             case .success(let exportedURL):
@@ -328,6 +364,13 @@ struct iOSDocumentEditorView: View {
             }
             .accessibilityIdentifier("iosFindMenuButton")
 
+            Button {
+                controller.presentSearchBar(withReplace: true, isCompact: layout.isCompact)
+            } label: {
+                Label(iOSL10n.string("toolbar.findAndReplace"), systemImage: "arrow.triangle.2.circlepath")
+            }
+            .accessibilityIdentifier("iosFindReplaceMenuButton")
+
             Menu {
                 Button {
                     controller.toggleFoldAtCursor()
@@ -335,6 +378,22 @@ struct iOSDocumentEditorView: View {
                     Label(iOSL10n.string("folding.toggle"), systemImage: "chevron.up.chevron.down")
                 }
                 .disabled(controller.foldRegions.isEmpty)
+
+                Button {
+                    controller.foldSectionAtCursor()
+                } label: {
+                    Label(iOSL10n.string("folding.fold"), systemImage: "chevron.right")
+                }
+                .disabled(controller.foldRegions.isEmpty)
+
+                Button {
+                    controller.unfoldSectionAtCursor()
+                } label: {
+                    Label(iOSL10n.string("folding.unfold"), systemImage: "chevron.down")
+                }
+                .disabled(controller.collapsedFoldLines.isEmpty)
+
+                Divider()
 
                 Button {
                     controller.foldAllSections()
@@ -411,23 +470,49 @@ struct iOSDocumentEditorView: View {
             .disabled(!isEditorVisible)
 
             Menu {
-                ForEach(AgenticTemplateKind.allCases) { template in
-                    Button(iOSL10n.templateTitle(template)) {
-                        controller.insertAgenticTemplate(template, documentText: &document.text, fileURL: fileURL)
-                    }
-                    .disabled(!isEditorVisible)
+                Button(iOSL10n.templateTitle(.structuredPrompt)) {
+                    controller.insertAgenticTemplate(.structuredPrompt, documentText: &document.text, fileURL: fileURL)
                 }
+                .disabled(!isEditorVisible)
+
+                Button(iOSL10n.templateTitle(.preCodeTestMatrix)) {
+                    controller.insertAgenticTemplate(.preCodeTestMatrix, documentText: &document.text, fileURL: fileURL)
+                }
+                .disabled(!isEditorVisible)
+
+                Button(iOSL10n.templateTitle(.agentSkillSkeleton)) {
+                    controller.insertAgenticTemplate(.agentSkillSkeleton, documentText: &document.text, fileURL: fileURL)
+                }
+                .disabled(!isEditorVisible)
             } label: {
                 Label(iOSL10n.string("agent.insertTemplate"), systemImage: "doc.badge.plus")
             }
 
             Menu {
-                ForEach(XMLPromptBlockSupport.presetTagNames, id: \.self) { preset in
-                    Button("<\(preset)>") {
-                        controller.applyFormatting(.wrapXMLTag(name: preset), documentText: &document.text)
-                    }
-                    .disabled(!isEditorVisible)
+                Button("<context>") {
+                    controller.applyFormatting(.wrapXMLTag(name: "context"), documentText: &document.text)
                 }
+                .disabled(!isEditorVisible)
+
+                Button("<instructions>") {
+                    controller.applyFormatting(.wrapXMLTag(name: "instructions"), documentText: &document.text)
+                }
+                .disabled(!isEditorVisible)
+
+                Button("<constraints>") {
+                    controller.applyFormatting(.wrapXMLTag(name: "constraints"), documentText: &document.text)
+                }
+                .disabled(!isEditorVisible)
+
+                Button("<example>") {
+                    controller.applyFormatting(.wrapXMLTag(name: "example"), documentText: &document.text)
+                }
+                .disabled(!isEditorVisible)
+
+                Button("<output_format>") {
+                    controller.applyFormatting(.wrapXMLTag(name: "output_format"), documentText: &document.text)
+                }
+                .disabled(!isEditorVisible)
 
                 Divider()
 
@@ -465,7 +550,7 @@ struct iOSDocumentEditorView: View {
     private var shareMenu: some View {
         Menu {
             Button {
-                controller.isPresentingFileExporter = true
+                controller.presentSaveAsOptions(markdown: document.text, sourceURL: fileURL)
             } label: {
                 Label(iOSL10n.string("toolbar.saveAs"), systemImage: "square.and.arrow.down")
             }
@@ -473,8 +558,11 @@ struct iOSDocumentEditorView: View {
 
             Divider()
 
-            // Native SwiftUI ShareLink for instant Markdown plain-text sharing (reactive to observable selection)
-            ShareLink(item: controller.shareableMarkdownText(for: document.text)) {
+            // Route ALL 5 outgoing formats uniformly through `UIActivityViewController` (with proper
+            // iPad popover anchoring and post-menu-dismissal timing so Mail's Cancel bar renders cleanly).
+            Button {
+                triggerShare(format: .markdownText)
+            } label: {
                 Label(iOSOutgoingShareFormat.markdownText.localizedTitle, systemImage: iOSOutgoingShareFormat.markdownText.systemImage)
             }
 
@@ -618,7 +706,7 @@ struct iOSDocumentEditorView: View {
             controller?.togglePreviewPane(isCompact: currentLayout.isCompact)
         }
         actions.presentSaveAs = { [weak controller] in
-            controller?.isPresentingFileExporter = true
+            controller?.presentSaveAsOptions(markdown: textBinding.wrappedValue, sourceURL: currentFileURL)
         }
         actions.presentSearch = { [weak controller] withReplace in
             controller?.presentSearchBar(withReplace: withReplace, isCompact: currentLayout.isCompact)
@@ -720,6 +808,80 @@ private struct iOSOptionalKeyboardShortcutModifier: ViewModifier {
             content.keyboardShortcut(key, modifiers: modifiers)
         } else {
             content
+        }
+    }
+}
+
+/// Compact pre-export sheet letting iOS/iPadOS users choose filename and target extension
+/// (`.md`, `.mdc`, `.prompt`, `.txt`) before launching the system `.fileExporter`.
+private struct iOSSaveAsOptionsSheet: View {
+    @Binding var filenameStem: String
+    @Binding var selectedExtension: iOSSaveAsExtension
+    let fallbackMarkdown: String
+    let sourceURL: URL?
+    let onCancel: () -> Void
+    let onContinue: () -> Void
+
+    private var previewFilename: String {
+        iOSSaveAsHelper.exportFilename(
+            stem: filenameStem,
+            extension: selectedExtension,
+            fallbackMarkdown: fallbackMarkdown,
+            sourceURL: sourceURL
+        )
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section(iOSL10n.string("saveAs.sheet.filename")) {
+                    TextField(iOSL10n.string("saveAs.sheet.filenamePlaceholder"), text: $filenameStem)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                        .onSubmit {
+                            onContinue()
+                        }
+                        .accessibilityIdentifier("iosSaveAsFilenameField")
+                }
+
+                Section(iOSL10n.string("saveAs.sheet.extension")) {
+                    Picker(iOSL10n.string("saveAs.sheet.extension"), selection: $selectedExtension) {
+                        ForEach(iOSSaveAsExtension.allCases) { ext in
+                            Text(ext.displayLabel).tag(ext)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("iosSaveAsExtensionPicker")
+
+                    HStack {
+                        Text(iOSL10n.string("saveAs.sheet.preview"))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Text(previewFilename)
+                            .font(.callout.monospaced())
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .accessibilityIdentifier("iosSaveAsPreviewFilename")
+                    }
+                }
+            }
+            .navigationTitle(iOSL10n.string("saveAs.sheet.title"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(iOSL10n.string("common.cancel")) {
+                        onCancel()
+                    }
+                    .accessibilityIdentifier("iosSaveAsCancelButton")
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(iOSL10n.string("saveAs.sheet.continue")) {
+                        onContinue()
+                    }
+                    .fontWeight(.semibold)
+                    .accessibilityIdentifier("iosSaveAsContinueButton")
+                }
+            }
         }
     }
 }

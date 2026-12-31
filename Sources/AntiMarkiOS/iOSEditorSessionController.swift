@@ -23,11 +23,75 @@ enum iOSPaneMode: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+/// Supported file extensions offered in the iOS/iPadOS "Save As…" pre-export options sheet.
+enum iOSSaveAsExtension: String, CaseIterable, Identifiable, Sendable {
+    case md
+    case mdc
+    case prompt
+    case txt
+
+    var id: String { rawValue }
+
+    var displayLabel: String { ".\(rawValue)" }
+
+    var contentType: UTType {
+        switch self {
+        case .md: return .markdownDocument
+        case .mdc: return .mdcDocument
+        case .prompt: return .promptDocument
+        case .txt: return .plainText
+        }
+    }
+
+    static func preferred(for sourceURL: URL?) -> iOSSaveAsExtension {
+        guard let ext = sourceURL?.pathExtension.lowercased(), !ext.isEmpty else {
+            return .md
+        }
+        return iOSSaveAsExtension(rawValue: ext) ?? .md
+    }
+}
+
 /// Pure helper computing suggested filename and `UTType` for iOS/iPadOS "Save As…" (`.fileExporter`).
 enum iOSSaveAsHelper {
     static func displayFilename(for fileURL: URL?) -> String? {
         guard let name = fileURL?.lastPathComponent, !name.isEmpty else { return nil }
         return name
+    }
+
+    static func suggestedStem(markdown: String, sourceURL: URL?) -> String {
+        if let existing = displayFilename(for: sourceURL) {
+            let stem = (existing as NSString).deletingPathExtension
+            if !stem.isEmpty {
+                return stem
+            }
+        }
+        return SharePayloadNormalizer.suggestedFilenameStem(
+            for: markdown,
+            sourceURL: sourceURL,
+            fallback: "Untitled"
+        )
+    }
+
+    static func exportFilename(
+        stem: String,
+        extension ext: iOSSaveAsExtension,
+        fallbackMarkdown: String = "",
+        sourceURL: URL? = nil
+    ) -> String {
+        let trimmed = stem.trimmingCharacters(in: .whitespacesAndNewlines)
+        var cleanedStem = trimmed
+        for known in iOSSaveAsExtension.allCases {
+            let suffix = ".\(known.rawValue)"
+            if cleanedStem.lowercased().hasSuffix(suffix) {
+                cleanedStem = String(cleanedStem.dropLast(suffix.count))
+                break
+            }
+        }
+        cleanedStem = SharePayloadNormalizer.sanitizeFilenameComponent(cleanedStem)
+        if cleanedStem.isEmpty {
+            cleanedStem = suggestedStem(markdown: fallbackMarkdown, sourceURL: sourceURL)
+        }
+        return "\(cleanedStem).\(ext.rawValue)"
     }
 
     static func suggestedExportFilename(markdown: String, sourceURL: URL?) -> String {
@@ -43,13 +107,7 @@ enum iOSSaveAsHelper {
     }
 
     static func exportContentType(for sourceURL: URL?) -> UTType {
-        guard let ext = sourceURL?.pathExtension.lowercased(), !ext.isEmpty else {
-            return .markdownDocument
-        }
-        if ext == "txt" {
-            return .plainText
-        }
-        return .markdownDocument
+        iOSSaveAsExtension.preferred(for: sourceURL).contentType
     }
 }
 
@@ -117,7 +175,14 @@ final class iOSEditorSessionController {
     // Custom XML tag prompt & Save As triggers
     var isPresentingCustomXMLAlert: Bool = false
     var customXMLTagDraft: String = "context"
+    var isPresentingSaveAsOptions: Bool = false
+    var saveAsFilenameStem: String = ""
+    var saveAsSelectedExtension: iOSSaveAsExtension = .md
+    var activeSaveAsFilename: String = "Untitled.md"
+    var activeSaveAsContentType: UTType = .markdownDocument
     var isPresentingFileExporter: Bool = false
+    @ObservationIgnored
+    private var shouldPresentFileExporterOnOptionsDismiss: Bool = false
 
     @ObservationIgnored
     weak var textView: UITextView?
@@ -240,6 +305,33 @@ final class iOSEditorSessionController {
                 self?.transientStatusMessage = nil
             }
         }
+    }
+
+    // MARK: - Save As Options (Extension Picker -> .fileExporter)
+
+    func presentSaveAsOptions(markdown: String, sourceURL: URL?) {
+        saveAsFilenameStem = iOSSaveAsHelper.suggestedStem(markdown: markdown, sourceURL: sourceURL)
+        saveAsSelectedExtension = iOSSaveAsExtension.preferred(for: sourceURL)
+        shouldPresentFileExporterOnOptionsDismiss = false
+        isPresentingSaveAsOptions = true
+    }
+
+    func confirmSaveAsOptions(markdown: String, sourceURL: URL?) {
+        activeSaveAsFilename = iOSSaveAsHelper.exportFilename(
+            stem: saveAsFilenameStem,
+            extension: saveAsSelectedExtension,
+            fallbackMarkdown: markdown,
+            sourceURL: sourceURL
+        )
+        activeSaveAsContentType = saveAsSelectedExtension.contentType
+        shouldPresentFileExporterOnOptionsDismiss = true
+        isPresentingSaveAsOptions = false
+    }
+
+    func presentPendingFileExporterIfReady() {
+        guard shouldPresentFileExporterOnOptionsDismiss else { return }
+        shouldPresentFileExporterOnOptionsDismiss = false
+        isPresentingFileExporter = true
     }
 
     // MARK: - Formatting & Agentic Workflows
@@ -913,5 +1005,57 @@ extension FocusedValues {
     var iOSActiveEditorActions: iOSActiveEditorActions? {
         get { self[iOSActiveEditorActionsKey.self] }
         set { self[iOSActiveEditorActionsKey.self] = newValue }
+    }
+}
+
+/// Weakly tracks mounted `iOSDocumentEditorView` action bridges so iPadOS 26/27 menu bar commands
+/// (e.g. `File -> Save As…`, `Agent -> Insert Template`) stay active when opening the top menu bar
+/// shifts responder focus away from `UITextView`, without ever retaining controllers or leaking memory.
+@MainActor
+@Observable
+final class iOSActiveSceneActionsRegistry {
+    static let shared = iOSActiveSceneActionsRegistry()
+
+    private struct Entry {
+        let id: UUID
+        weak var actions: iOSActiveEditorActions?
+    }
+
+    @ObservationIgnored
+    private var entries: [Entry] = []
+
+    private(set) var revision: Int = 0
+
+    var activeActions: iOSActiveEditorActions? {
+        _ = revision
+        return entries.last(where: { $0.actions != nil })?.actions
+    }
+
+    func register(id: UUID, actions: iOSActiveEditorActions) {
+        entries.removeAll { $0.id == id || $0.actions == nil }
+        entries.append(Entry(id: id, actions: actions))
+        revision &+= 1
+        UIMenuSystem.main.setNeedsRebuild()
+    }
+
+    func markActive(id: UUID, actions: iOSActiveEditorActions) {
+        if entries.last?.id == id, entries.last?.actions === actions {
+            return
+        }
+        register(id: id, actions: actions)
+    }
+
+    func unregister(id: UUID) {
+        let before = entries.count
+        entries.removeAll { $0.id == id || $0.actions == nil }
+        if entries.count != before {
+            revision &+= 1
+            UIMenuSystem.main.setNeedsRebuild()
+        }
+    }
+
+    func resetForTesting() {
+        entries.removeAll()
+        revision &+= 1
     }
 }

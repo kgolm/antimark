@@ -92,7 +92,7 @@ final class AntiMarkiOSSceneDelegate: NSObject, UIWindowSceneDelegate {
 @main
 struct AntiMarkiOSApp: App {
     @UIApplicationDelegateAdaptor(AntiMarkiOSAppDelegate.self) private var appDelegate
-    @FocusedValue(\.iOSActiveEditorActions) private var editorActions
+    @State private var activeActionsRegistry = iOSActiveSceneActionsRegistry.shared
 
     init() {
         // Purge expired outgoing share staging & stale incoming handoff files (> 24 h / > 1 h)
@@ -111,255 +111,297 @@ struct AntiMarkiOSApp: App {
             }
         }
         .commands {
-            // File: Save As… (`⇧⌘S`)
-            CommandGroup(after: .saveItem) {
-                Button(iOSL10n.string("toolbar.saveAs")) {
-                    editorActions?.presentSaveAs()
+            AntiMarkiOSCommands(registry: activeActionsRegistry)
+        }
+    }
+}
+
+/// Dedicated SwiftUI `Commands` container observing both `@FocusedValue` and `iOSActiveSceneActionsRegistry`
+/// so iPadOS 26/27 menu bar items stay enabled when opening the top menu bar shifts responder focus,
+/// and static submenu buttons never render empty under UIKit `UIMenuSystem`.
+private struct AntiMarkiOSCommands: Commands {
+    @FocusedValue(\.iOSActiveEditorActions) private var focusedEditorActions
+    let registry: iOSActiveSceneActionsRegistry
+
+    private var editorActions: iOSActiveEditorActions? {
+        focusedEditorActions ?? registry.activeActions
+    }
+
+    var body: some Commands {
+        // File: Save As… (`⇧⌘S`)
+        CommandGroup(after: .saveItem) {
+            Button(iOSL10n.string("toolbar.saveAs")) {
+                editorActions?.presentSaveAs()
+            }
+            .keyboardShortcut("s", modifiers: [.shift, .command])
+            .disabled(editorActions == nil)
+        }
+
+        // Find & Replace (`⌘F`, `⌥⌘F`, `⌘G`, `⇧⌘G`)
+        CommandGroup(after: .pasteboard) {
+            Divider()
+
+            Menu(iOSL10n.string("menu.find")) {
+                Button(iOSL10n.string("toolbar.find")) {
+                    editorActions?.presentSearch(false)
                 }
-                .keyboardShortcut("s", modifiers: [.shift, .command])
+                .keyboardShortcut("f", modifiers: [.command])
+                .disabled(editorActions == nil)
+
+                Button(iOSL10n.string("toolbar.findAndReplace")) {
+                    editorActions?.presentSearch(true)
+                }
+                .keyboardShortcut("f", modifiers: [.option, .command])
+                .disabled(editorActions == nil)
+
+                Divider()
+
+                Button(iOSL10n.string("search.next")) {
+                    editorActions?.findNext()
+                }
+                .keyboardShortcut("g", modifiers: [.command])
+                .disabled(editorActions == nil)
+
+                Button(iOSL10n.string("search.previous")) {
+                    editorActions?.findPrevious()
+                }
+                .keyboardShortcut("g", modifiers: [.shift, .command])
+                .disabled(editorActions == nil)
+            }
+        }
+
+        // Format menu (Apple Notes & macOS parity)
+        CommandMenu(iOSL10n.string("menu.format")) {
+            Button(iOSL10n.string("toolbar.heading1")) {
+                editorActions?.applyFormatting(.heading1)
+            }
+            .keyboardShortcut("t", modifiers: [.shift, .command])
+            .disabled(editorActions == nil)
+
+            Button(iOSL10n.string("toolbar.heading")) {
+                editorActions?.applyFormatting(.heading2)
+            }
+            .keyboardShortcut("h", modifiers: [.shift, .command])
+            .disabled(editorActions == nil)
+
+            Button(iOSL10n.string("toolbar.heading3")) {
+                editorActions?.applyFormatting(.heading3)
+            }
+            .keyboardShortcut("j", modifiers: [.shift, .command])
+            .disabled(editorActions == nil)
+
+            Button(iOSL10n.string("toolbar.body")) {
+                editorActions?.applyFormatting(.body)
+            }
+            .keyboardShortcut("b", modifiers: [.shift, .command])
+            .disabled(editorActions == nil)
+
+            Divider()
+
+            Button(iOSL10n.string("toolbar.bold")) {
+                editorActions?.applyFormatting(.bold)
+            }
+            .keyboardShortcut("b", modifiers: [.command])
+            .disabled(editorActions == nil)
+
+            Button(iOSL10n.string("toolbar.italic")) {
+                editorActions?.applyFormatting(.italic)
+            }
+            .keyboardShortcut("i", modifiers: [.command])
+            .disabled(editorActions == nil)
+
+            Button(iOSL10n.string("toolbar.strikethrough")) {
+                editorActions?.applyFormatting(.strikethrough)
+            }
+            .keyboardShortcut("x", modifiers: [.shift, .command])
+            .disabled(editorActions == nil)
+
+            Button(iOSL10n.string("toolbar.monospace")) {
+                editorActions?.applyFormatting(.monospace)
+            }
+            .keyboardShortcut("m", modifiers: [.shift, .command])
+            .disabled(editorActions == nil)
+
+            Divider()
+
+            Button(iOSL10n.string("toolbar.checklist")) {
+                editorActions?.applyFormatting(.checklist)
+            }
+            .keyboardShortcut("l", modifiers: [.shift, .command])
+            .disabled(editorActions == nil)
+
+            Button(iOSL10n.string("toolbar.toggleChecklist")) {
+                editorActions?.applyFormatting(.toggleChecklistState)
+            }
+            .keyboardShortcut("u", modifiers: [.shift, .command])
+            .disabled(editorActions == nil)
+
+            Button(iOSL10n.string("toolbar.bulletList")) {
+                editorActions?.applyFormatting(.bulletList)
+            }
+            .keyboardShortcut("7", modifiers: [.option, .command])
+            .disabled(editorActions == nil)
+
+            Button(iOSL10n.string("toolbar.numberedList")) {
+                editorActions?.applyFormatting(.numberedList)
+            }
+            .keyboardShortcut("8", modifiers: [.option, .command])
+            .disabled(editorActions == nil)
+
+            Button(iOSL10n.string("toolbar.blockquote")) {
+                editorActions?.applyFormatting(.blockquote)
+            }
+            .keyboardShortcut("'", modifiers: [.command])
+            .disabled(editorActions == nil)
+
+            Button(iOSL10n.string("toolbar.link")) {
+                editorActions?.applyFormatting(.link(url: nil))
+            }
+            .keyboardShortcut("k", modifiers: [.command])
+            .disabled(editorActions == nil)
+
+            Divider()
+
+            Button(iOSL10n.string("agent.cleanUpMarkdown")) {
+                editorActions?.cleanUpTextToMarkdown()
+            }
+            .keyboardShortcut("m", modifiers: [.control, .shift, .command])
+            .disabled(editorActions == nil)
+        }
+
+        // Agentic Workflows menu
+        CommandMenu(iOSL10n.string("menu.agent")) {
+            Button(iOSL10n.string("agent.insertFrontmatter")) {
+                editorActions?.insertYAMLFrontmatter()
+            }
+            .keyboardShortcut("y", modifiers: [.control, .option, .command])
+            .disabled(editorActions == nil)
+
+            Menu(iOSL10n.string("agent.insertTemplate")) {
+                Button(iOSL10n.templateTitle(.structuredPrompt)) {
+                    editorActions?.insertAgenticTemplate(.structuredPrompt)
+                }
+                .disabled(editorActions == nil)
+
+                Button(iOSL10n.templateTitle(.preCodeTestMatrix)) {
+                    editorActions?.insertAgenticTemplate(.preCodeTestMatrix)
+                }
+                .disabled(editorActions == nil)
+
+                Button(iOSL10n.templateTitle(.agentSkillSkeleton)) {
+                    editorActions?.insertAgenticTemplate(.agentSkillSkeleton)
+                }
                 .disabled(editorActions == nil)
             }
 
-            // Find & Replace (`⌘F`, `⌥⌘F`, `⌘G`, `⇧⌘G`)
-            CommandGroup(after: .pasteboard) {
-                Divider()
+            Divider()
 
-                Menu(iOSL10n.string("menu.find")) {
-                    Button(iOSL10n.string("toolbar.find")) {
-                        editorActions?.presentSearch(false)
-                    }
-                    .keyboardShortcut("f", modifiers: [.command])
-                    .disabled(editorActions == nil)
-
-                    Button(iOSL10n.string("toolbar.findAndReplace")) {
-                        editorActions?.presentSearch(true)
-                    }
-                    .keyboardShortcut("f", modifiers: [.option, .command])
-                    .disabled(editorActions == nil)
-
-                    Divider()
-
-                    Button(iOSL10n.string("search.next")) {
-                        editorActions?.findNext()
-                    }
-                    .keyboardShortcut("g", modifiers: [.command])
-                    .disabled(editorActions == nil)
-
-                    Button(iOSL10n.string("search.previous")) {
-                        editorActions?.findPrevious()
-                    }
-                    .keyboardShortcut("g", modifiers: [.shift, .command])
-                    .disabled(editorActions == nil)
+            Menu(iOSL10n.string("agent.wrapXMLTag")) {
+                Button("<context>") {
+                    editorActions?.applyFormatting(.wrapXMLTag(name: "context"))
                 }
-            }
-
-            // Format menu (Apple Notes & macOS parity)
-            CommandMenu(iOSL10n.string("menu.format")) {
-                Button(iOSL10n.string("toolbar.heading1")) {
-                    editorActions?.applyFormatting(.heading1)
-                }
-                .keyboardShortcut("t", modifiers: [.shift, .command])
                 .disabled(editorActions == nil)
 
-                Button(iOSL10n.string("toolbar.heading")) {
-                    editorActions?.applyFormatting(.heading2)
+                Button("<instructions>") {
+                    editorActions?.applyFormatting(.wrapXMLTag(name: "instructions"))
                 }
-                .keyboardShortcut("h", modifiers: [.shift, .command])
                 .disabled(editorActions == nil)
 
-                Button(iOSL10n.string("toolbar.heading3")) {
-                    editorActions?.applyFormatting(.heading3)
+                Button("<constraints>") {
+                    editorActions?.applyFormatting(.wrapXMLTag(name: "constraints"))
                 }
-                .keyboardShortcut("j", modifiers: [.shift, .command])
                 .disabled(editorActions == nil)
 
-                Button(iOSL10n.string("toolbar.body")) {
-                    editorActions?.applyFormatting(.body)
+                Button("<example>") {
+                    editorActions?.applyFormatting(.wrapXMLTag(name: "example"))
                 }
-                .keyboardShortcut("b", modifiers: [.shift, .command])
+                .disabled(editorActions == nil)
+
+                Button("<output_format>") {
+                    editorActions?.applyFormatting(.wrapXMLTag(name: "output_format"))
+                }
                 .disabled(editorActions == nil)
 
                 Divider()
 
-                Button(iOSL10n.string("toolbar.bold")) {
-                    editorActions?.applyFormatting(.bold)
+                Button(iOSL10n.string("agent.customXMLTag")) {
+                    editorActions?.presentCustomXMLTagPrompt()
                 }
-                .keyboardShortcut("b", modifiers: [.command])
-                .disabled(editorActions == nil)
-
-                Button(iOSL10n.string("toolbar.italic")) {
-                    editorActions?.applyFormatting(.italic)
-                }
-                .keyboardShortcut("i", modifiers: [.command])
-                .disabled(editorActions == nil)
-
-                Button(iOSL10n.string("toolbar.strikethrough")) {
-                    editorActions?.applyFormatting(.strikethrough)
-                }
-                .keyboardShortcut("x", modifiers: [.shift, .command])
-                .disabled(editorActions == nil)
-
-                Button(iOSL10n.string("toolbar.monospace")) {
-                    editorActions?.applyFormatting(.monospace)
-                }
-                .keyboardShortcut("m", modifiers: [.shift, .command])
-                .disabled(editorActions == nil)
-
-                Divider()
-
-                Button(iOSL10n.string("toolbar.checklist")) {
-                    editorActions?.applyFormatting(.checklist)
-                }
-                .keyboardShortcut("l", modifiers: [.shift, .command])
-                .disabled(editorActions == nil)
-
-                Button(iOSL10n.string("toolbar.toggleChecklist")) {
-                    editorActions?.applyFormatting(.toggleChecklistState)
-                }
-                .keyboardShortcut("u", modifiers: [.shift, .command])
-                .disabled(editorActions == nil)
-
-                Button(iOSL10n.string("toolbar.bulletList")) {
-                    editorActions?.applyFormatting(.bulletList)
-                }
-                .keyboardShortcut("7", modifiers: [.option, .command])
-                .disabled(editorActions == nil)
-
-                Button(iOSL10n.string("toolbar.numberedList")) {
-                    editorActions?.applyFormatting(.numberedList)
-                }
-                .keyboardShortcut("8", modifiers: [.option, .command])
-                .disabled(editorActions == nil)
-
-                Button(iOSL10n.string("toolbar.blockquote")) {
-                    editorActions?.applyFormatting(.blockquote)
-                }
-                .keyboardShortcut("'", modifiers: [.command])
-                .disabled(editorActions == nil)
-
-                Button(iOSL10n.string("toolbar.link")) {
-                    editorActions?.applyFormatting(.link(url: nil))
-                }
-                .keyboardShortcut("k", modifiers: [.command])
-                .disabled(editorActions == nil)
-
-                Divider()
-
-                Button(iOSL10n.string("agent.cleanUpMarkdown")) {
-                    editorActions?.cleanUpTextToMarkdown()
-                }
-                .keyboardShortcut("m", modifiers: [.control, .shift, .command])
+                .keyboardShortcut("x", modifiers: [.control, .command])
                 .disabled(editorActions == nil)
             }
 
-            // Agentic Workflows menu
-            CommandMenu(iOSL10n.string("menu.agent")) {
-                Button(iOSL10n.string("agent.insertFrontmatter")) {
-                    editorActions?.insertYAMLFrontmatter()
-                }
-                .keyboardShortcut("y", modifiers: [.control, .option, .command])
-                .disabled(editorActions == nil)
+            Divider()
 
-                Menu(iOSL10n.string("agent.insertTemplate")) {
-                    ForEach(AgenticTemplateKind.allCases) { template in
-                        Button(iOSL10n.templateTitle(template)) {
-                            editorActions?.insertAgenticTemplate(template)
-                        }
-                        .disabled(editorActions == nil)
-                    }
-                }
-
-                Divider()
-
-                Menu(iOSL10n.string("agent.wrapXMLTag")) {
-                    ForEach(XMLPromptBlockSupport.presetTagNames, id: \.self) { preset in
-                        Button("<\(preset)>") {
-                            editorActions?.applyFormatting(.wrapXMLTag(name: preset))
-                        }
-                        .disabled(editorActions == nil)
-                    }
-
-                    Divider()
-
-                    Button(iOSL10n.string("agent.customXMLTag")) {
-                        editorActions?.presentCustomXMLTagPrompt()
-                    }
-                    .keyboardShortcut("x", modifiers: [.control, .command])
-                    .disabled(editorActions == nil)
-                }
-
-                Divider()
-
-                Button(iOSL10n.string("agent.copyXMLContext")) {
-                    editorActions?.copyAsAgentXMLContext()
-                }
-                .keyboardShortcut("c", modifiers: [.control, .option, .command])
-                .disabled(editorActions == nil)
+            Button(iOSL10n.string("agent.copyXMLContext")) {
+                editorActions?.copyAsAgentXMLContext()
             }
+            .keyboardShortcut("c", modifiers: [.control, .option, .command])
+            .disabled(editorActions == nil)
+        }
 
-            // View & Document Folding shortcuts
-            CommandGroup(after: .toolbar) {
+        // View & Document Folding shortcuts
+        CommandGroup(after: .toolbar) {
+            Divider()
+
+            Button(iOSL10n.string("pane.editor")) {
+                editorActions?.setPaneMode(.editorOnly)
+            }
+            .keyboardShortcut("1", modifiers: [.control, .command])
+            .disabled(editorActions == nil)
+
+            Button(iOSL10n.string("pane.split")) {
+                editorActions?.setPaneMode(.split)
+            }
+            .keyboardShortcut("2", modifiers: [.control, .command])
+            .disabled(editorActions == nil)
+
+            Button(iOSL10n.string("pane.preview")) {
+                editorActions?.setPaneMode(.previewOnly)
+            }
+            .keyboardShortcut("3", modifiers: [.control, .command])
+            .disabled(editorActions == nil)
+
+            Button(iOSL10n.string("menu.view.togglePreview")) {
+                editorActions?.togglePreviewPane()
+            }
+            .keyboardShortcut("p", modifiers: [.control, .command])
+            .disabled(editorActions == nil)
+
+            Divider()
+
+            Menu(iOSL10n.string("folding.menu")) {
+                Button(iOSL10n.string("folding.toggle")) {
+                    editorActions?.toggleFoldAtCursor()
+                }
+                .keyboardShortcut("f", modifiers: [.control, .option])
+                .disabled(editorActions == nil)
+
+                Button(iOSL10n.string("folding.fold")) {
+                    editorActions?.foldSectionAtCursor()
+                }
+                .keyboardShortcut(.leftArrow, modifiers: [.option, .command])
+                .disabled(editorActions == nil)
+
+                Button(iOSL10n.string("folding.unfold")) {
+                    editorActions?.unfoldSectionAtCursor()
+                }
+                .keyboardShortcut(.rightArrow, modifiers: [.option, .command])
+                .disabled(editorActions == nil)
+
                 Divider()
 
-                Button(iOSL10n.string("pane.editor")) {
-                    editorActions?.setPaneMode(.editorOnly)
+                Button(iOSL10n.string("folding.foldAll")) {
+                    editorActions?.foldAllSections()
                 }
-                .keyboardShortcut("1", modifiers: [.control, .command])
+                .keyboardShortcut(.leftArrow, modifiers: [.option, .shift, .command])
                 .disabled(editorActions == nil)
 
-                Button(iOSL10n.string("pane.split")) {
-                    editorActions?.setPaneMode(.split)
+                Button(iOSL10n.string("folding.unfoldAll")) {
+                    editorActions?.unfoldAllSections()
                 }
-                .keyboardShortcut("2", modifiers: [.control, .command])
+                .keyboardShortcut(.rightArrow, modifiers: [.option, .shift, .command])
                 .disabled(editorActions == nil)
-
-                Button(iOSL10n.string("pane.preview")) {
-                    editorActions?.setPaneMode(.previewOnly)
-                }
-                .keyboardShortcut("3", modifiers: [.control, .command])
-                .disabled(editorActions == nil)
-
-                Button(iOSL10n.string("menu.view.togglePreview")) {
-                    editorActions?.togglePreviewPane()
-                }
-                .keyboardShortcut("p", modifiers: [.control, .command])
-                .disabled(editorActions == nil)
-
-                Divider()
-
-                Menu(iOSL10n.string("folding.menu")) {
-                    Button(iOSL10n.string("folding.toggle")) {
-                        editorActions?.toggleFoldAtCursor()
-                    }
-                    .keyboardShortcut("f", modifiers: [.control, .option])
-                    .disabled(editorActions == nil)
-
-                    Button(iOSL10n.string("folding.fold")) {
-                        editorActions?.foldSectionAtCursor()
-                    }
-                    .keyboardShortcut(.leftArrow, modifiers: [.option, .command])
-                    .disabled(editorActions == nil)
-
-                    Button(iOSL10n.string("folding.unfold")) {
-                        editorActions?.unfoldSectionAtCursor()
-                    }
-                    .keyboardShortcut(.rightArrow, modifiers: [.option, .command])
-                    .disabled(editorActions == nil)
-
-                    Divider()
-
-                    Button(iOSL10n.string("folding.foldAll")) {
-                        editorActions?.foldAllSections()
-                    }
-                    .keyboardShortcut(.leftArrow, modifiers: [.option, .shift, .command])
-                    .disabled(editorActions == nil)
-
-                    Button(iOSL10n.string("folding.unfoldAll")) {
-                        editorActions?.unfoldAllSections()
-                    }
-                    .keyboardShortcut(.rightArrow, modifiers: [.option, .shift, .command])
-                    .disabled(editorActions == nil)
-                }
             }
         }
     }
