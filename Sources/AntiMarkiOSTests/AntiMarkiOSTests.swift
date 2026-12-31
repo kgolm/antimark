@@ -162,14 +162,71 @@ final class AntiMarkiOSTests: XCTestCase {
         textView.isHidden = false
         controller.refreshUndoState()
         XCTAssertTrue(controller.canUndo, "Undo stack must remain intact across Editor <-> Preview visibility toggles and hidden checkbox edits.")
+        XCTAssertTrue(controller.canPerformUndo(isEditorVisible: true), "Undo must be enabled when editor is visible.")
+        XCTAssertFalse(controller.canPerformUndo(isEditorVisible: false), "Undo must be disabled in Preview-only mode even while undoManager has edits.")
+        XCTAssertFalse(controller.canPerformRedo(isEditorVisible: false), "Redo must be disabled in Preview-only mode.")
 
         let textAfterCheckbox = text
         controller.undo()
         XCTAssertTrue(text.contains("- [ ] Task world"), "First Undo after returning from Preview must revert checkbox toggle.")
         XCTAssertTrue(controller.canRedo)
+        XCTAssertTrue(controller.canPerformRedo(isEditorVisible: true), "Redo must be enabled when editor is visible after Undo.")
+        XCTAssertFalse(controller.canPerformRedo(isEditorVisible: false), "Redo must remain disabled in Preview-only mode even when redoManager has edits.")
 
         controller.redo()
         XCTAssertEqual(text, textAfterCheckbox, "Redo must cleanly restore the reverted checkbox toggle.")
+    }
+
+    // MARK: - REG-02 (QA-V20-M3-04): Real Simulator App Group Container Verification
+
+    func testLiveSimulatorAppGroupContainerResolvesWritesAndCleansUpWithoutFallback() async throws {
+        // Call `ShareHandoffStore.requireAppGroup` with the REAL system `FileManager.containerURL`
+        // (zero mock provider) to verify `group.de.antimark.shared` works live on iOS Simulator.
+        let liveStore = try ShareHandoffStore.requireAppGroup(ShareHandoffStore.appGroupIdentifier)
+        XCTAssertEqual(liveStore.writeDirectory.lastPathComponent, ShareHandoffStore.stagingDirectoryName)
+        XCTAssertNotEqual(
+            liveStore.writeDirectory.standardizedFileURL.resolvingSymlinksInPath().path,
+            ShareHandoffStore.defaultTemporaryStagingDirectory.standardizedFileURL.resolvingSymlinksInPath().path,
+            "Live App Group store must resolve to the shared App Group container, never private tmp."
+        )
+
+        let docsDir = tempRoot.appendingPathComponent("LiveGroupDocs", isDirectory: true)
+        let sourceMD = tempRoot.appendingPathComponent("LiveAppGroupNote.md")
+        let markdown = "---\nsource: live-app-group\n---\n# Live App Group Check  \n- [ ] Verify cleanup\n"
+        try markdown.write(to: sourceMD, atomically: true, encoding: .utf8)
+
+        let payloadID = "live-group-\(UUID().uuidString)"
+        let stagedCopy = try liveStore.stageFileCopy(from: sourceMD, payloadID: payloadID)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: stagedCopy.path))
+
+        let payload = ShareHandoffPayload(
+            id: payloadID,
+            kind: .fileURL,
+            filePath: stagedCopy.path,
+            isStagedFileCopy: true,
+            originalFilename: "LiveAppGroupNote.md"
+        )
+        let payloadJSON = try liveStore.writePayload(payload)
+        let handoffURL = try XCTUnwrap(liveStore.makeHandoffURL(for: payloadJSON))
+        XCTAssertEqual(handoffURL.scheme, "antimark")
+
+        let coordinator = iOSShareHandoffCoordinator.shared
+        coordinator.resetDeduplicationStateForTesting()
+        let persisted = try await coordinator.consumeAndPersistSharedDocument(
+            from: handoffURL,
+            store: liveStore,
+            destinationDirectory: docsDir
+        )
+        let persistedURL = try XCTUnwrap(persisted)
+        XCTAssertEqual(try String(contentsOf: persistedURL, encoding: .utf8), markdown)
+
+        // Negative assertions: 0 lingering JSON or staged copy artifacts inside the real App Group container
+        XCTAssertFalse(FileManager.default.fileExists(atPath: payloadJSON.path), "Consumed handoff JSON must be deleted from real App Group.")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: stagedCopy.path), "Consumed staged file copy must be deleted from real App Group.")
+        XCTAssertFalse(
+            FileManager.default.fileExists(atPath: stagedCopy.deletingLastPathComponent().path),
+            "Staged payload subfolder must be removed from real App Group."
+        )
     }
 
     func testControllerMetadataFormattingAndCheckboxToggle() {

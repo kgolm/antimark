@@ -93,6 +93,7 @@ struct iOSMarkdownPreviewView: UIViewRepresentable {
         webView.scrollView.backgroundColor = .systemBackground
         webView.accessibilityIdentifier = "iosMarkdownPreview"
         webView.isHidden = !isVisible
+        webView.accessibilityElementsHidden = !isVisible
 
         context.coordinator.webView = webView
         context.coordinator.schemeHandler = schemeHandler
@@ -110,6 +111,9 @@ struct iOSMarkdownPreviewView: UIViewRepresentable {
         context.coordinator.bindScrollSync()
         if webView.isHidden != !isVisible {
             webView.isHidden = !isVisible
+        }
+        if webView.accessibilityElementsHidden != !isVisible {
+            webView.accessibilityElementsHidden = !isVisible
         }
         context.coordinator.schemeHandler?.documentURL = documentURL
         context.coordinator.scheduleRender(

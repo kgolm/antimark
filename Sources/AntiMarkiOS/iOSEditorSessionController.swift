@@ -255,6 +255,18 @@ final class iOSEditorSessionController {
         canRedo = textView?.undoManager?.canRedo ?? false
     }
 
+    /// Returns whether the toolbar Undo action is enabled for the active pane visibility.
+    /// In Preview-only mode (`isEditorVisible == false`), Undo is always disabled while
+    /// keeping `UITextView`'s underlying `UndoManager` stack intact for when the editor returns.
+    func canPerformUndo(isEditorVisible: Bool) -> Bool {
+        isEditorVisible && canUndo
+    }
+
+    /// Returns whether the toolbar Redo action is enabled for the active pane visibility.
+    func canPerformRedo(isEditorVisible: Bool) -> Bool {
+        isEditorVisible && canRedo
+    }
+
     /// Synchronizes the observable selection state from `UITextView` without triggering redundant
     /// SwiftUI invalidations during normal zero-length caret typing.
     func updateSelection(_ range: NSRange) {

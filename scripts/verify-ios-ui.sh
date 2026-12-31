@@ -87,19 +87,23 @@ run_device_suite() {
     local ui_tests=(
         "AntiMarkiOSUITests/AntiMarkiOSUITests/testGermanCoreFlowsUndoPreviewShareRenameAndPersistence"
         "AntiMarkiOSUITests/AntiMarkiOSUITests/testEnglishLocaleCoreFlows"
+        "AntiMarkiOSUITests/AntiMarkiOSUITests/testIncomingShareURLHandoffAndPathTraversalRejection"
     )
     for test_id in "${ui_tests[@]}"; do
-        # Clear only Documents/ inside the existing app container and reset Simulator's FileProvider
-        # daemon cleanly (no `simctl uninstall` / `sleep` flake, no stale bookmark DOCErrorDomain 1).
+        # Terminate app and clear only incoming Share handoff staging inside the App Group container.
+        # Never uninstall the app, kill `com.apple.FileProvider`, or delete files inside `Documents/`
+        # from the host while the simulator is booted — doing so desynchronizes `fileproviderd`'s
+        # document-ID database and triggers `NSFileProviderErrorDomain -1005` / `DOCErrorDomain 1`.
         xcrun simctl terminate "$device_name" de.antimark.ios 2>/dev/null || true
-        local data_dir=""
-        if data_dir="$(xcrun simctl get_app_container "$device_name" de.antimark.ios data 2>/dev/null)" && [[ -d "${data_dir}/Documents" ]]; then
-            find "${data_dir}/Documents" -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null || true
+        local app_group_dir=""
+        app_group_dir="$(xcrun simctl get_app_container "$device_name" de.antimark.ios groups 2>/dev/null | awk '$1 == "group.de.antimark.shared" { print $2; exit }' || true)"
+        if [[ -n "$app_group_dir" && -d "${app_group_dir}/AntiMarkShareHandoff" ]]; then
+            find "${app_group_dir}/AntiMarkShareHandoff" -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null || true
         fi
-        xcrun simctl spawn "$device_name" launchctl stop com.apple.FileProvider 2>/dev/null || true
 
         if command -v xcbeautify >/dev/null 2>&1; then
             TEST_RUNNER_ANTIMARK_SCREENSHOT_DIR="$screenshot_dir" \
+            TEST_RUNNER_ANTIMARK_APP_GROUP_DIR="$app_group_dir" \
             xcodebuild test-without-building \
                 -project AntiMark.xcodeproj \
                 -scheme AntiMarkiOSUI \
@@ -109,6 +113,7 @@ run_device_suite() {
                 | xcbeautify --quiet --is-ci
         else
             TEST_RUNNER_ANTIMARK_SCREENSHOT_DIR="$screenshot_dir" \
+            TEST_RUNNER_ANTIMARK_APP_GROUP_DIR="$app_group_dir" \
             xcodebuild test-without-building \
                 -project AntiMark.xcodeproj \
                 -scheme AntiMarkiOSUI \

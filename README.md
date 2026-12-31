@@ -1,6 +1,6 @@
 # AntiMark
 
-Natives macOS-Markdown-Editorprojekt (Swift 6 / SwiftUI / AppKit, macOS 26.0+), optimiert für verlustfreie Kompatibilität mit **Apple Notizen** sowie für Markdown-Steuerungsdateien von KI-Agenten (`.md`, `.mdc`, `.prompt`, `GEMINI.md`, `AGENTS.md`, `SPEC.md`).
+Natives macOS-, iPadOS- & iOS-Markdown-Editorprojekt (Swift 6 / SwiftUI / AppKit / UIKit, macOS 26.0+ & iOS/iPadOS 26.0+), optimiert für verlustfreie Kompatibilität mit **Apple Notizen** sowie für Markdown-Steuerungsdateien von KI-Agenten (`.md`, `.mdc`, `.prompt`, `GEMINI.md`, `AGENTS.md`, `SPEC.md`).
 
 > *A lean, native Markdown editor built for agentic workflows — engineered for lossless round-trips with Apple Notes, offline preview, pandoc/Pages/PDF bridges, and bidirectional macOS Share Sheet integration.*
 
@@ -47,31 +47,38 @@ DEVELOPMENT_TEAM="<TEAM_ID>" NOTARY_PROFILE="<PROFIL>" ./scripts/release-macos.s
 
 ## Architektur & Modulstruktur
 
-AntiMark trennt Core-Logik, Dateisystem/Adapter und UI strikt in drei Module (lokales Swift-Package `Packages/AntiMarkKit` + macOS App-Target):
+AntiMark trennt Core-Logik, Dateisystem/Adapter und plattformspezifische UI strikt in ein gemeinsames Multi-Plattform-Swift-Package (`Packages/AntiMarkKit` für macOS 26 & iOS/iPadOS 26), eine geteilte Dokument-Schicht (`Sources/SharedApp`) sowie eigene App- & Extension-Targets für macOS (`AntiMark`) und iPadOS/iOS (`AntiMarkiOS`):
 
 ```text
 antimark/
-├── project.yml                      # Deklarative Xcode-Projektdefinition (xcodegen)
+├── project.yml                      # Deklarative Xcode-Projektdefinition (xcodegen, macOS + iOS)
 ├── Config/ReleaseSigning.xcconfig   # Developer-ID-/Hardened-Runtime-Signing (SignedRelease)
 ├── AntiMark.xcodeproj               # Generiertes Xcode-Projekt
 ├── Fixtures/
 │   ├── GoldenMaster/                # Anonymisierte Apple-Notizen-Regressionstests
 │   └── AppleNotes/                  # Gitignored – lokale echte Benutzer-Exporte
-├── Packages/AntiMarkKit/
+├── Packages/AntiMarkKit/            # Multi-Plattform (macOS 26 + iOS/iPadOS 26)
 │   ├── Sources/
-│   │   ├── CoreMarkdown/            # AST (swift-markdown), HTML/CSS-Renderer,
+│   │   ├── CoreMarkdown/            # AST (swift-markdown), HTML/CSS-Renderer, Folding,
 │   │   │                            # Formatierungs-Engine, Line-Mapper, Tokenizer, HTML→MD
 │   │   └── DocumentIO/              # Verlustfreies UTF-8 I/O, Save As (+Attachments),
-│   │                                # NFC/NFD AssetResolver, AttachmentStorage, ExportAdapter-API
-│   └── Tests/                       # Headless Swift-Testing-Suites
+│   │                                # NFC/NFD AssetResolver, ShareHandoffStore, Adapter-API
+│   └── Tests/                       # Headless Swift-Testing-Suites (CoreMarkdown + DocumentIO)
 └── Sources/
-    ├── AntiMarkApp/                 # DocumentGroup, NSTextView-Bridge, Offline-WKWebView,
+    ├── SharedApp/                   # Gemeinsame FileDocument- & Queue-Schicht (macOS + iOS)
+    ├── AntiMarkApp/                 # macOS DocumentGroup, NSTextView-Bridge, Offline-WKWebView,
     │                                # WKURLSchemeHandler, Apple-Notes-Menü, PasteboardBridge,
     │                                # ShareHandoffCoordinator & OutgoingShareService
     ├── AntiMarkShareExtension/      # macOS Share Extension (.appex, sandboxed, EN/DE)
-    ├── SharedShareExtension/        # NSExtensionItem-Extraktor (geteilt zwischen Extension & Tests)
-    ├── AntiMarkTests/               # Integrations-, Golden-Master-, Share- & Bundle-Tests
-    └── AntiMarkUITests/             # XCUITest (Dual-Locale EN & DE)
+    ├── SharedShareExtension/        # macOS NSExtensionItem-Extraktor
+    ├── AntiMarkTests/               # macOS Integrations-, Golden-Master-, Share- & Bundle-Tests
+    ├── AntiMarkUITests/             # macOS XCUITest (Dual-Locale EN & DE)
+    ├── AntiMarkiOS/                 # iPadOS/iOS DocumentGroup, TextKit-1 UITextView + Folding,
+    │                                # Scroll-Sync, Agentic-UI, Search/Replace, Shortcuts & Share
+    ├── AntiMarkiOSShareExtension/   # iPadOS/iOS Share Extension (.appex, App Group, EN/DE)
+    ├── SharediOSShareExtension/     # iOS NSExtensionItem-Extraktor (geteilt mit Tests)
+    ├── AntiMarkiOSTests/            # iOS Unit-, Artefakt-E2E- & Live-App-Group-Tests
+    └── AntiMarkiOSUITests/          # iPhone & iPad XCUITests (Dual-Locale DE & EN + antimark://)
 ```
 
 ### Wichtige Architektur-Entscheidungen
@@ -146,11 +153,17 @@ antimark/
 
 ## Build, Tests & Verification-Gate
 
-Das zentrale Verification-Harness (`scripts/verify.sh`) führt alle SwiftPM-Unit-Tests (`AntiMarkKit`) sowie die vollständige Xcode-Test-Suite (`AntiMarkTests` + `AntiMarkUITests`) kompakt aus und bricht bei Fehlern mit Exit-Code `!= 0` ab:
+AntiMark nutzt zwei klar getrennte automatisierte Verification-Harnesses (Abbruch bei Fehlern mit Exit-Code `!= 0`):
 
 ```bash
-# Vollständiges Verification-Gate (SwiftPM + Xcode Build/Unit/UI-Tests)
+# 1. Schnelles Standard- & Pre-Commit-Gate (SwiftPM CoreMarkdown + DocumentIO,
+#    iOS-Simulator-Compile-Gates für AntiMarkKit & AntiMarkiOS, macOS Unit- & UI-Tests):
 ./scripts/verify.sh
+
+# 2. Vollständiges iPadOS-/iOS-UI-, Artefakt-E2E- & Screenshot-Gate
+#    (AntiMarkiOSTests inkl. Live-App-Group + Dual-Locale DE/EN AntiMarkiOSUITests &
+#    antimark://-Handoff auf iPhone- und iPad-Simulator -> /tmp/antimark-ios-screenshots/):
+./scripts/verify-ios-ui.sh
 
 # Pre-Commit-Hook lokal aktivieren (führt scripts/verify.sh vor jedem Commit aus)
 git config core.hooksPath .githooks
@@ -160,7 +173,7 @@ xcodegen generate
 ```
 
 Weitere Projekt-Dokumentation:
-- [SPEC.md](SPEC.md) – Vollständige Produktspezifikation (V1.0–V1.7)
+- [SPEC.md](SPEC.md) – Vollständige Produktspezifikation (V1.0–V2.0)
 - [DECISIONS.md](DECISIONS.md) – Zentrale Architektur-Entscheidungen (ADRs)
 - [DESIGN.md](DESIGN.md) – Design-System der „Wublitz-Suite“ & wiederverwendbare Wublitz-Signatur
 - [docs/PORTABILITY.md](docs/PORTABILITY.md) – OS-unabhängige Kernformate vs. macOS-Adapter (Portierungs-Leitfaden)

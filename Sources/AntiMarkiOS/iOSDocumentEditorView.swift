@@ -109,26 +109,18 @@ struct iOSDocumentEditorView: View {
                     } label: {
                         Label(iOSL10n.string("toolbar.undo"), systemImage: "arrow.uturn.backward")
                     }
-                    .disabled(!isEditorVisible || !controller.canUndo)
-                    .modifier(iOSOptionalKeyboardShortcutModifier(
-                        key: "z",
-                        modifiers: .command,
-                        isEnabled: !controller.isSearchFieldFocused
-                    ))
                     .accessibilityIdentifier("iosUndoButton")
+                    .keyboardShortcut(controller.isSearchFieldFocused ? nil : KeyboardShortcut("z", modifiers: .command))
+                    .disabled(!controller.canPerformUndo(isEditorVisible: isEditorVisible))
 
                     Button {
                         controller.redo()
                     } label: {
                         Label(iOSL10n.string("toolbar.redo"), systemImage: "arrow.uturn.forward")
                     }
-                    .disabled(!isEditorVisible || !controller.canRedo)
-                    .modifier(iOSOptionalKeyboardShortcutModifier(
-                        key: "z",
-                        modifiers: [.command, .shift],
-                        isEnabled: !controller.isSearchFieldFocused
-                    ))
                     .accessibilityIdentifier("iosRedoButton")
+                    .keyboardShortcut(controller.isSearchFieldFocused ? nil : KeyboardShortcut("z", modifiers: [.command, .shift]))
+                    .disabled(!controller.canPerformRedo(isEditorVisible: isEditorVisible))
                 }
 
                 formattingMenu
@@ -549,14 +541,21 @@ struct iOSDocumentEditorView: View {
 
     private var shareMenu: some View {
         Menu {
-            Button {
-                controller.presentSaveAsOptions(markdown: document.text, sourceURL: fileURL)
-            } label: {
-                Label(iOSL10n.string("toolbar.saveAs"), systemImage: "square.and.arrow.down")
+            // Expose the full filename (including extension) as a non-interactive menu header so the
+            // active document stays clearly identifiable on compact iPhone even when iOS 26's Liquid Glass
+            // menu popup overlaps the navigation bar title behind it.
+            Section {
+                Button {
+                    controller.presentSaveAsOptions(markdown: document.text, sourceURL: fileURL)
+                } label: {
+                    Label(iOSL10n.string("toolbar.saveAs"), systemImage: "square.and.arrow.down")
+                }
+                .accessibilityIdentifier("iosSaveAsMenuButton")
+            } header: {
+                if let filename = displayFilename {
+                    Text(filename)
+                }
             }
-            .accessibilityIdentifier("iosSaveAsMenuButton")
-
-            Divider()
 
             // Route ALL 5 outgoing formats uniformly through `UIActivityViewController` (with proper
             // iPad popover anchoring and post-menu-dismissal timing so Mail's Cancel bar renders cleanly).
@@ -790,22 +789,6 @@ private struct iOSDocumentFilenameSubtitleModifier: ViewModifier {
     func body(content: Content) -> some View {
         if let filename {
             content.navigationSubtitle(filename)
-        } else {
-            content
-        }
-    }
-}
-
-/// Conditionally applies a SwiftUI `.keyboardShortcut` so toolbar shortcuts (such as `⌘Z` / `⇧⌘Z`)
-/// do not hijack native undo/redo while the user is typing inside the inline Search/Replace fields.
-private struct iOSOptionalKeyboardShortcutModifier: ViewModifier {
-    let key: KeyEquivalent
-    let modifiers: EventModifiers
-    let isEnabled: Bool
-
-    func body(content: Content) -> some View {
-        if isEnabled {
-            content.keyboardShortcut(key, modifiers: modifiers)
         } else {
             content
         }

@@ -397,6 +397,7 @@ struct iOSMarkdownEditorView: UIViewRepresentable {
 
         textView.accessibilityIdentifier = "iosMarkdownEditor"
         textView.isHidden = !isVisible
+        textView.accessibilityElementsHidden = !isVisible
         textView.text = text
 
         textView.onToggleFoldLine = { [weak coordinator = context.coordinator] line in
@@ -425,6 +426,9 @@ struct iOSMarkdownEditorView: UIViewRepresentable {
         context.coordinator.bindControllerSync()
         if textView.isHidden != !isVisible {
             textView.isHidden = !isVisible
+        }
+        if textView.accessibilityElementsHidden != !isVisible {
+            textView.accessibilityElementsHidden = !isVisible
         }
         context.coordinator.configureKeyboardAccessory(for: textView, enabled: showsKeyboardAccessoryToolbar)
 

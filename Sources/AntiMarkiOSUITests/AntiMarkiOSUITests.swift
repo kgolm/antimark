@@ -117,7 +117,122 @@ final class AntiMarkiOSUITests: XCTestCase {
 
     @MainActor
     func testEnglishLocaleCoreFlows() throws {
-        try runEndToEndSuite(locale: .english, testAllShareFormats: false, testRenameAndPersistence: false)
+        try runEndToEndSuite(locale: .english, testAllShareFormats: true, testRenameAndPersistence: true)
+    }
+
+    /// REG-03 & REG-04 (QA-V20-M3-04): Live platform E2E test driving the real `group.de.antimark.shared`
+    /// App Group container + `antimark://share?file=...` URL scheme entry point (`UISceneDelegate`),
+    /// asserting byte-identical document open, zero lingering temp files, and visible path-traversal alert.
+    @MainActor
+    func testIncomingShareURLHandoffAndPathTraversalRejection() throws {
+        guard let rawAppGroupDir = ProcessInfo.processInfo.environment["ANTIMARK_APP_GROUP_DIR"],
+              !rawAppGroupDir.isEmpty else {
+            XCTFail("ANTIMARK_APP_GROUP_DIR must be provided by scripts/verify-ios-ui.sh for live App Group E2E verification")
+            return
+        }
+
+        let appGroupDir = URL(fileURLWithPath: rawAppGroupDir, isDirectory: true)
+        let stagingDir = appGroupDir.appendingPathComponent("AntiMarkShareHandoff", isDirectory: true)
+        try FileManager.default.createDirectory(at: stagingDir, withIntermediateDirectories: true)
+
+        let app = XCUIApplication()
+        app.launchArguments += [
+            "-AppleLanguages", "(de)",
+            "-AppleLocale", "de_DE"
+        ]
+        app.launch()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15), "AntiMarkiOS must launch in foreground")
+
+        // Ensure we start on the Document Browser cleanly
+        let createDocButton = findCreateDocumentButton(in: app, preferredTitle: LocaleProfile.german.createDocumentTitle)
+        if !waitUntilHittable(createDocButton, timeout: 6) {
+            if let backBtn = findNavigationBackButton(in: app), backBtn.exists && backBtn.isHittable {
+                backBtn.tap()
+            }
+            _ = waitUntilHittable(createDocButton, timeout: 10)
+        }
+
+        // 1. Stage a realistic `.md` file + ShareHandoffPayload JSON inside the REAL Simulator App Group container
+        let payloadID = "xcui-handoff-\(UUID().uuidString)"
+        let filesDir = stagingDir.appendingPathComponent("\(payloadID)-files", isDirectory: true)
+        try FileManager.default.createDirectory(at: filesDir, withIntermediateDirectories: true)
+        let stagedMDURL = filesDir.appendingPathComponent("SharedFromSheet.md", isDirectory: false)
+        let expectedMarkdown = "---\nsource: share-extension-e2e\n---\n# Handoff Prüfung  \n\n- [ ] Geteilte Aufgabe #AntiMark\n"
+        try expectedMarkdown.write(to: stagedMDURL, atomically: true, encoding: .utf8)
+
+        let isoDate = ISO8601DateFormatter().string(from: Date())
+        let payloadDict: [String: Any] = [
+            "id": payloadID,
+            "createdAt": isoDate,
+            "kind": "fileURL",
+            "filePath": stagedMDURL.path,
+            "isStagedFileCopy": true,
+            "originalFilename": "SharedFromSheet.md"
+        ]
+        let payloadData = try JSONSerialization.data(withJSONObject: payloadDict, options: [])
+        let payloadJSONURL = stagingDir.appendingPathComponent("\(payloadID).json", isDirectory: false)
+        try payloadData.write(to: payloadJSONURL, options: .atomic)
+
+        var components = URLComponents()
+        components.scheme = "antimark"
+        components.host = "share"
+        components.queryItems = [URLQueryItem(name: "file", value: payloadJSONURL.path)]
+        let handoffURL = try XCTUnwrap(components.url)
+
+        // 2. Deliver the handoff URL through the REAL iOS platform URL-scheme entry point (`UISceneDelegate`)
+        app.open(handoffURL)
+
+        let editor = app.textViews["iosMarkdownEditor"].firstMatch
+        XCTAssertTrue(
+            editor.waitForExistence(timeout: 12),
+            "Opening antimark://share?file=... must open iosMarkdownEditor with the persisted shared document"
+        )
+        XCTAssertTrue(
+            waitUntil({ ((editor.value as? String) ?? "") == expectedMarkdown }, timeout: 6),
+            "Shared document content must arrive byte-identically (actual: '\((editor.value as? String) ?? "")')"
+        )
+        captureScreenshot(named: "08-incoming-share-handoff")
+
+        // Negative assertions: ZERO lingering JSON or staged copy artifacts inside the real App Group folder
+        XCTAssertTrue(
+            waitUntil({ !FileManager.default.fileExists(atPath: payloadJSONURL.path) }, timeout: 5),
+            "Consumed handoff JSON must be deleted from real App Group staging directory"
+        )
+        XCTAssertFalse(
+            FileManager.default.fileExists(atPath: stagedMDURL.path),
+            "Consumed staged file copy must be deleted from real App Group staging directory"
+        )
+        XCTAssertFalse(
+            FileManager.default.fileExists(atPath: filesDir.path),
+            "Staged payload folder must leave zero leftover directories in App Group staging"
+        )
+
+        // 3. Negative E2E assertion: Path-traversal URL via REAL `app.open(_:)` must be blocked & surface error alert
+        // Note: `XCUIApplication.open(_:)` cold-launches the app with the URL, so this also verifies
+        // cold-start `AntiMarkiOSSceneDelegate.scene(_:willConnectTo:options:)` error presentation.
+        let traversalURL = try XCTUnwrap(URL(string: "antimark://share?file=../../etc/passwd"))
+        app.open(traversalURL)
+
+        let errorAlert = app.alerts["AntiMark"].firstMatch
+        XCTAssertTrue(
+            errorAlert.waitForExistence(timeout: 10),
+            "Path-traversal handoff URL via antimark:// must be blocked and display a visible localized error alert"
+        )
+        let okButton = errorAlert.buttons["OK"].firstMatch
+        XCTAssertTrue(okButton.exists && okButton.isHittable)
+        okButton.tap()
+        XCTAssertTrue(errorAlert.waitForNonExistence(timeout: 5), "Dismissing traversal error alert must return cleanly")
+
+        // Negative assertions: traversal must NEVER open an editor or create a `passwd` document
+        XCTAssertFalse(editor.exists, "Path-traversal URL must never open iosMarkdownEditor")
+        XCTAssertTrue(
+            createDocButton.waitForExistence(timeout: 8),
+            "After dismissing traversal alert, DocumentGroup browser must remain cleanly accessible"
+        )
+        let passwdDoc = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS[c] 'passwd'"))
+            .firstMatch
+        XCTAssertFalse(passwdDoc.exists, "Path-traversal attempt must never persist or expose a 'passwd' document")
     }
 
     // MARK: - Core Parameterized E2E Suite
@@ -433,7 +548,7 @@ final class AntiMarkiOSUITests: XCTestCase {
             XCTAssertGreaterThanOrEqual(editorSegment.frame.minY, navBar.frame.maxY - 6)
         }
 
-        // 4. Switch to Preview-only mode: verify Undo is disabled, rendered HTML appears, and checkbox toggle mutates source to `- [x]`
+        // 4. Switch to Preview-only mode: verify Undo/Redo are disabled, rendered HTML appears, and checkbox toggle mutates source to `- [x]`
         let iPadUndoButton = app.buttons["iosUndoButton"].firstMatch
         let iPadRedoButton = app.buttons["iosRedoButton"].firstMatch
         if isPad {
@@ -441,13 +556,21 @@ final class AntiMarkiOSUITests: XCTestCase {
             XCTAssertTrue(iPadUndoButton.isEnabled, "Undo must be enabled on iPad after typing")
         }
 
+        XCTAssertTrue(
+            waitUntilHittable(previewSegment, timeout: 5),
+            "Preview segment '\(locale.previewTitle)' must be hittable before switching modes"
+        )
         previewSegment.tap()
+        XCTAssertTrue(
+            waitUntil({ previewSegment.isSelected && (!editor.exists || !editor.isHittable) }, timeout: 5),
+            "Tapping '\(locale.previewTitle)' must enter Preview-only mode and hide editor (previewSelected=\(previewSegment.isSelected), editorExists=\(editor.exists), editorHittable=\(editor.isHittable))"
+        )
 
-        // Verify Undo is cleanly disabled in Preview-only mode
+        // Verify Undo & Redo are cleanly disabled in Preview-only mode
         if isPad {
             XCTAssertTrue(
-                waitUntil({ !iPadUndoButton.isEnabled }, timeout: 5),
-                "iPad Undo button must be disabled in Preview-only mode"
+                waitUntil({ !iPadUndoButton.isEnabled && !iPadRedoButton.isEnabled }, timeout: 5),
+                "iPad Undo/Redo buttons must be disabled in Preview-only mode (undoEnabled=\(iPadUndoButton.isEnabled), redoEnabled=\(iPadRedoButton.isEnabled), previewSelected=\(previewSegment.isSelected), editorExists=\(editor.exists))"
             )
         } else {
             let formatButton = app.buttons["iosFormatMenuButton"].firstMatch
@@ -580,6 +703,24 @@ final class AntiMarkiOSUITests: XCTestCase {
         XCTAssertTrue(
             saveAsItem.waitForExistence(timeout: 5) || saveAsByLabel.waitForExistence(timeout: 3),
             "Share menu must expose localized '\(locale.saveAsTitle)' action"
+        )
+        let activeSaveAsForHeaderCheck = saveAsItem.exists ? saveAsItem : saveAsByLabel
+
+        // REG-06 (QA-V20-M3-07): Share menu must display the full untruncated document filename (including `.md`)
+        // inside the menu card itself so it stays legible on compact iPhone even when the popup overlaps the nav bar.
+        let shareMenuFilenameMatches = app.staticTexts
+            .matching(NSPredicate(format: "label CONTAINS[c] '.md'"))
+            .allElementsBoundByIndex
+        let menuHeaderFilename = shareMenuFilenameMatches.first { element in
+            element.exists
+                && !element.label.contains("…")
+                && element.frame.minX >= activeSaveAsForHeaderCheck.frame.minX - 24
+                && element.frame.maxX <= activeSaveAsForHeaderCheck.frame.maxX + 24
+                && element.frame.maxY <= activeSaveAsForHeaderCheck.frame.minY + 12
+        }
+        XCTAssertNotNil(
+            menuHeaderFilename,
+            "Open Share menu must display the full untruncated document filename header ('.md') inside the menu card (candidates: \(shareMenuFilenameMatches.map { "\($0.label)@\($0.frame)" }), saveAsFrame: \(activeSaveAsForHeaderCheck.frame))"
         )
 
         for title in locale.expectedShareItems {
@@ -955,7 +1096,8 @@ final class AntiMarkiOSUITests: XCTestCase {
         createButton: XCUIElement,
         editor: XCUIElement
     ) -> Bool {
-        for _ in 0..<3 {
+        let maxAttempts = 5
+        for attempt in 0..<maxAttempts {
             if createButton.exists && createButton.isHittable {
                 createButton.tap()
             }
@@ -982,10 +1124,13 @@ final class AntiMarkiOSUITests: XCTestCase {
                             okBtn.tap()
                             RunLoop.current.run(until: Date().addingTimeInterval(0.6))
                         }
-                        if lower.contains("com.apple.documentmanager") {
-                            // iOS 26 Simulator `UIDocumentBrowserViewController` leaves its internal
-                            // creation lock wedged after DOCErrorDomain 1; relaunch to reset it cleanly.
+                        if attempt + 1 < maxAttempts, lower.contains("com.apple.documentmanager") {
+                            // iOS 26/27 Simulator `LocalStorageFileProvider` can return FP -1005 /
+                            // DOCErrorDomain 1 while indexing a freshly installed app container,
+                            // leaving `UIDocumentBrowserViewController`'s creation lock wedged.
+                            // Terminate, give FileProvider a brief settle window, and relaunch cleanly.
                             app.terminate()
+                            RunLoop.current.run(until: Date().addingTimeInterval(2.0))
                             app.launch()
                             XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15))
                             _ = waitUntilHittable(createButton, timeout: 12)

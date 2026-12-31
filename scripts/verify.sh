@@ -16,7 +16,7 @@ if ! swift test --package-path Packages/AntiMarkKit >"$SPM_LOG" 2>&1; then
     echo "FAILED: SwiftPM unit tests (AntiMarkKit)" >&2
     exit 1
 fi
-grep -E "(Test run with|passed after)" "$SPM_LOG" | tail -n 6 || true
+grep -E "(Suite .* (passed|failed) after|Test run with)" "$SPM_LOG" || true
 
 echo "==> [2/4] Verifying AntiMarkKit iOS/iPadOS Simulator SDK build (CoreMarkdown + DocumentIO + Tests)..."
 (
