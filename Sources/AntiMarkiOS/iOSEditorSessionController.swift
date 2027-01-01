@@ -2,6 +2,7 @@ import CoreMarkdown
 import DocumentIO
 import Foundation
 import Observation
+import os
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -1069,5 +1070,84 @@ final class iOSActiveSceneActionsRegistry {
     func resetForTesting() {
         entries.removeAll()
         revision &+= 1
+    }
+}
+
+/// Tracks coordinated live renames/moves of an open iOS/iPadOS `DocumentGroup` file via `NSFilePresenter`.
+/// SwiftUI's `FileDocumentConfiguration.fileURL` can remain stale after an in-place system Rename on iOS 26/27;
+/// observing `presentedItemDidMove(to:)` keeps `.navigationSubtitle`, status bar filename, Share menu header,
+/// Save As defaults, and local asset resolution immediately synchronized without main-thread deadlocks or leaks.
+@MainActor
+@Observable
+final class iOSDocumentFileURLTracker {
+    private(set) var currentURL: URL?
+
+    @ObservationIgnored
+    private let presenterLock = OSAllocatedUnfairLock<FileMovePresenter?>(initialState: nil)
+
+    func track(_ url: URL?) {
+        let standardized = url?.standardizedFileURL
+        let hasActivePresenter = presenterLock.withLock { $0 != nil }
+        if currentURL?.standardizedFileURL == standardized, (url == nil) == !hasActivePresenter {
+            return
+        }
+        stop()
+        currentURL = url
+        guard let url else { return }
+        let nextPresenter = FileMovePresenter(url: url) { [weak self] movedURL in
+            Task { @MainActor [weak self] in
+                self?.currentURL = movedURL
+            }
+        }
+        NSFileCoordinator.addFilePresenter(nextPresenter)
+        presenterLock.withLock { $0 = nextPresenter }
+    }
+
+    func stop() {
+        let existing = presenterLock.withLock { slot -> FileMovePresenter? in
+            let current = slot
+            slot = nil
+            return current
+        }
+        if let existing {
+            NSFileCoordinator.removeFilePresenter(existing)
+        }
+    }
+
+    deinit {
+        let existing = presenterLock.withLock { slot -> FileMovePresenter? in
+            let current = slot
+            slot = nil
+            return current
+        }
+        if let existing {
+            NSFileCoordinator.removeFilePresenter(existing)
+        }
+    }
+
+    private final class FileMovePresenter: NSObject, NSFilePresenter, @unchecked Sendable {
+        private let urlLock: OSAllocatedUnfairLock<URL?>
+        let presentedItemOperationQueue: OperationQueue
+        private let onMove: @Sendable (URL) -> Void
+
+        var presentedItemURL: URL? {
+            urlLock.withLock { $0 }
+        }
+
+        init(url: URL, onMove: @escaping @Sendable (URL) -> Void) {
+            self.urlLock = OSAllocatedUnfairLock(initialState: url)
+            let queue = OperationQueue()
+            queue.name = "de.antimark.ios.fileURLTracker"
+            queue.maxConcurrentOperationCount = 1
+            queue.qualityOfService = .userInitiated
+            self.presentedItemOperationQueue = queue
+            self.onMove = onMove
+            super.init()
+        }
+
+        func presentedItemDidMove(to newURL: URL) {
+            urlLock.withLock { $0 = newURL }
+            onMove(newURL)
+        }
     }
 }

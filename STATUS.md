@@ -1,16 +1,16 @@
 # Projektstatus: AntiMark
 
 ## Git-Stand
-- **Aktueller Branch:** `feat/v2.0-ios-ipados-architecture` (Basis `9baec90`, synchronisiert mit `main` @ `d8beef8` inkl. **V1.7.1 macOS QA-Hardening**; alle **8 Findings `QA-V20-M3-01` bis `QA-V20-M3-08`** aus dem unabhängigen QA-Re-Check geschlossen, bereit für finalen QA-Re-Check)
+- **Aktueller Branch:** `feat/v2.0-ios-ipados-architecture` (Basis `383e793`, synchronisiert mit `main` @ `d8beef8` inkl. **V1.7.1 macOS QA-Hardening**; alle Findings **`QA-V20-M3-01` bis `QA-V20-M3-13`** aus beiden unabhängigen QA-Re-Checks geschlossen, bereit für finalen QA-Re-Check)
 - **App-Version:** macOS `AntiMark` & `AntiMarkShareExtension`: `1.7.1` (Build `9`); iOS/iPadOS `AntiMarkiOS` & `AntiMarkiOSShareExtension`: `2.0.0` (Build `1`, Bundle-IDs `de.antimark.ios` / `de.antimark.ios.ShareExtension`, App Group `group.de.antimark.shared`)
-- **Build- / Teststatus (eigene Gate-Läufe vom 31.12.2026):**
+- **Build- / Teststatus (eigene Gate-Läufe vom 01.01.2027):**
   - `./scripts/verify.sh`: **GRÜN** (4 Gates, 0 eigene Warnings/Errors; `DocumentIO` 28/28 & `CoreMarkdown` 32/32 explizit im Gate-Log ausgewiesen)
-  - `./scripts/verify-ios-ui.sh`: **2× aufeinanderfolgend GRÜN** ohne Zwischenänderungen (Run 1: 16m56s Exit 0; Run 2: 16m04s Exit 0 — `AntiMarkiOSTests` 27/27 inkl. Live-App-Group-Container + `AntiMarkiOSUITests` 3/3 auf **iPhone 17e** mit 14 Screenshots & 3/3 auf **iPad Pro 13-inch (M5)** mit 16 Screenshots unter `/tmp/antimark-ios-screenshots/`)
+  - `./scripts/verify-ios-ui.sh`: **2× aufeinanderfolgend GRÜN** ohne Zwischenänderungen in konstanter Laufzeit unter `caffeinate -ims` auf frischen, sequentiellen ephemeren Simulatoren (**Run 1: 13m14s Exit 0; Run 2: 13m32s Exit 0**; 0 verbliebene `AntiMark-Verify-*`-Simulatoren; `Verlauf leer` zu Beginn jedes Laufs; `AntiMarkiOSTests` 28/28 inkl. Live-App-Group & `NSFilePresenter`-Rename-Test + `AntiMarkiOSUITests` 3/3 auf **iPhone 17e** mit 14 Screenshots & 3/3 auf **iPad Pro 13-inch (M5)** mit 16 Screenshots unter `/tmp/antimark-ios-screenshots/`)
   - `swift test --package-path Packages/AntiMarkKit`: **GRÜN** (`DocumentIOTests` 28/28 + `CoreMarkdownTests` 32/32)
   - `AntiMarkKit` iOS 26 Simulator SDK (`build-for-testing`): **GRÜN** (`CoreMarkdown`, `DocumentIO`, `CoreMarkdownTests`, `DocumentIOTests`)
-  - `AntiMarkiOS` + `AntiMarkiOSShareExtension` iOS 26 Simulator App & Tests: **GRÜN** (`AntiMarkiOSTests` 27/27 + `AntiMarkiOSUITests` 6/6 — DE Vollumfang, EN Vollumfang inkl. aller 5 Share-Formate/Rename/Persistenz & live `antimark://`-Handoff/Path-Traversal-Alert auf iPhone 17e & iPad Pro 13-inch (M5))
+  - `AntiMarkiOS` + `AntiMarkiOSShareExtension` iOS 26 Simulator App & Tests: **GRÜN** (`AntiMarkiOSTests` 28/28 + `AntiMarkiOSUITests` 6/6 — DE Vollumfang, EN Vollumfang inkl. aller 5 Share-Formate/Rename/Live-Subtitle-Sync/Persistenz & live `antimark://`-Handoff/Path-Traversal-Alert auf iPhone 17e & iPad Pro 13-inch (M5))
   - `xcodebuild test` (macOS): **GRÜN** (`AntiMarkTests` 33/33; `AntiMarkUITests` 2/2 Dual-Locale EN & DE)
-  - **Gesamt:** 128/128 automatisierte Tests (60 SwiftPM + 35 macOS + 27 iOS-Unit/E2E + 6 iOS/iPadOS-XCUITest-Läufe) grün
+  - **Gesamt:** 129/129 automatisierte Tests (60 SwiftPM + 35 macOS + 28 iOS-Unit/E2E + 6 iOS/iPadOS-XCUITest-Läufe) grün
 
 ## Dauerhafte iOS-/iPadOS-Qualitätsregel
 - Für `AntiMarkiOS` gilt ab sofort verbindlich: **Kein Meilenstein ohne grüne XCUITests (`./scripts/verify-ios-ui.sh`) + automatisch geprüfte Screenshots für iPhone & iPad** (getrennt vom schnellen Pre-Commit-Gate `./scripts/verify.sh`).
@@ -52,6 +52,11 @@
   - **`QA-V20-M3-06` (P3):** `testEnglishLocaleCoreFlows` auf vollen Paritätsumfang (`testAllShareFormats: true`, `testRenameAndPersistence: true`) umgestellt.
   - **`QA-V20-M3-07` (P3):** Nicht-interaktive Dateinamen-Kopfzeile (`Section` Header mit vollem Dateinamen inkl. `.md`) im Share-`Menu` ergänzt + XCUITest-Assertion; in `04-share-menu.png` und `en-04-share-menu.png` auf iPhone 17e und iPad klar lesbar.
   - **`QA-V20-M3-08` (P3):** `scripts/verify.sh`-SwiftPM-Filter auf `grep -E "(Suite .* (passed|failed) after|Test run with)"` umgestellt, sodass `DocumentIO` (28 Tests) und `CoreMarkdown` (32 Tests) vollständig im Gate-Log erscheinen.
+- [x] **V2.0 M3 QA-Re-Check #2 Findings geschlossen (`QA-V20-M3-09` bis `QA-V20-M3-13`, auf `feat/v2.0-ios-ipados-architecture`):**
+  - **`QA-V20-M3-09` (P1) & `QA-V20-M3-10` (P2):** `scripts/verify-ios-ui.sh` läuft nun unter `caffeinate -ims` (verhindert macOS Idle-/Maintenance-Sleep inkl. 10–16-Min.-DarkWake-Hänger und XCTest-Synthesize-Timeouts) sowie sequentiell auf frischen ephemeren Simulatoren (`AntiMark-Verify-iPhone-*` → Teardown → `AntiMark-Verify-iPad-*`, inkl. `trap`-Cleanup und Orphan-Sweep); zusätzlich `OverlayUI`-Rename-Eingabe auf iPadOS (`performDocumentRename`) gegen verschluckte `typeText`-Tastenanschläge gehärtet. Nachweis: **2× aufeinanderfolgend grün in 13m14s & 13m32s** (~2 % Varianz).
+  - **`QA-V20-M3-11` (P3):** Leckfreier `NSFilePresenter` (`iOSDocumentFileURLTracker` mit serieller Background-`OperationQueue`) in `iOSDocumentEditorView` aktualisiert `.navigationSubtitle`, iPad-`iosStatusBarFilename`, Share-Menü-Header, *Speichern unter…* und `iOSLocalAssetSchemeHandler` sofort bei Live-Rename; abgesichert durch Unit-Test (`REG-08`) + XCUITest (`REG-09`) in DE & EN auf iPhone + iPad.
+  - **`QA-V20-M3-12` (P3):** Ephemere Simulatoren garantieren zu Beginn jedes Laufs **0 Altdateien** (`Verlauf leer`, `Ohne Titel.md`) ohne Host-`rm -rf` hinter dem Rücken von `fileproviderd` (0 `NSFileProviderErrorDomain -1005`-Desyncs) und lassen private Benutzer-Simulatoren unberührt.
+  - **`QA-V20-M3-13` (P3):** `STATUS.md` mit aktuellem Commit-Stand, gemessenen Laufzeiten beider aufeinanderfolgender Läufe und aktuellem QA-Stand aktualisiert.
 
 ## Testmatrix V2.0 M3 + QA-Re-Check-Regressionen (alle GRÜN)
 
@@ -67,7 +72,7 @@
 | **V20-M3-8 (`REG-05/06/07`):** Dual-Locale Vollabdeckung & Harness | `iPhone 17e` & `iPad Pro 13-inch (M5)` (DE & EN) + `./scripts/verify.sh` | DE & EN testen jeweils alle 5 Share-Formate, Share-Menü-Dateinamen-Header, Rename & Persistenz; `verify.sh` zeigt `DocumentIO` + `CoreMarkdown` | 0 unlokalisierte Keys, 0 Fremdsprachen-Leaks, 0 iPhone-Keyboard-Overflow, 2× aufeinanderfolgend grün |
 
 ## Nächste Arbeitsschritte
-1. **Erneuten unabhängigen QA-Re-Check für V2.0 M3** auf `feat/v2.0-ios-ipados-architecture` durchführen (gegen die geschlossenen Findings `QA-V20-M3-01` bis `QA-V20-M3-08`).
+1. **Finalen unabhängigen QA-Re-Check für V2.0 M3** auf `feat/v2.0-ios-ipados-architecture` durchführen (gegen die geschlossenen Findings `QA-V20-M3-09` bis `QA-V20-M3-13`).
 2. **Manuelle Real-Device-Checks (Auftraggeber, nach grünem QA-Re-Check):** iCloud-Drive-*Verlauf*, Ergonomie & Haptik, Split-View-Scroll-Sync, Folding, Hardware-Tastaturkürzel (`⌘`-Overlay) sowie eingehende `AntiMarkiOSShareExtension` aus Safari/Notizen/Dateien über signierte Hardware (`SignedRelease` / Team `Q5T8G47UPB`, App Group `group.de.antimark.shared`).
 3. **V2.0 M4 — TestFlight / App Store Release-Pipeline:** Archive-Skript, Provisioning & Beta-Distribution vorbereiten.
 

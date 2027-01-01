@@ -840,6 +840,32 @@ final class AntiMarkiOSUITests: XCTestCase {
             let renameError = performDocumentRename(in: app, to: uniqueName)
             XCTAssertNil(renameError, "Real DocumentGroup rename flow must succeed: \(renameError ?? "")")
             renamedDocumentTitle = uniqueName
+
+            // REG-09 (QA-V20-M3-11): After live rename, `.navigationSubtitle` (and iPad status bar)
+            // must immediately reflect `"\(uniqueName).md"` — never stale `Ohne Titel*.md` / `Untitled*.md`!
+            let expectedRenamedFilename = "\(uniqueName).md"
+            let navBar = app.navigationBars.firstMatch
+            let updatedSubtitle = navBar.descendants(matching: .any)
+                .matching(NSPredicate(format: "label CONTAINS[c] %@", expectedRenamedFilename))
+                .firstMatch
+            XCTAssertTrue(
+                waitUntil({ updatedSubtitle.exists }, timeout: 6),
+                "Navigation subtitle must update immediately after rename to '\(expectedRenamedFilename)' (navBar texts: \(navBar.staticTexts.allElementsBoundByIndex.map(\.label)), buttons: \(navBar.buttons.allElementsBoundByIndex.map(\.label)))"
+            )
+            let staleSubtitle = navBar.staticTexts
+                .matching(NSPredicate(format: "label CONTAINS[c] 'Ohne Titel' OR label CONTAINS[c] 'Untitled'"))
+                .firstMatch
+            XCTAssertFalse(
+                staleSubtitle.exists,
+                "Stale pre-rename filename must not linger in navigation subtitle after rename (found: '\(staleSubtitle.label)')"
+            )
+            if isPad {
+                let renamedStatusFilename = app.staticTexts["iosStatusBarFilename"].firstMatch
+                XCTAssertTrue(
+                    waitUntil({ renamedStatusFilename.exists && renamedStatusFilename.label.lowercased() == expectedRenamedFilename.lowercased() }, timeout: 5),
+                    "iPad status bar filename must update immediately after rename to '\(expectedRenamedFilename)' (actual: '\(renamedStatusFilename.label)')"
+                )
+            }
         } else {
             dismissPopoverOrMenu(in: app, fallbackTarget: editor)
             XCTAssertTrue(
@@ -982,6 +1008,10 @@ final class AntiMarkiOSUITests: XCTestCase {
             let clearButton = targetField.buttons.firstMatch
             if clearButton.exists && clearButton.isHittable {
                 clearButton.tap()
+                RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+                if targetField.exists && targetField.isHittable {
+                    targetField.tap()
+                }
             } else {
                 targetField.tap()
                 if let existing = targetField.value as? String, !existing.isEmpty {
@@ -989,7 +1019,46 @@ final class AntiMarkiOSUITests: XCTestCase {
                     targetField.typeText(deleteString)
                 }
             }
-            targetField.typeText("\(newName)\n")
+
+            targetField.typeText(newName)
+
+            // Verify `OverlayUI` actually received the typed characters before committing
+            // (on iPadOS 27 Simulator, out-of-process `OverlayUI` can occasionally drop `typeText`
+            // keystrokes on a subsequent test launch; fall back to native Paste into the focused field).
+            let fieldHasNewName: () -> Bool = {
+                ((targetField.value as? String) ?? "").lowercased().contains(newName.lowercased())
+            }
+            if !waitUntil(fieldHasNewName, timeout: 1.5) {
+                UIPasteboard.general.string = newName
+                if targetField.exists && targetField.isHittable {
+                    targetField.tap()
+                    RunLoop.current.run(until: Date().addingTimeInterval(0.35))
+                    let hosts = [overlayApp, app, inputUIApp]
+                    var pasted = false
+                    for host in hosts where !pasted {
+                        for pasteLabel in ["Paste", "Einsetzen"] {
+                            let pasteMenuItem = host.menuItems[pasteLabel].firstMatch
+                            let pasteButton = host.buttons[pasteLabel].firstMatch
+                            if pasteMenuItem.exists && pasteMenuItem.isHittable {
+                                pasteMenuItem.tap()
+                                pasted = true
+                                break
+                            } else if pasteButton.exists && pasteButton.isHittable {
+                                pasteButton.tap()
+                                pasted = true
+                                break
+                            }
+                        }
+                    }
+                    if !pasted {
+                        // Retry direct typeText after explicit tap-to-focus
+                        targetField.typeText(newName)
+                    }
+                }
+                _ = waitUntil(fieldHasNewName, timeout: 2.0)
+            }
+
+            targetField.typeText(XCUIKeyboardKey.return.rawValue)
 
             let alert = app.alerts.firstMatch
             if alert.exists {
@@ -1001,7 +1070,15 @@ final class AntiMarkiOSUITests: XCTestCase {
                     }
                 }
             }
-            _ = waitUntil({ !focusedOverlayTextField.exists }, timeout: 5)
+            if !waitUntil({ !focusedOverlayTextField.exists }, timeout: 2.0) {
+                if focusedOverlayTextField.exists {
+                    focusedOverlayTextField.typeText(XCUIKeyboardKey.return.rawValue)
+                }
+                if !waitUntil({ !focusedOverlayTextField.exists }, timeout: 2.0) {
+                    app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+                    _ = waitUntil({ !focusedOverlayTextField.exists }, timeout: 3.0)
+                }
+            }
         } else {
             // Fallback: drive the live software keyboard hosted in `app` or `com.apple.InputUI`
             dismissKeyboardOnboardingIfPresent(in: app)

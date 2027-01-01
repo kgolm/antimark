@@ -42,6 +42,7 @@ struct iOSDocumentEditorView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
     @State private var controller = iOSEditorSessionController()
+    @State private var fileURLTracker = iOSDocumentFileURLTracker()
     @State private var dismissRegistrationID = UUID()
     @State private var sceneActionsRegistrationID = UUID()
     @State private var showYAMLDiagnosticsPopover = false
@@ -63,8 +64,12 @@ struct iOSDocumentEditorView: View {
         effectiveMode == .previewOnly || effectiveMode == .split
     }
 
+    private var effectiveFileURL: URL? {
+        fileURLTracker.currentURL ?? fileURL
+    }
+
     private var displayFilename: String? {
-        iOSSaveAsHelper.displayFilename(for: fileURL)
+        iOSSaveAsHelper.displayFilename(for: effectiveFileURL)
     }
 
     var body: some View {
@@ -130,6 +135,7 @@ struct iOSDocumentEditorView: View {
         }
         .focusedSceneValue(\.iOSActiveEditorActions, controller.activeEditorActions)
         .onAppear {
+            fileURLTracker.track(fileURL)
             wireActiveEditorActions()
             iOSActiveSceneActionsRegistry.shared.register(
                 id: sceneActionsRegistrationID,
@@ -147,6 +153,7 @@ struct iOSDocumentEditorView: View {
         }
         .onDisappear {
             showYAMLDiagnosticsPopover = false
+            fileURLTracker.stop()
             iOSActiveSceneActionsRegistry.shared.unregister(id: sceneActionsRegistrationID)
             iOSShareHandoffCoordinator.shared.unregisterDismissCurrentDocumentHandler(id: dismissRegistrationID)
             controller.teardown()
@@ -173,7 +180,11 @@ struct iOSDocumentEditorView: View {
             }
             wireActiveEditorActions()
         }
-        .onChange(of: fileURL) { _, _ in
+        .onChange(of: fileURL) { _, newURL in
+            fileURLTracker.track(newURL)
+            wireActiveEditorActions()
+        }
+        .onChange(of: effectiveFileURL) { _, _ in
             wireActiveEditorActions()
         }
         .sheet(
@@ -186,12 +197,12 @@ struct iOSDocumentEditorView: View {
                 filenameStem: $controller.saveAsFilenameStem,
                 selectedExtension: $controller.saveAsSelectedExtension,
                 fallbackMarkdown: document.text,
-                sourceURL: fileURL,
+                sourceURL: effectiveFileURL,
                 onCancel: {
                     controller.isPresentingSaveAsOptions = false
                 },
                 onContinue: {
-                    controller.confirmSaveAsOptions(markdown: document.text, sourceURL: fileURL)
+                    controller.confirmSaveAsOptions(markdown: document.text, sourceURL: effectiveFileURL)
                 }
             )
             .presentationDetents([.height(300)])
@@ -316,7 +327,7 @@ struct iOSDocumentEditorView: View {
     private var previewPane: some View {
         iOSMarkdownPreviewView(
             markdown: document.text,
-            documentURL: fileURL,
+            documentURL: effectiveFileURL,
             controller: controller,
             collapsedStartLines: controller.collapsedFoldLines,
             isVisible: isPreviewVisible,
@@ -455,7 +466,7 @@ struct iOSDocumentEditorView: View {
     private var agentMenu: some View {
         Menu {
             Button {
-                controller.insertYAMLFrontmatter(documentText: &document.text, fileURL: fileURL)
+                controller.insertYAMLFrontmatter(documentText: &document.text, fileURL: effectiveFileURL)
             } label: {
                 Label(iOSL10n.string("agent.insertFrontmatter"), systemImage: "list.bullet.rectangle")
             }
@@ -463,17 +474,17 @@ struct iOSDocumentEditorView: View {
 
             Menu {
                 Button(iOSL10n.templateTitle(.structuredPrompt)) {
-                    controller.insertAgenticTemplate(.structuredPrompt, documentText: &document.text, fileURL: fileURL)
+                    controller.insertAgenticTemplate(.structuredPrompt, documentText: &document.text, fileURL: effectiveFileURL)
                 }
                 .disabled(!isEditorVisible)
 
                 Button(iOSL10n.templateTitle(.preCodeTestMatrix)) {
-                    controller.insertAgenticTemplate(.preCodeTestMatrix, documentText: &document.text, fileURL: fileURL)
+                    controller.insertAgenticTemplate(.preCodeTestMatrix, documentText: &document.text, fileURL: effectiveFileURL)
                 }
                 .disabled(!isEditorVisible)
 
                 Button(iOSL10n.templateTitle(.agentSkillSkeleton)) {
-                    controller.insertAgenticTemplate(.agentSkillSkeleton, documentText: &document.text, fileURL: fileURL)
+                    controller.insertAgenticTemplate(.agentSkillSkeleton, documentText: &document.text, fileURL: effectiveFileURL)
                 }
                 .disabled(!isEditorVisible)
             } label: {
@@ -529,7 +540,7 @@ struct iOSDocumentEditorView: View {
             .disabled(!isEditorVisible)
 
             Button {
-                controller.copyAsAgentXMLContext(documentText: document.text, fileURL: fileURL)
+                controller.copyAsAgentXMLContext(documentText: document.text, fileURL: effectiveFileURL)
             } label: {
                 Label(iOSL10n.string("agent.copyXMLContext"), systemImage: "doc.on.clipboard")
             }
@@ -546,7 +557,7 @@ struct iOSDocumentEditorView: View {
             // menu popup overlaps the navigation bar title behind it.
             Section {
                 Button {
-                    controller.presentSaveAsOptions(markdown: document.text, sourceURL: fileURL)
+                    controller.presentSaveAsOptions(markdown: document.text, sourceURL: effectiveFileURL)
                 } label: {
                     Label(iOSL10n.string("toolbar.saveAs"), systemImage: "square.and.arrow.down")
                 }
@@ -693,7 +704,7 @@ struct iOSDocumentEditorView: View {
         let actions = controller.activeEditorActions
         let currentLayout = layout
         let editorVisible = isEditorVisible
-        let currentFileURL = fileURL
+        let currentFileURL = effectiveFileURL
         let textBinding = $document.text
 
         // Capture `[weak controller]` and plain value copies (never `self`) to prevent
@@ -770,7 +781,7 @@ struct iOSDocumentEditorView: View {
             format: format,
             markdown: document.text,
             selectionMarkdown: controller.selectedMarkdown(in: document.text),
-            sourceDocumentURL: fileURL,
+            sourceDocumentURL: effectiveFileURL,
             onProgress: { label in
                 controller.activeOperationLabel = label
             },

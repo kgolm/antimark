@@ -674,6 +674,89 @@ final class AntiMarkiOSTests: XCTestCase {
         XCTAssertNil(registry.activeActions, "Deallocated controller must disappear automatically from activeActions.")
     }
 
+    // MARK: - REG-08 (QA-V20-M3-11): Live Document Rename URL Tracking via NSFilePresenter
+
+    func testDocumentFileURLTrackerUpdatesOnCoordinatedRenameAndDeallocatesCleanly() async throws {
+        let originalURL = tempRoot.appendingPathComponent("Ohne Titel 10.md")
+        let renamedURL = tempRoot.appendingPathComponent("antimarkqaxpx.md")
+        let secondRenamedURL = tempRoot.appendingPathComponent("final-name.md")
+        try "# Live Rename Test".write(to: originalURL, atomically: true, encoding: .utf8)
+
+        weak var weakTracker: iOSDocumentFileURLTracker?
+        do {
+            let tracker = iOSDocumentFileURLTracker()
+            weakTracker = tracker
+            tracker.track(originalURL)
+            XCTAssertEqual(iOSSaveAsHelper.displayFilename(for: tracker.currentURL), "Ohne Titel 10.md")
+
+            // Perform a real coordinated move matching iOS DocumentGroup / DocumentManagerCore.Rename
+            let coordinator = NSFileCoordinator(filePresenter: nil)
+            var coordinationError: NSError?
+            var moveError: Error?
+            coordinator.coordinate(
+                writingItemAt: originalURL,
+                options: .forMoving,
+                writingItemAt: renamedURL,
+                options: .forReplacing,
+                error: &coordinationError
+            ) { src, dst in
+                do {
+                    try FileManager.default.moveItem(at: src, to: dst)
+                    coordinator.item(at: src, didMoveTo: dst)
+                } catch {
+                    moveError = error
+                }
+            }
+            XCTAssertNil(coordinationError)
+            XCTAssertNil(moveError)
+
+            // Wait briefly for the background NSFilePresenter queue -> MainActor hop
+            for _ in 0..<40 {
+                if iOSSaveAsHelper.displayFilename(for: tracker.currentURL) == "antimarkqaxpx.md" {
+                    break
+                }
+                try? await Task.sleep(for: .milliseconds(25))
+            }
+            XCTAssertEqual(
+                iOSSaveAsHelper.displayFilename(for: tracker.currentURL),
+                "antimarkqaxpx.md",
+                "NSFilePresenter tracker must immediately update displayFilename after coordinated rename."
+            )
+
+            // Verify a second consecutive rename is tracked without re-registering
+            var secondCoordError: NSError?
+            var secondMoveError: Error?
+            coordinator.coordinate(
+                writingItemAt: renamedURL,
+                options: .forMoving,
+                writingItemAt: secondRenamedURL,
+                options: .forReplacing,
+                error: &secondCoordError
+            ) { src, dst in
+                do {
+                    try FileManager.default.moveItem(at: src, to: dst)
+                    coordinator.item(at: src, didMoveTo: dst)
+                } catch {
+                    secondMoveError = error
+                }
+            }
+            XCTAssertNil(secondCoordError)
+            XCTAssertNil(secondMoveError)
+
+            for _ in 0..<40 {
+                if iOSSaveAsHelper.displayFilename(for: tracker.currentURL) == "final-name.md" {
+                    break
+                }
+                try? await Task.sleep(for: .milliseconds(25))
+            }
+            XCTAssertEqual(iOSSaveAsHelper.displayFilename(for: tracker.currentURL), "final-name.md")
+
+            tracker.stop()
+        }
+
+        XCTAssertNil(weakTracker, "iOSDocumentFileURLTracker must deallocate cleanly after stop() with zero retain cycles.")
+    }
+
     // MARK: - V20-M3-2: Bidirectional Scroll-Sync Geometry & Loop Suppression
 
     func testBidirectionalScrollSyncGeometryAndSuppressionGuard() {
