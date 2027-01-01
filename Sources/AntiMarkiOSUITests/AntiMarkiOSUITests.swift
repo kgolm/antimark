@@ -191,6 +191,48 @@ final class AntiMarkiOSUITests: XCTestCase {
             waitUntil({ ((editor.value as? String) ?? "") == expectedMarkdown }, timeout: 6),
             "Shared document content must arrive byte-identically (actual: '\((editor.value as? String) ?? "")')"
         )
+
+        // REG-13 (QA-V20-M3-14): Navigation bar after `antimark://share?file=...` must visibly display
+        // the full filename including extension (`SharedFromSheet.md`) on both iPhone and iPad — and
+        // must NEVER show the keyboard-dismiss label `Fertig` / `Done` as navigation bar title or button.
+        let navBar = app.navigationBars.firstMatch
+        XCTAssertTrue(
+            navBar.waitForExistence(timeout: 5),
+            "Editor navigation bar must exist after opening shared document"
+        )
+        let expectedSharedFilename = "SharedFromSheet.md"
+        let filenameInNavBar = navBar.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS[c] %@", expectedSharedFilename))
+            .firstMatch
+        XCTAssertTrue(
+            waitUntil({
+                filenameInNavBar.exists
+                    && filenameInNavBar.frame.width > 20
+                    && filenameInNavBar.frame.height > 8
+            }, timeout: 5),
+            "Share handoff navigation bar must visibly display '\(expectedSharedFilename)' (navBar id: '\(navBar.identifier)', texts: \(navBar.staticTexts.allElementsBoundByIndex.map(\.label)), buttons: \(navBar.buttons.allElementsBoundByIndex.map(\.label)))"
+        )
+        let doneInNavPredicate = NSPredicate(format: "label == 'Fertig' OR label == 'Done'")
+        XCTAssertFalse(
+            navBar.identifier == "Fertig" || navBar.identifier == "Done",
+            "Navigation bar identifier/title must never be 'Fertig'/'Done' (got '\(navBar.identifier)')"
+        )
+        XCTAssertFalse(
+            navBar.buttons.matching(doneInNavPredicate).firstMatch.exists,
+            "Navigation bar must not show 'Fertig'/'Done' button instead of document title (buttons: \(navBar.buttons.allElementsBoundByIndex.map(\.label)))"
+        )
+        XCTAssertFalse(
+            navBar.staticTexts.matching(doneInNavPredicate).firstMatch.exists,
+            "Navigation bar must not show 'Fertig'/'Done' title text (texts: \(navBar.staticTexts.allElementsBoundByIndex.map(\.label)))"
+        )
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            let statusFilename = app.staticTexts["iosStatusBarFilename"].firstMatch
+            XCTAssertTrue(
+                waitUntil({ statusFilename.exists && statusFilename.label == expectedSharedFilename }, timeout: 5),
+                "iPad status bar must display '\(expectedSharedFilename)' after share handoff (actual: '\(statusFilename.label)')"
+            )
+        }
+
         captureScreenshot(named: "08-incoming-share-handoff")
 
         // Negative assertions: ZERO lingering JSON or staged copy artifacts inside the real App Group folder
@@ -205,6 +247,22 @@ final class AntiMarkiOSUITests: XCTestCase {
         XCTAssertFalse(
             FileManager.default.fileExists(atPath: filesDir.path),
             "Staged payload folder must leave zero leftover directories in App Group staging"
+        )
+
+        // Verify the leading navigation back button remains functional and returns cleanly to DocumentGroup browser
+        let handoffBackButton = try XCTUnwrap(
+            findNavigationBackButton(in: app),
+            "Shared document editor must expose a navigation back button (buttons: \(navBar.buttons.allElementsBoundByIndex.map(\.label)))"
+        )
+        XCTAssertTrue(waitUntilHittable(handoffBackButton, timeout: 5), "Shared document back button must be hittable")
+        handoffBackButton.tap()
+        XCTAssertTrue(
+            editor.waitForNonExistence(timeout: 6),
+            "Tapping Back in shared document editor must dismiss iosMarkdownEditor"
+        )
+        XCTAssertTrue(
+            createDocButton.waitForExistence(timeout: 8),
+            "Tapping Back in shared document editor must return cleanly to the DocumentGroup browser"
         )
 
         // 3. Negative E2E assertion: Path-traversal URL via REAL `app.open(_:)` must be blocked & surface error alert

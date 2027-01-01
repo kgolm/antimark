@@ -498,20 +498,37 @@ private struct iOSStandaloneSharedDocumentView: View {
         self.onDismiss = onDismiss
     }
 
+    private var fullFilename: String {
+        iOSSaveAsHelper.displayFilename(for: fileURL) ?? fileURL.lastPathComponent
+    }
+
+    private var titleStem: String {
+        let stem = (fullFilename as NSString).deletingPathExtension
+        return stem.isEmpty ? fullFilename : stem
+    }
+
     var body: some View {
         NavigationStack {
             iOSDocumentEditorView(document: $document, fileURL: fileURL)
+                .navigationTitle(titleStem)
+                .navigationBarBackButtonHidden(true)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
-                        Button(iOSL10n.string("toolbar.done")) {
+                        Button {
                             try? store.writeText(document.text, to: fileURL)
                             onDismiss()
+                        } label: {
+                            Image(systemName: "chevron.backward")
                         }
+                        .accessibilityIdentifier("BackButton")
                     }
                 }
         }
         .onChange(of: document.text) { _, newValue in
             try? store.writeText(newValue, to: fileURL)
+        }
+        .onDisappear {
+            try? store.writeText(document.text, to: fileURL)
         }
     }
 }
