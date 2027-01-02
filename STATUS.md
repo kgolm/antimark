@@ -1,7 +1,7 @@
 # Projektstatus: AntiMark
 
 ## Git-Stand
-- **Aktueller Branch:** `feat/v2.0-ios-ipados-architecture` (Source of Truth für Commit-Hashes ist `git log`. Meilenstein **V2.0 M3** formal abgenommen am 02.01.2027 nach QA-GO auf `60d4c61` und erfolgreicher Real-Device-Gegenprobe.)
+- **Aktueller Branch:** `main` (Source of Truth für Commit-Hashes ist `git log`. Meilenstein **V2.0 M3** formal abgenommen am 02.01.2027 nach QA-GO auf `60d4c61` und erfolgreicher Real-Device-Gegenprobe; `feat/v2.0-ios-ipados-architecture` per `--no-ff` nach `main` gemergt.)
 - **App-Version:** macOS `AntiMark` & `AntiMarkShareExtension`: `2.0.0` (Build `10`); iOS/iPadOS `AntiMarkiOS` & `AntiMarkiOSShareExtension`: `2.0.0` (Build `1`, Bundle-IDs `de.antimark.ios` / `de.antimark.ios.ShareExtension`, App Group `group.de.antimark.shared`)
 - **Build- / Teststatus (eigene Gate-Läufe vom 02.01.2027):**
   - `./scripts/verify.sh`: **GRÜN** (4 Gates, 0 eigene Warnings/Errors; `DocumentIO` 28/28 & `CoreMarkdown` 32/32 explizit im Gate-Log ausgewiesen)
@@ -91,7 +91,7 @@
 | **V20-M3-10 (`UX-01`–`UX-04`):** H1–H3-Untermenü, RegEx-Rezepte & zweisprachiges In-App-Hilfe-Sheet | `Aa → Überschrift` (H1/H2/H3), `iOSSearchReplaceBarView`-Rezepte-Menü (7 ICU-Rezepte) & `iOSHelpSheetView` (DE & EN, iPhone 17e + iPad Pro 13" M5) | H1–H3 anwendbar + Undo; RegEx-Rezepte aktivieren `.*` & befüllen Such-/Ersetzen-Felder (`(\n\n)\n+` / `$1`, `02c-search-replace-bar.png`); Hilfe-Sheet zeigt alle 5 Kapitel inkl. `Globe + M` (`04c-help-sheet.png`) und schließt sauber | **0 Bytes Textmutation** bei Rezeptauswahl & Hilfe-Sheet; 0 Überlauf auf kompaktem iPhone; 0 doppelte Shortcut-Chords (`⌘?`); 0 unlokalisierte Keys |
 
 ## Nächste Arbeitsschritte
-1. Merge von `feat/v2.0-ios-ipados-architecture` nach `main`, Tag `v2.0.0` und notarisiertes macOS-Release-Artefakt.
+1. Nach Freigabe: `git push` von `main` + Tag `v2.0.0` und GitHub-Release mit dem notarisierten macOS-Artefakt.
 2. **V2.0 M4 — TestFlight / App Store Release-Pipeline:** Archive-Skript, Provisioning & Beta-Distribution vorbereiten.
 
 ## Offene Fragen / Blocker
