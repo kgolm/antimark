@@ -19,6 +19,7 @@ Kompakter Wegweiser durch alle Markdown-Dokumente sowie alle design-, branding- 
 | [`docs/design/LICENSE-BRAND.md`](design/LICENSE-BRAND.md) | **All Rights Reserved**-Regelung für Markenname, App-Icon und Wublitz-Suite-Design-Assets. |
 | [`GEMINI.md`](../GEMINI.md) | Projekt-Konstitution & Engineering-Standards (Rollenverteilung, Technologie-Stack, Clean-Master-/Commit-Gate-Regeln, E2E-Testpflicht, Vorab-Testmatrix, Handover-Protokoll). |
 | [`AGENTS.md`](../AGENTS.md) | Agenten-Steuerungsdatei im Root (tool-unabhängiges Gegenstück zu `GEMINI.md` für Coding-Agenten mit identischen Leitplanken). |
+| [`QA.md`](../QA.md) | Unabhängige QA-Rolle: Auftrag, Pflichtläufe, Finding-Format, Bericht und Abnahme-Empfehlung. Gilt tool-unabhängig für jede Folgesession. |
 | [`docs/PORTABILITY.md`](PORTABILITY.md) | Portabilitäts-Architektur: strikte Trennung der OS-unabhängigen Kernformate/-regeln (`CoreMarkdown`, YAML, XML-Tags, `<documents>`, Cleanup) von macOS-spezifischen Adaptern inkl. Windows-/Linux-Portierungsmatrix. |
 | [`docs/design/BRAND_ASSETS_GUIDE.md`](design/BRAND_ASSETS_GUIDE.md) | Verbindliche Marken- und Suite-Leitplanken für Folge-Apps & andere Plattformen: exakte Koordinaten, Farben, Proportionen und Anwendungsregeln für Wublitz-Linie und Agenten-Dot. |
 | [`docs/FILE_INDEX.md`](FILE_INDEX.md) | Diese Übersicht aller Markdown- und design-relevanten Dateien im Repository. |

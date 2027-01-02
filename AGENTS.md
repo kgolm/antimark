@@ -6,6 +6,7 @@
 - **Sprache:** Kommunikation auf **Deutsch**, technische Fachbegriffe und Code/Kommentare auf **Englisch**.
 - **Know-how-Transfer:** Erkläre Architektur-Entscheidungen, Agentic-Coding-Muster (Loops, Harnesses, Verification-Gates) und relevante macOS/Swift-Konzepte knapp und präzise, damit der Auftraggeber den Workflow durchdringt und auf andere Toolchains übertragen kann.
 - **Kein Raten:** Bei fachlichen oder technischen Unklarheiten (z. B. Apple-Notizen-Exportformat, UI-Details) immer gezielt nachfragen, bevor Annahmen implementiert werden.
+- **Unabhängige QA:** Die QA-Rolle, Finding-Format und Abnahme-Empfehlung stehen in [`QA.md`](QA.md). Dev- und QA-Aufträge bleiben getrennt.
 
 ## 2. Technologie-Stack & Projekt-Setup
 - **Sprache & Framework:** Natives macOS-Projekt in **Swift** und **SwiftUI** (ergänzt durch AppKit-Bridging nur dort, wo macOS-Pasteboard oder NSTextView/WebView es erfordern).

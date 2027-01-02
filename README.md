@@ -178,6 +178,8 @@ Weitere Projekt-Dokumentation:
 - [DESIGN.md](DESIGN.md) – Design-System der „Wublitz-Suite“ & wiederverwendbare Wublitz-Signatur
 - [docs/PORTABILITY.md](docs/PORTABILITY.md) – OS-unabhängige Kernformate vs. macOS-Adapter (Portierungs-Leitfaden)
 - [docs/design/BRAND_ASSETS_GUIDE.md](docs/design/BRAND_ASSETS_GUIDE.md) – Visuelle Marken-Leitplanken & SVG-Referenzbausteine (`docs/design/*.svg`)
+- [AGENTS.md](AGENTS.md) – Projekt-Konstitution & Engineering-Standards (`GEMINI.md` ist ein Symlink darauf)
+- [QA.md](QA.md) – Unabhängige QA-Rolle, Finding-Format und Abnahme-Empfehlung
 - [STATUS.md](STATUS.md) – Aktueller Projekt- & Handover-Stand
 
 ## Lizenz & Markenrechte
