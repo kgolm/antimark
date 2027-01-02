@@ -1638,4 +1638,178 @@ final class AntiMarkiOSTests: XCTestCase {
         controller.redo()
         XCTAssertEqual(boundText, afterReplaceAll)
     }
+
+    // MARK: - Cold-Start Lifecycle & Windowed-Mode Regression Tests (CS-03, CS-04, CS-05)
+
+    /// CS-03: `AntiMarkiOSAppDelegate.resolvedSceneConfiguration` must clone and preserve SwiftUI
+    /// `DocumentGroup`'s incoming `UISceneConfiguration` metadata (`name`, `role`, `sceneClass`, `storyboard`)
+    /// rather than discarding it for a blank configuration, and `iOSActiveSceneActionsRegistry` must coalesce
+    /// `UIMenuSystem.main.setNeedsRebuild()` asynchronously onto the next main-actor turn.
+    func testColdStartSceneConfigurationPreservationAndCoalescedMenuRebuild() async {
+        final class CustomDocumentWindowScene: UIWindowScene {}
+
+        let baseConfig = UISceneConfiguration(name: nil, sessionRole: .windowApplication)
+        baseConfig.sceneClass = CustomDocumentWindowScene.self
+
+        let resolved = AntiMarkiOSAppDelegate.resolvedSceneConfiguration(
+            from: baseConfig,
+            role: .windowApplication
+        )
+        XCTAssertFalse(resolved === baseConfig, "resolvedSceneConfiguration must copy rather than mutate in place.")
+        XCTAssertEqual(resolved.name, baseConfig.name)
+        XCTAssertEqual(resolved.role, .windowApplication)
+        XCTAssertTrue(
+            resolved.sceneClass === CustomDocumentWindowScene.self,
+            "configurationForConnecting must preserve incoming SwiftUI DocumentGroup UISceneConfiguration properties instead of creating a blank configuration."
+        )
+        XCTAssertTrue(resolved.delegateClass === AntiMarkiOSSceneDelegate.self)
+
+        let registry = iOSActiveSceneActionsRegistry.shared
+        registry.resetForTesting()
+        defer { registry.resetForTesting() }
+
+        let id1 = UUID()
+        let id2 = UUID()
+        let actions1 = iOSActiveEditorActions()
+        let actions2 = iOSActiveEditorActions()
+
+        // Back-to-back registrations in the same run-loop turn update `activeActions` immediately,
+        // NEVER synchronously invoke UIMenuSystem rebuild mid-mount (`completedMenuRebuildCount == 0`),
+        // and coalesce into a single scheduled rebuild task.
+        registry.register(id: id1, actions: actions1)
+        registry.register(id: id2, actions: actions2)
+        XCTAssertTrue(registry.activeActions === actions2)
+        XCTAssertEqual(
+            registry.completedMenuRebuildCount,
+            0,
+            "UIMenuSystem rebuild must be deferred off the synchronous cold-start onAppear call stack."
+        )
+        XCTAssertEqual(
+            registry.scheduledMenuRebuildCount,
+            1,
+            "Back-to-back scene action registrations in one turn must coalesce into a single menu rebuild."
+        )
+
+        // Yield to let the coalesced `@MainActor` rebuild task run cleanly
+        await Task.yield()
+        try? await Task.sleep(for: .milliseconds(20))
+        XCTAssertEqual(registry.completedMenuRebuildCount, 1)
+
+        registry.unregister(id: id2)
+        XCTAssertTrue(registry.activeActions === actions1)
+        await Task.yield()
+        try? await Task.sleep(for: .milliseconds(20))
+        XCTAssertEqual(registry.completedMenuRebuildCount, 2)
+    }
+
+    /// CS-04: `iOSShareHandoffCoordinator.waitForForegroundSceneReady` must hold off opening a cold-start
+    /// shared document while `UIWindowScene` is still `.unattached` / `.foregroundInactive`, proceed as soon
+    /// as the scene becomes `.foregroundActive` with a laid-out window, and bound timeout cleanly;
+    /// `MarkdownDocument.readableContentTypes` must explicitly include `de.antimark.mdc` & `de.antimark.prompt`.
+    func testColdStartForegroundSceneReadinessGateAndExplicitDocumentUTTypes() async {
+        // 1. Explicit `.mdc` / `.prompt` UTType coverage for cold-start Files.app open-in-place
+        let readable = MarkdownDocument.readableContentTypes
+        let readableIdentifiers = Set(readable.map(\.identifier))
+        XCTAssertTrue(
+            readableIdentifiers.contains("net.daringfireball.markdown"),
+            "readableContentTypes must contain net.daringfireball.markdown (got: \(readableIdentifiers))"
+        )
+        XCTAssertTrue(
+            readableIdentifiers.contains("de.antimark.mdc"),
+            "readableContentTypes must explicitly contain importedAs UTI de.antimark.mdc for Files.app cold start"
+        )
+        XCTAssertTrue(
+            readableIdentifiers.contains("de.antimark.prompt"),
+            "readableContentTypes must explicitly contain importedAs UTI de.antimark.prompt for Files.app cold start"
+        )
+
+        // 2. Readiness gate waits across inactive polls until scene reaches `.foregroundActive`
+        let coordinator = iOSShareHandoffCoordinator.shared
+        var pollCount = 0
+        var sceneBecameReady = false
+        let becameReady = await coordinator.waitForForegroundSceneReady(
+            timeoutSeconds: 0.5,
+            pollIntervalMilliseconds: 10
+        ) {
+            pollCount += 1
+            if pollCount >= 4 {
+                sceneBecameReady = true
+            }
+            return sceneBecameReady
+        }
+        XCTAssertTrue(becameReady, "Readiness gate must return true once the window scene becomes active.")
+        XCTAssertGreaterThanOrEqual(pollCount, 4, "Readiness gate must wait while scene is still inactive on cold launch.")
+
+        // 3. Negative assertion: bounded timeout never deadlocks if scene stays backgrounded
+        var timeoutPolls = 0
+        let timedOutResult = await coordinator.waitForForegroundSceneReady(
+            timeoutSeconds: 0.05,
+            pollIntervalMilliseconds: 10
+        ) {
+            timeoutPolls += 1
+            return false
+        }
+        XCTAssertFalse(timedOutResult, "Readiness gate must return false cleanly after timeout instead of hanging.")
+        XCTAssertGreaterThanOrEqual(timeoutPolls, 2)
+    }
+
+    /// CS-05: `AntiMarkiOSTextView` mounted at `1×1` during iPadOS Windowed-Mode cold-start geometry
+    /// initialization must immediately re-layout TextKit 1 glyphs and fold overlay upon resizing to real window bounds.
+    func testColdStartWindowedModeTinyToFullBoundsTransitionRefreshesTextKitLayout() throws {
+        let source = """
+        ---
+        mode: windowed-cold-start
+        ---
+        # Windowed Mode Heading
+
+        Paragraph with long enough text to verify full-width TextKit 1 container expansion after a 1x1 cold-start mount.
+
+        ## Second Foldable Section
+        - [ ] Checklist item inside foldable body
+        """
+        var boundText = source
+        let controller = iOSEditorSessionController()
+        let editorView = iOSMarkdownEditorView(
+            text: Binding(get: { boundText }, set: { boundText = $0 }),
+            isSyntaxHighlightingEnabled: true,
+            showsKeyboardAccessoryToolbar: false,
+            controller: controller
+        )
+        let coordinator = editorView.makeCoordinator()
+        let textView = AntiMarkiOSTextView.makeTextKit1()
+        // Simulate initial 1x1 cold-start frame before iPadOS floating window settles
+        textView.frame = CGRect(x: 0, y: 0, width: 1, height: 1)
+        textView.textContainerInset = UIEdgeInsets(top: 18, left: 32, bottom: 32, right: 16)
+        textView.font = UIFont.monospacedSystemFont(ofSize: iOSSyntaxHighlightApplier.baseFontSize, weight: .regular)
+        textView.delegate = coordinator
+        textView.layoutManager.delegate = coordinator.foldLayoutDelegate
+        textView.text = source
+
+        controller.textView = textView
+        coordinator.textView = textView
+        coordinator.bindControllerSync()
+        controller.updateMetadata(for: source)
+        coordinator.applyHighlights(to: textView)
+        coordinator.applyFoldState(to: textView)
+        textView.setNeedsLayout()
+        textView.layoutIfNeeded()
+
+        // Transition to realistic iPadOS floating window pane dimensions (460 x 680)
+        textView.frame = CGRect(x: 0, y: 0, width: 460, height: 680)
+        textView.setNeedsLayout()
+        textView.layoutIfNeeded()
+
+        let usedRect = textView.layoutManager.usedRect(for: textView.textContainer)
+        XCTAssertGreaterThan(
+            usedRect.width,
+            250,
+            "TextKit 1 usedRect width must expand immediately after 1x1 -> 460x680 cold-start resize (got \(usedRect.width))."
+        )
+        XCTAssertEqual(textView.foldOverlayView.frame.width, 460, accuracy: 1.5)
+        XCTAssertEqual(textView.foldOverlayView.frame.height, 680, accuracy: 1.5)
+        XCTAssertFalse(
+            textView.visibleFoldControls().isEmpty,
+            "Fold gutter chevrons must be visible immediately after cold-start bounds transition."
+        )
+    }
 }

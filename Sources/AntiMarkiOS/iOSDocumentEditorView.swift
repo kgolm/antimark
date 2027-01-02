@@ -135,20 +135,28 @@ struct iOSDocumentEditorView: View {
         }
         .focusedSceneValue(\.iOSActiveEditorActions, controller.activeEditorActions)
         .onAppear {
+            if !hasAppliedInitialSizeClass {
+                hasAppliedInitialSizeClass = true
+                controller.paneMode = layout.isCompact ? .editorOnly : .split
+            }
+            wireActiveEditorActions()
+            let dismissAction = dismiss
+            iOSShareHandoffCoordinator.shared.registerDismissCurrentDocumentHandler(id: dismissRegistrationID) {
+                dismissAction()
+            }
+            controller.updateMetadata(for: document.text)
+        }
+        .task(id: fileURL) {
+            // Defer menu-bar scene registration and NSFilePresenter attachment until the initial
+            // cold-start `UIDocumentViewController` hosting & toolbar-capsule layout pass completes.
+            await Task.yield()
+            guard !Task.isCancelled else { return }
             fileURLTracker.track(fileURL)
             wireActiveEditorActions()
             iOSActiveSceneActionsRegistry.shared.register(
                 id: sceneActionsRegistrationID,
                 actions: controller.activeEditorActions
             )
-            let dismissAction = dismiss
-            iOSShareHandoffCoordinator.shared.registerDismissCurrentDocumentHandler(id: dismissRegistrationID) {
-                dismissAction()
-            }
-            if !hasAppliedInitialSizeClass {
-                hasAppliedInitialSizeClass = true
-                controller.paneMode = layout.isCompact ? .editorOnly : .split
-            }
             controller.updateMetadata(for: document.text)
         }
         .onDisappear {
@@ -158,12 +166,19 @@ struct iOSDocumentEditorView: View {
             iOSShareHandoffCoordinator.shared.unregisterDismissCurrentDocumentHandler(id: dismissRegistrationID)
             controller.teardown()
         }
+        .onChange(of: document.text) { _, newText in
+            if !controller.isApplyingProgrammaticEdit, controller.textView?.text != newText {
+                controller.updateMetadata(for: newText)
+            }
+        }
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .active {
+                wireActiveEditorActions()
                 iOSActiveSceneActionsRegistry.shared.markActive(
                     id: sceneActionsRegistrationID,
                     actions: controller.activeEditorActions
                 )
+                controller.updateMetadata(for: document.text)
             }
         }
         .onChange(of: horizontalSizeClass) { _, newClass in
@@ -180,8 +195,7 @@ struct iOSDocumentEditorView: View {
             }
             wireActiveEditorActions()
         }
-        .onChange(of: fileURL) { _, newURL in
-            fileURLTracker.track(newURL)
+        .onChange(of: fileURL) { _, _ in
             wireActiveEditorActions()
         }
         .onChange(of: effectiveFileURL) { _, _ in

@@ -1037,7 +1037,12 @@ final class iOSActiveSceneActionsRegistry {
     @ObservationIgnored
     private var entries: [Entry] = []
 
+    @ObservationIgnored
+    private var pendingMenuRebuildTask: Task<Void, Never>?
+
     private(set) var revision: Int = 0
+    private(set) var scheduledMenuRebuildCount: Int = 0
+    private(set) var completedMenuRebuildCount: Int = 0
 
     var activeActions: iOSActiveEditorActions? {
         _ = revision
@@ -1048,7 +1053,7 @@ final class iOSActiveSceneActionsRegistry {
         entries.removeAll { $0.id == id || $0.actions == nil }
         entries.append(Entry(id: id, actions: actions))
         revision &+= 1
-        UIMenuSystem.main.setNeedsRebuild()
+        scheduleMenuSystemRebuild()
     }
 
     func markActive(id: UUID, actions: iOSActiveEditorActions) {
@@ -1063,13 +1068,32 @@ final class iOSActiveSceneActionsRegistry {
         entries.removeAll { $0.id == id || $0.actions == nil }
         if entries.count != before {
             revision &+= 1
+            scheduleMenuSystemRebuild()
+        }
+    }
+
+    /// Coalesces `UIMenuSystem.main.setNeedsRebuild()` onto the next `@MainActor` turn so cold-start
+    /// `DocumentGroup` / `UIDocumentViewController` hosting & toolbar-capsule creation never suffers
+    /// synchronous menu-system re-entrancy during `onAppear`.
+    private func scheduleMenuSystemRebuild() {
+        guard pendingMenuRebuildTask == nil else { return }
+        scheduledMenuRebuildCount &+= 1
+        pendingMenuRebuildTask = Task { @MainActor [weak self] in
+            await Task.yield()
+            guard let self, !Task.isCancelled else { return }
+            self.pendingMenuRebuildTask = nil
+            self.completedMenuRebuildCount &+= 1
             UIMenuSystem.main.setNeedsRebuild()
         }
     }
 
     func resetForTesting() {
+        pendingMenuRebuildTask?.cancel()
+        pendingMenuRebuildTask = nil
         entries.removeAll()
         revision &+= 1
+        scheduledMenuRebuildCount = 0
+        completedMenuRebuildCount = 0
     }
 }
 
@@ -1111,6 +1135,7 @@ final class iOSDocumentFileURLTracker {
         }
         if let existing {
             NSFileCoordinator.removeFilePresenter(existing)
+            existing.releaseSecurityScopeIfNeeded()
         }
     }
 
@@ -1122,11 +1147,14 @@ final class iOSDocumentFileURLTracker {
         }
         if let existing {
             NSFileCoordinator.removeFilePresenter(existing)
+            existing.releaseSecurityScopeIfNeeded()
         }
     }
 
     private final class FileMovePresenter: NSObject, NSFilePresenter, @unchecked Sendable {
         private let urlLock: OSAllocatedUnfairLock<URL?>
+        private let securityScopedURL: URL
+        private let securityScopeActiveLock: OSAllocatedUnfairLock<Bool>
         let presentedItemOperationQueue: OperationQueue
         private let onMove: @Sendable (URL) -> Void
 
@@ -1136,6 +1164,9 @@ final class iOSDocumentFileURLTracker {
 
         init(url: URL, onMove: @escaping @Sendable (URL) -> Void) {
             self.urlLock = OSAllocatedUnfairLock(initialState: url)
+            self.securityScopedURL = url
+            let startedScope = url.startAccessingSecurityScopedResource()
+            self.securityScopeActiveLock = OSAllocatedUnfairLock(initialState: startedScope)
             let queue = OperationQueue()
             queue.name = "de.antimark.ios.fileURLTracker"
             queue.maxConcurrentOperationCount = 1
@@ -1143,6 +1174,17 @@ final class iOSDocumentFileURLTracker {
             self.presentedItemOperationQueue = queue
             self.onMove = onMove
             super.init()
+        }
+
+        func releaseSecurityScopeIfNeeded() {
+            let shouldStop = securityScopeActiveLock.withLock { isActive -> Bool in
+                guard isActive else { return false }
+                isActive = false
+                return true
+            }
+            if shouldStop {
+                securityScopedURL.stopAccessingSecurityScopedResource()
+            }
         }
 
         func presentedItemDidMove(to newURL: URL) {

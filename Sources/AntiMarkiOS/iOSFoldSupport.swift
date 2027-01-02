@@ -184,6 +184,7 @@ final class AntiMarkiOSTextView: UITextView {
 
     private var cachedLineIndex: iOSLineRangeIndex?
     private var cachedHiddenLineRanges: [ClosedRange<Int>]?
+    private var lastLaidOutBoundsSize: CGSize = .zero
 
     init() {
         super.init(frame: .zero, textContainer: nil)
@@ -258,8 +259,23 @@ final class AntiMarkiOSTextView: UITextView {
     }
 
     override func layoutSubviews() {
+        let previousSize = lastLaidOutBoundsSize
         super.layoutSubviews()
-        syncFoldOverlayFrame()
+        let currentSize = bounds.size
+        if currentSize.width > 2, currentSize.height > 2,
+           abs(currentSize.width - previousSize.width) > 0.5 || abs(currentSize.height - previousSize.height) > 0.5 {
+            lastLaidOutBoundsSize = currentSize
+            // When transitioning out of an initial 0x0 / 1x1 cold-start GeometryReader mount
+            // (e.g. iPadOS Windowed Mode), force TextKit 1 to recompute line wrapping at full width.
+            if previousSize.width <= 2, textStorage.length > 0 {
+                let fullRange = NSRange(location: 0, length: textStorage.length)
+                layoutManager.invalidateLayout(forCharacterRange: fullRange, actualCharacterRange: nil)
+                layoutManager.ensureLayout(for: textContainer)
+            }
+            syncFoldOverlayFrame(forceRedraw: true)
+        } else {
+            syncFoldOverlayFrame()
+        }
     }
 
     func refreshFoldOverlayDisplay() {

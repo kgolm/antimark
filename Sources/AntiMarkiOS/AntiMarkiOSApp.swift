@@ -4,7 +4,7 @@ import SwiftUI
 import UIKit
 
 /// Declarative catalog of iPadOS hardware keyboard shortcuts exposed via SwiftUI `.commands`
-/// (automatically surfaced in the iPadOS hold-`⌘` keyboard shortcut overlay and iPadOS 26 menu bar).
+/// (automatically surfaced in the iPadOS 26+ top menu bar via `Globe + M` / top-edge pointer or swipe).
 struct iOSKeyboardShortcutDescriptor: Equatable, Hashable, Sendable {
     let id: String
     let key: String
@@ -55,14 +55,28 @@ enum iOSKeyboardShortcutCatalog {
 
 @MainActor
 final class AntiMarkiOSAppDelegate: NSObject, UIApplicationDelegate {
+    /// Preserves SwiftUI `DocumentGroup`'s incoming `UISceneConfiguration` (`name`, `role`, metadata)
+    /// via `.copy()` instead of replacing it with `name: nil`, preventing multi-window / Windowed-Mode
+    /// cold-start scene mismatches while still chaining `AntiMarkiOSSceneDelegate` for `antimark://` URLs.
+    static func resolvedSceneConfiguration(
+        from baseConfiguration: UISceneConfiguration,
+        role: UISceneSession.Role
+    ) -> UISceneConfiguration {
+        let configuration = (baseConfiguration.copy() as? UISceneConfiguration)
+            ?? UISceneConfiguration(name: baseConfiguration.name, sessionRole: role)
+        configuration.delegateClass = AntiMarkiOSSceneDelegate.self
+        return configuration
+    }
+
     func application(
         _ application: UIApplication,
         configurationForConnecting connectingSceneSession: UISceneSession,
         options: UIScene.ConnectionOptions
     ) -> UISceneConfiguration {
-        let configuration = UISceneConfiguration(name: nil, sessionRole: connectingSceneSession.role)
-        configuration.delegateClass = AntiMarkiOSSceneDelegate.self
-        return configuration
+        Self.resolvedSceneConfiguration(
+            from: connectingSceneSession.configuration,
+            role: connectingSceneSession.role
+        )
     }
 }
 
@@ -92,7 +106,6 @@ final class AntiMarkiOSSceneDelegate: NSObject, UIWindowSceneDelegate {
 @main
 struct AntiMarkiOSApp: App {
     @UIApplicationDelegateAdaptor(AntiMarkiOSAppDelegate.self) private var appDelegate
-    @State private var activeActionsRegistry = iOSActiveSceneActionsRegistry.shared
 
     init() {
         // Purge expired outgoing share staging & stale incoming handoff files (> 24 h / > 1 h)
@@ -111,17 +124,17 @@ struct AntiMarkiOSApp: App {
             }
         }
         .commands {
-            AntiMarkiOSCommands(registry: activeActionsRegistry)
+            AntiMarkiOSCommands()
         }
     }
 }
 
 /// Dedicated SwiftUI `Commands` container observing both `@FocusedValue` and `iOSActiveSceneActionsRegistry`
-/// so iPadOS 26/27 menu bar items stay enabled when opening the top menu bar shifts responder focus,
-/// and static submenu buttons never render empty under UIKit `UIMenuSystem`.
+/// directly inside `Commands` (never on root `AntiMarkiOSApp.body`, so registry updates cannot re-evaluate
+/// `DocumentGroup` mid-cold-start) while keeping iPadOS 26/27 menu bar items enabled when focus shifts.
 private struct AntiMarkiOSCommands: Commands {
     @FocusedValue(\.iOSActiveEditorActions) private var focusedEditorActions
-    let registry: iOSActiveSceneActionsRegistry
+    private let registry = iOSActiveSceneActionsRegistry.shared
 
     private var editorActions: iOSActiveEditorActions? {
         focusedEditorActions ?? registry.activeActions

@@ -271,6 +271,12 @@ final class iOSShareHandoffCoordinator {
     /// (without ever calling `UIApplication.shared.open(file://)` which is a no-op on iOS).
     @discardableResult
     func openPersistedDocument(at url: URL) async -> Bool {
+        // 0. On cold start (`scene(_:willConnectTo:options:)`), wait until a `UIWindowScene` has actually
+        //    transitioned to `.foregroundActive` with a laid-out key window before driving `DocumentGroup`
+        //    or modal presentation — otherwise opening mid-scene-connection leaves an unrendered SwiftUI host.
+        _ = await waitForForegroundSceneReady(timeoutSeconds: 4.0)
+        await Task.yield()
+
         // 1. If a document editor is currently open, cleanly dismiss it first so SwiftUI autosaves
         //    its changes and returns control to the Document Browser before opening the new file.
         if let dismissCurrentDocumentHandler {
@@ -318,6 +324,43 @@ final class iOSShareHandoffCoordinator {
         return true
     }
 
+    /// Waits until at least one `UIWindowScene` reaches `.foregroundActive` with a mounted, non-zero-sized
+    /// root window so cold-start incoming shares never trigger document presentation mid-scene-connection.
+    @discardableResult
+    func waitForForegroundSceneReady(
+        timeoutSeconds: Double = 3.0,
+        pollIntervalMilliseconds: Int = 40,
+        isSceneReady: (@MainActor () -> Bool)? = nil
+    ) async -> Bool {
+        let check = isSceneReady ?? { [weak self] in
+            self?.hasReadyForegroundWindowScene() ?? false
+        }
+        if check() {
+            return true
+        }
+        let stepSeconds = max(0.005, Double(pollIntervalMilliseconds) / 1000.0)
+        let maxAttempts = max(1, Int(ceil(timeoutSeconds / stepSeconds)))
+        for _ in 0..<maxAttempts {
+            try? await Task.sleep(for: .milliseconds(pollIntervalMilliseconds))
+            if check() {
+                return true
+            }
+        }
+        return check()
+    }
+
+    private func hasReadyForegroundWindowScene() -> Bool {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        for scene in scenes where scene.activationState == .foregroundActive {
+            for window in scene.windows where !window.isHidden && window.bounds.width > 2 && window.bounds.height > 2 {
+                if let root = window.rootViewController, root.isViewLoaded, root.view.window != nil {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
     private func waitForActiveDocumentBrowser(timeoutSeconds: Double) async -> UIDocumentBrowserViewController? {
         if let existing = findActiveDocumentBrowser() {
             return existing
@@ -362,7 +405,8 @@ final class iOSShareHandoffCoordinator {
             return
         }
 
-        // On cold start, wait briefly until a window scene has a root view controller ready for presentation.
+        // On cold start, wait until a foreground-active window scene has a root view controller ready for presentation.
+        _ = await waitForForegroundSceneReady(timeoutSeconds: 4.0)
         var presenter = findTopmostPresenter()
         if presenter == nil {
             for _ in 0..<20 {
@@ -387,7 +431,7 @@ final class iOSShareHandoffCoordinator {
         }
         for scene in orderedScenes {
             let keyWindow = scene.windows.first(where: \.isKeyWindow) ?? scene.windows.first
-            guard var top = keyWindow?.rootViewController else { continue }
+            guard var top = keyWindow?.rootViewController, top.isViewLoaded, top.view.window != nil else { continue }
             while let presented = top.presentedViewController, !presented.isBeingDismissed {
                 top = presented
             }
@@ -398,13 +442,12 @@ final class iOSShareHandoffCoordinator {
 
     private func findActiveDocumentBrowser() -> UIDocumentBrowserViewController? {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        let orderedScenes = scenes.sorted { lhs, rhs in
-            (lhs.activationState == .foregroundActive ? 0 : 1) < (rhs.activationState == .foregroundActive ? 0 : 1)
-        }
-        for scene in orderedScenes {
-            for window in scene.windows {
+        for scene in scenes where scene.activationState == .foregroundActive {
+            for window in scene.windows where !window.isHidden && window.bounds.width > 2 && window.bounds.height > 2 {
                 if let root = window.rootViewController,
-                   let found = searchDocumentBrowser(in: root) {
+                   let found = searchDocumentBrowser(in: root),
+                   found.isViewLoaded,
+                   found.view.window != nil {
                     return found
                 }
             }

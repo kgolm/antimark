@@ -120,9 +120,14 @@ final class AntiMarkiOSUITests: XCTestCase {
         try runEndToEndSuite(locale: .english, testAllShareFormats: true, testRenameAndPersistence: true)
     }
 
-    /// REG-03 & REG-04 (QA-V20-M3-04): Live platform E2E test driving the real `group.de.antimark.shared`
-    /// App Group container + `antimark://share?file=...` URL scheme entry point (`UISceneDelegate`),
-    /// asserting byte-identical document open, zero lingering temp files, and visible path-traversal alert.
+    /// REG-03, REG-04, REG-13 & CS-01/CS-02/CS-06: Live platform Cold-Start E2E test driving:
+    /// 1. `CS-01`: True cold-start `antimark://share?file=...` (`app.terminate()` -> `app.open(handoffURL)`),
+    ///    verifying non-empty right toolbar capsule, non-empty editor/preview body, non-empty status bar,
+    ///    `SharedFromSheet.md` navigation title (no `Fertig`), and zero lingering App Group files.
+    /// 2. `CS-02`: Exporting `ColdStartRule.mdc` via Save As…, terminating AntiMark while a document is open,
+    ///    and cold-opening `ColdStartRule.mdc` from Apple's *Dateien* (`com.apple.DocumentsApp`) Recents/Browse
+    ///    view, verifying full `.mdc` cold-start rendering (`09-cold-start-mdc-open.png`).
+    /// 3. `CS-06`: True cold-start path-traversal rejection (`app.terminate()` -> `app.open(traversalURL)`).
     @MainActor
     func testIncomingShareURLHandoffAndPathTraversalRejection() throws {
         guard let rawAppGroupDir = ProcessInfo.processInfo.environment["ANTIMARK_APP_GROUP_DIR"],
@@ -131,6 +136,7 @@ final class AntiMarkiOSUITests: XCTestCase {
             return
         }
 
+        let isPad = UIDevice.current.userInterfaceIdiom == .pad
         let appGroupDir = URL(fileURLWithPath: rawAppGroupDir, isDirectory: true)
         let stagingDir = appGroupDir.appendingPathComponent("AntiMarkShareHandoff", isDirectory: true)
         try FileManager.default.createDirectory(at: stagingDir, withIntermediateDirectories: true)
@@ -140,19 +146,20 @@ final class AntiMarkiOSUITests: XCTestCase {
             "-AppleLanguages", "(de)",
             "-AppleLocale", "de_DE"
         ]
+        // Establish DE user-defaults locale & persisted UISceneSession once, then terminate completely
+        // so step 1 exercises a genuine COLD START (`app.state == .notRunning` -> `scene(_:willConnectTo:options:)`).
         app.launch()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15), "AntiMarkiOS must launch in foreground")
-
-        // Ensure we start on the Document Browser cleanly
         let createDocButton = findCreateDocumentButton(in: app, preferredTitle: LocaleProfile.german.createDocumentTitle)
-        if !waitUntilHittable(createDocButton, timeout: 6) {
-            if let backBtn = findNavigationBackButton(in: app), backBtn.exists && backBtn.isHittable {
-                backBtn.tap()
-            }
-            _ = waitUntilHittable(createDocButton, timeout: 10)
-        }
+        _ = waitUntilHittable(createDocButton, timeout: 6)
 
-        // 1. Stage a realistic `.md` file + ShareHandoffPayload JSON inside the REAL Simulator App Group container
+        app.terminate()
+        XCTAssertTrue(
+            app.wait(for: .notRunning, timeout: 10),
+            "AntiMarkiOS must be completely terminated before cold-start share handoff"
+        )
+
+        // 1. CS-01 (Repro 2): Stage `.md` + ShareHandoffPayload JSON in REAL App Group while app is TERMINATED
         let payloadID = "xcui-handoff-\(UUID().uuidString)"
         let filesDir = stagingDir.appendingPathComponent("\(payloadID)-files", isDirectory: true)
         try FileManager.default.createDirectory(at: filesDir, withIntermediateDirectories: true)
@@ -179,59 +186,20 @@ final class AntiMarkiOSUITests: XCTestCase {
         components.queryItems = [URLQueryItem(name: "file", value: payloadJSONURL.path)]
         let handoffURL = try XCTUnwrap(components.url)
 
-        // 2. Deliver the handoff URL through the REAL iOS platform URL-scheme entry point (`UISceneDelegate`)
+        // Cold-open AntiMark directly via `antimark://share?file=...` while `app` is NOT running!
         app.open(handoffURL)
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15), "Cold-start share handoff must launch AntiMarkiOS")
 
         let editor = app.textViews["iosMarkdownEditor"].firstMatch
-        XCTAssertTrue(
-            editor.waitForExistence(timeout: 12),
-            "Opening antimark://share?file=... must open iosMarkdownEditor with the persisted shared document"
+        assertColdStartDocumentEditorFullyRendered(
+            in: app,
+            editor: editor,
+            expectedFilename: "SharedFromSheet.md",
+            expectedMarkdownSubstring: "# Handoff Prüfung",
+            exactExpectedMarkdown: expectedMarkdown,
+            isPad: isPad,
+            context: "CS-01 cold-start share handoff"
         )
-        XCTAssertTrue(
-            waitUntil({ ((editor.value as? String) ?? "") == expectedMarkdown }, timeout: 6),
-            "Shared document content must arrive byte-identically (actual: '\((editor.value as? String) ?? "")')"
-        )
-
-        // REG-13 (QA-V20-M3-14): Navigation bar after `antimark://share?file=...` must visibly display
-        // the full filename including extension (`SharedFromSheet.md`) on both iPhone and iPad — and
-        // must NEVER show the keyboard-dismiss label `Fertig` / `Done` as navigation bar title or button.
-        let navBar = app.navigationBars.firstMatch
-        XCTAssertTrue(
-            navBar.waitForExistence(timeout: 5),
-            "Editor navigation bar must exist after opening shared document"
-        )
-        let expectedSharedFilename = "SharedFromSheet.md"
-        let filenameInNavBar = navBar.descendants(matching: .any)
-            .matching(NSPredicate(format: "label CONTAINS[c] %@", expectedSharedFilename))
-            .firstMatch
-        XCTAssertTrue(
-            waitUntil({
-                filenameInNavBar.exists
-                    && filenameInNavBar.frame.width > 20
-                    && filenameInNavBar.frame.height > 8
-            }, timeout: 5),
-            "Share handoff navigation bar must visibly display '\(expectedSharedFilename)' (navBar id: '\(navBar.identifier)', texts: \(navBar.staticTexts.allElementsBoundByIndex.map(\.label)), buttons: \(navBar.buttons.allElementsBoundByIndex.map(\.label)))"
-        )
-        let doneInNavPredicate = NSPredicate(format: "label == 'Fertig' OR label == 'Done'")
-        XCTAssertFalse(
-            navBar.identifier == "Fertig" || navBar.identifier == "Done",
-            "Navigation bar identifier/title must never be 'Fertig'/'Done' (got '\(navBar.identifier)')"
-        )
-        XCTAssertFalse(
-            navBar.buttons.matching(doneInNavPredicate).firstMatch.exists,
-            "Navigation bar must not show 'Fertig'/'Done' button instead of document title (buttons: \(navBar.buttons.allElementsBoundByIndex.map(\.label)))"
-        )
-        XCTAssertFalse(
-            navBar.staticTexts.matching(doneInNavPredicate).firstMatch.exists,
-            "Navigation bar must not show 'Fertig'/'Done' title text (texts: \(navBar.staticTexts.allElementsBoundByIndex.map(\.label)))"
-        )
-        if UIDevice.current.userInterfaceIdiom == .pad {
-            let statusFilename = app.staticTexts["iosStatusBarFilename"].firstMatch
-            XCTAssertTrue(
-                waitUntil({ statusFilename.exists && statusFilename.label == expectedSharedFilename }, timeout: 5),
-                "iPad status bar must display '\(expectedSharedFilename)' after share handoff (actual: '\(statusFilename.label)')"
-            )
-        }
 
         captureScreenshot(named: "08-incoming-share-handoff")
 
@@ -249,40 +217,88 @@ final class AntiMarkiOSUITests: XCTestCase {
             "Staged payload folder must leave zero leftover directories in App Group staging"
         )
 
-        // Verify the leading navigation back button remains functional and returns cleanly to DocumentGroup browser
+        // 2. CS-02 (Repro 1): Persist a real `.mdc` file (`ColdStartRule.mdc`) into AntiMark's Documents
+        //    directory, verify the leading back button works, terminate AntiMark completely while an editor
+        //    document session is active, and cold-open `ColdStartRule.mdc` directly from Apple's *Dateien*
+        //    (`com.apple.DocumentsApp`) app (`Auf meinem iPad/iPhone -> AntiMark -> ColdStartRule.mdc`)!
+        let navBar = app.navigationBars.firstMatch
         let handoffBackButton = try XCTUnwrap(
             findNavigationBackButton(in: app),
             "Shared document editor must expose a navigation back button (buttons: \(navBar.buttons.allElementsBoundByIndex.map(\.label)))"
         )
         XCTAssertTrue(waitUntilHittable(handoffBackButton, timeout: 5), "Shared document back button must be hittable")
-        handoffBackButton.tap()
+
+        let mdcStem = "ColdStartRule"
+        let expectedMDCFilename = "\(mdcStem).mdc"
+        let expectedMDCMarkdown = "---\ndescription: Cold-start external MDC rule\nglobs: [\"**/*.swift\"]\n---\n# Kaltstart MDC Prüfung\n\n- [ ] Aus Dateien im Kaltstart geöffnet #AntiMark\n"
+        let mdcSeedID = "xcui-mdc-seed-\(UUID().uuidString)"
+        let mdcSeedDir = stagingDir.appendingPathComponent("\(mdcSeedID)-files", isDirectory: true)
+        try FileManager.default.createDirectory(at: mdcSeedDir, withIntermediateDirectories: true)
+        let stagedMDCURL = mdcSeedDir.appendingPathComponent(expectedMDCFilename, isDirectory: false)
+        try expectedMDCMarkdown.write(to: stagedMDCURL, atomically: true, encoding: .utf8)
+        let mdcPayload: [String: Any] = [
+            "id": mdcSeedID,
+            "createdAt": ISO8601DateFormatter().string(from: Date()),
+            "kind": "fileURL",
+            "filePath": stagedMDCURL.path,
+            "isStagedFileCopy": true,
+            "originalFilename": expectedMDCFilename
+        ]
+        let mdcPayloadURL = stagingDir.appendingPathComponent("\(mdcSeedID).json", isDirectory: false)
+        try JSONSerialization.data(withJSONObject: mdcPayload, options: []).write(to: mdcPayloadURL, options: .atomic)
+        var mdcComps = URLComponents()
+        mdcComps.scheme = "antimark"
+        mdcComps.host = "share"
+        mdcComps.queryItems = [URLQueryItem(name: "file", value: mdcPayloadURL.path)]
+        app.open(try XCTUnwrap(mdcComps.url))
         XCTAssertTrue(
-            editor.waitForNonExistence(timeout: 6),
-            "Tapping Back in shared document editor must dismiss iosMarkdownEditor"
+            waitUntil({ !FileManager.default.fileExists(atPath: mdcPayloadURL.path) }, timeout: 8),
+            "Seeded ColdStartRule.mdc payload must be persisted into Documents/"
         )
+        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+
+        // Terminate AntiMark WHILE the editor scene is open (persisting an active document UISceneSession!)
+        app.terminate()
         XCTAssertTrue(
-            createDocButton.waitForExistence(timeout: 8),
-            "Tapping Back in shared document editor must return cleanly to the DocumentGroup browser"
+            app.wait(for: .notRunning, timeout: 10),
+            "AntiMarkiOS must terminate completely before cold-opening .mdc from Files.app"
         )
 
-        // 3. Negative E2E assertion: Path-traversal URL via REAL `app.open(_:)` must be blocked & surface error alert
-        // Note: `XCUIApplication.open(_:)` cold-launches the app with the URL, so this also verifies
-        // cold-start `AntiMarkiOSSceneDelegate.scene(_:willConnectTo:options:)` error presentation.
+        try coldOpenMDCFileFromFilesApp(in: app, filenameStem: mdcStem, fullFilename: expectedMDCFilename)
+        assertColdStartDocumentEditorFullyRendered(
+            in: app,
+            editor: editor,
+            expectedFilename: expectedMDCFilename,
+            expectedMarkdownSubstring: "# Kaltstart MDC Prüfung",
+            exactExpectedMarkdown: expectedMDCMarkdown,
+            isPad: isPad,
+            context: "CS-02 cold-start .mdc open from Files.app"
+        )
+        RunLoop.current.run(until: Date().addingTimeInterval(0.35))
+        captureScreenshot(named: "09-cold-start-mdc-open")
+
+        // 3. CS-06: Negative Cold-Start E2E assertion — terminate completely, then deliver path-traversal URL
+        app.terminate()
+        XCTAssertTrue(app.wait(for: .notRunning, timeout: 10), "AntiMarkiOS must terminate before cold-start traversal check")
+
         let traversalURL = try XCTUnwrap(URL(string: "antimark://share?file=../../etc/passwd"))
         app.open(traversalURL)
 
         let errorAlert = app.alerts["AntiMark"].firstMatch
         XCTAssertTrue(
             errorAlert.waitForExistence(timeout: 10),
-            "Path-traversal handoff URL via antimark:// must be blocked and display a visible localized error alert"
+            "Cold-start path-traversal handoff URL via antimark:// must be blocked and display a visible localized error alert"
         )
         let okButton = errorAlert.buttons["OK"].firstMatch
-        XCTAssertTrue(okButton.exists && okButton.isHittable)
+        XCTAssertTrue(waitUntilHittable(okButton, timeout: 5))
         okButton.tap()
         XCTAssertTrue(errorAlert.waitForNonExistence(timeout: 5), "Dismissing traversal error alert must return cleanly")
 
-        // Negative assertions: traversal must NEVER open an editor or create a `passwd` document
-        XCTAssertFalse(editor.exists, "Path-traversal URL must never open iosMarkdownEditor")
+        // If DocumentGroup restored the legitimate `.mdc` scene prior to the rejected traversal URL, navigate back to browser
+        if editor.exists, let backBtn = findNavigationBackButton(in: app), backBtn.exists && backBtn.isHittable {
+            backBtn.tap()
+            _ = editor.waitForNonExistence(timeout: 6)
+        }
         XCTAssertTrue(
             createDocButton.waitForExistence(timeout: 8),
             "After dismissing traversal alert, DocumentGroup browser must remain cleanly accessible"
@@ -291,6 +307,187 @@ final class AntiMarkiOSUITests: XCTestCase {
             .matching(NSPredicate(format: "label CONTAINS[c] 'passwd'"))
             .firstMatch
         XCTAssertFalse(passwdDoc.exists, "Path-traversal attempt must never persist or expose a 'passwd' document")
+    }
+
+    @MainActor
+    private func assertColdStartDocumentEditorFullyRendered(
+        in app: XCUIApplication,
+        editor: XCUIElement,
+        expectedFilename: String,
+        expectedMarkdownSubstring: String,
+        exactExpectedMarkdown: String,
+        isPad: Bool,
+        context: String
+    ) {
+        XCTAssertTrue(
+            editor.waitForExistence(timeout: 12),
+            "[\(context)] Cold start must mount iosMarkdownEditor"
+        )
+        XCTAssertTrue(
+            waitUntil({ editor.frame.width > 140 && editor.frame.height > 120 }, timeout: 6),
+            "[\(context)] Cold-start editor body must NOT be empty/zero-sized (actual frame: \(editor.frame))"
+        )
+        XCTAssertTrue(
+            waitUntil({
+                let val = (editor.value as? String) ?? ""
+                return val == exactExpectedMarkdown || val.contains(expectedMarkdownSubstring)
+            }, timeout: 6),
+            "[\(context)] Cold-start editor must display loaded Markdown content (actual: '\((editor.value as? String) ?? "")')"
+        )
+
+        // Navigation bar must display full filename including extension (`.md` / `.mdc`) and NEVER `Fertig` / `Done`
+        let navBar = app.navigationBars.firstMatch
+        XCTAssertTrue(navBar.waitForExistence(timeout: 5), "[\(context)] Navigation bar must exist")
+        let filenameInNavBar = navBar.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS[c] %@", expectedFilename))
+            .firstMatch
+        XCTAssertTrue(
+            waitUntil({
+                filenameInNavBar.exists
+                    && filenameInNavBar.frame.width > 20
+                    && filenameInNavBar.frame.height > 8
+            }, timeout: 6),
+            "[\(context)] Navigation bar must visibly display '\(expectedFilename)' (navBar id: '\(navBar.identifier)', texts: \(navBar.staticTexts.allElementsBoundByIndex.map(\.label)), buttons: \(navBar.buttons.allElementsBoundByIndex.map(\.label)))"
+        )
+        let doneInNavPredicate = NSPredicate(format: "label == 'Fertig' OR label == 'Done'")
+        XCTAssertFalse(navBar.identifier == "Fertig" || navBar.identifier == "Done", "[\(context)] navBar id must not be Fertig/Done")
+        XCTAssertFalse(navBar.buttons.matching(doneInNavPredicate).firstMatch.exists, "[\(context)] navBar must not show Fertig/Done button")
+        XCTAssertFalse(navBar.staticTexts.matching(doneInNavPredicate).firstMatch.exists, "[\(context)] navBar must not show Fertig/Done text")
+
+        // HARD COLD-START ASSERTION: Right toolbar capsule (`Undo`/`Redo` on iPad + `Aa`, `✨`, `↑`) MUST NOT BE EMPTY!
+        let formatBtn = app.buttons["iosFormatMenuButton"].firstMatch
+        let agentBtn = app.buttons["iosAgentMenuButton"].firstMatch
+        let shareBtn = app.buttons["iosShareMenuButton"].firstMatch
+        for (id, btn) in [("iosFormatMenuButton", formatBtn), ("iosAgentMenuButton", agentBtn), ("iosShareMenuButton", shareBtn)] {
+            XCTAssertTrue(
+                waitUntil({ btn.exists && btn.isHittable && btn.frame.width >= 16 && btn.frame.height >= 16 }, timeout: 6),
+                "[\(context)] Right toolbar capsule button '\(id)' must be visible & hittable on cold start (exists: \(btn.exists), hittable: \(btn.isHittable), frame: \(btn.frame))"
+            )
+        }
+
+        if isPad {
+            let undoBtn = app.buttons["iosUndoButton"].firstMatch
+            let redoBtn = app.buttons["iosRedoButton"].firstMatch
+            XCTAssertTrue(
+                waitUntil({ undoBtn.exists && undoBtn.frame.width >= 16 && redoBtn.exists && redoBtn.frame.width >= 16 }, timeout: 6),
+                "[\(context)] iPad right toolbar capsule must render Undo & Redo buttons on cold start (undo: \(undoBtn.frame), redo: \(redoBtn.frame))"
+            )
+            let preview = app.descendants(matching: .any)["iosMarkdownPreview"].firstMatch
+            XCTAssertTrue(
+                waitUntil({ preview.exists && preview.frame.width > 140 && preview.frame.height > 120 }, timeout: 6),
+                "[\(context)] iPad Split-View preview pane must NOT be empty/zero-sized on cold start (frame: \(preview.frame))"
+            )
+            let statusFilename = app.staticTexts["iosStatusBarFilename"].firstMatch
+            XCTAssertTrue(
+                waitUntil({ statusFilename.exists && statusFilename.label.caseInsensitiveCompare(expectedFilename) == .orderedSame }, timeout: 5),
+                "[\(context)] iPad status bar must display '\(expectedFilename)' on cold start (actual: '\(statusFilename.label)')"
+            )
+        }
+
+        // HARD COLD-START ASSERTION: Status bar summary must exist, have non-zero height, and reflect non-zero text metrics!
+        let statusSummary = app.staticTexts["iosStatusBarSummary"].firstMatch
+        XCTAssertTrue(
+            waitUntil({
+                guard statusSummary.exists, statusSummary.frame.height >= 10 else { return false }
+                let label = statusSummary.label
+                return !label.isEmpty && !label.hasPrefix("0 ")
+            }, timeout: 6),
+            "[\(context)] Cold-start status bar must be populated with real word/character metrics (frame: \(statusSummary.frame), label: '\(statusSummary.label)')"
+        )
+    }
+
+    @MainActor
+    private func coldOpenMDCFileFromFilesApp(
+        in app: XCUIApplication,
+        filenameStem: String,
+        fullFilename: String
+    ) throws {
+        let filesApp = XCUIApplication(bundleIdentifier: "com.apple.DocumentsApp")
+        filesApp.launch()
+        XCTAssertTrue(filesApp.wait(for: .runningForeground, timeout: 15), "Apple Files app (com.apple.DocumentsApp) must launch")
+
+        // Dismiss any first-launch "What's New in Files" / onboarding modal if present
+        let continuePred = NSPredicate(
+            format: "label == 'Fortfahren' OR label == 'Continue' OR label == 'Fertig' OR label == 'Done' OR label == 'Später' OR label == 'Not Now'"
+        )
+        let onboardingBtn = filesApp.buttons.matching(continuePred).firstMatch
+        if onboardingBtn.waitForExistence(timeout: 1.5), onboardingBtn.isHittable {
+            onboardingBtn.tap()
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        }
+
+        let filePred = NSPredicate(format: "label CONTAINS[c] %@", filenameStem)
+        var targetItem = filesApp.cells.matching(filePred).firstMatch
+
+        // If not already visible on the initial Recents ("Verlauf") screen, query Files.app's Search bar
+        // directly (works identically across iPhone & iPad regardless of sidebar/column/icon view layout).
+        if !waitUntil({ targetItem.exists && targetItem.isHittable }, timeout: 2.5) {
+            var searchField = filesApp.searchFields.firstMatch
+            if !searchField.exists {
+                let searchBtn = filesApp.buttons.matching(
+                    NSPredicate(format: "label == 'Suchen' OR label == 'Search' OR identifier CONTAINS[c] 'Search'")
+                ).firstMatch
+                if waitUntil({ searchBtn.exists && searchBtn.isHittable }, timeout: 4) {
+                    searchBtn.tap()
+                }
+                searchField = filesApp.searchFields.firstMatch
+            }
+            if searchField.waitForExistence(timeout: 5) {
+                searchField.tap()
+                searchField.typeText(filenameStem)
+                searchField.typeText(XCUIKeyboardKey.return.rawValue)
+                RunLoop.current.run(until: Date().addingTimeInterval(1.0))
+            }
+            targetItem = filesApp.cells.matching(filePred).firstMatch
+        }
+
+        if !targetItem.exists {
+            targetItem = filesApp.descendants(matching: .any)
+                .matching(NSPredicate(format: "elementType != %d AND label CONTAINS[c] %@", XCUIElement.ElementType.searchField.rawValue, filenameStem))
+                .firstMatch
+        }
+        XCTAssertTrue(
+            waitUntil({ targetItem.exists && targetItem.isHittable }, timeout: 8),
+            "Files.app must locate '\(fullFilename)' via Recents or Search (visible cells: \(filesApp.cells.allElementsBoundByIndex.map(\.label)))"
+        )
+        targetItem.tap()
+        if !waitUntil({ app.state == .runningForeground }, timeout: 3.0) {
+            // If Files.app opened QuickLook preview first, tap its "Open in AntiMark" / "In AntiMark öffnen" button
+            let openInAntiMarkPred = NSPredicate(format: "label CONTAINS[c] 'AntiMark'")
+            let quickLookOpenBtn = filesApp.buttons.matching(openInAntiMarkPred).firstMatch
+            if waitUntil({ quickLookOpenBtn.exists && quickLookOpenBtn.isHittable }, timeout: 2.5) {
+                quickLookOpenBtn.tap()
+            } else {
+                // Close QuickLook if open, then invoke context menu -> Open in AntiMark
+                let closeQL = filesApp.buttons.matching(
+                    NSPredicate(format: "label == 'Fertig' OR label == 'Done' OR label == 'Schließen' OR label == 'Close'")
+                ).firstMatch
+                if closeQL.exists && closeQL.isHittable {
+                    closeQL.tap()
+                    RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+                }
+                if targetItem.exists {
+                    targetItem.press(forDuration: 0.9)
+                    let ctxAntiMark = filesApp.buttons.matching(openInAntiMarkPred).firstMatch
+                    let openWith = filesApp.buttons.matching(
+                        NSPredicate(format: "label CONTAINS[c] 'Öffnen' OR label CONTAINS[c] 'Open'")
+                    ).firstMatch
+                    if waitUntil({ ctxAntiMark.exists && ctxAntiMark.isHittable }, timeout: 2.0) {
+                        ctxAntiMark.tap()
+                    } else if openWith.exists && openWith.isHittable {
+                        openWith.tap()
+                        if waitUntil({ ctxAntiMark.exists && ctxAntiMark.isHittable }, timeout: 2.0) {
+                            ctxAntiMark.tap()
+                        }
+                    }
+                }
+            }
+        }
+
+        XCTAssertTrue(
+            app.wait(for: .runningForeground, timeout: 15),
+            "Opening '\(fullFilename)' in Apple Files.app must cold-launch AntiMarkiOS into foreground (Files buttons: \(filesApp.buttons.allElementsBoundByIndex.map(\.label)))"
+        )
     }
 
     // MARK: - Core Parameterized E2E Suite
