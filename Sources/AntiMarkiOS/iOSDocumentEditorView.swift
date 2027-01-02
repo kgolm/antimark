@@ -1,4 +1,5 @@
 import CoreMarkdown
+import os
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -55,6 +56,8 @@ struct iOSDocumentEditorView: View {
     private var effectiveMode: iOSPaneMode {
         layout.effectivePaneMode(for: controller.paneMode)
     }
+
+    private static let editorLogger = Logger(subsystem: "de.antimark.ios", category: "ShareEditor")
 
     private var isEditorVisible: Bool {
         effectiveMode == .editorOnly || effectiveMode == .split
@@ -144,7 +147,11 @@ struct iOSDocumentEditorView: View {
             iOSShareHandoffCoordinator.shared.registerDismissCurrentDocumentHandler(id: dismissRegistrationID) {
                 dismissAction()
             }
+            iOSShareHandoffCoordinator.shared.noteDocumentEditorAppeared(fileURL: fileURL)
             controller.updateMetadata(for: document.text)
+            Self.editorLogger.debug(
+                "editor onAppear file=\(fileURL?.lastPathComponent ?? "nil", privacy: .public) textChars=\(document.text.count, privacy: .public) paneMode=\(String(describing: controller.paneMode), privacy: .public) compact=\(layout.isCompact, privacy: .public)"
+            )
         }
         .task(id: fileURL) {
             // Defer menu-bar scene registration and NSFilePresenter attachment until the initial
@@ -160,10 +167,14 @@ struct iOSDocumentEditorView: View {
             controller.updateMetadata(for: document.text)
         }
         .onDisappear {
+            Self.editorLogger.debug(
+                "editor onDisappear file=\(fileURL?.lastPathComponent ?? "nil", privacy: .public) textChars=\(document.text.count, privacy: .public)"
+            )
             showYAMLDiagnosticsPopover = false
             fileURLTracker.stop()
             iOSActiveSceneActionsRegistry.shared.unregister(id: sceneActionsRegistrationID)
             iOSShareHandoffCoordinator.shared.unregisterDismissCurrentDocumentHandler(id: dismissRegistrationID)
+            iOSShareHandoffCoordinator.shared.noteDocumentEditorDisappeared(fileURL: fileURL)
             controller.teardown()
         }
         .onChange(of: document.text) { _, newText in

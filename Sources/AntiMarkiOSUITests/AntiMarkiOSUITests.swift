@@ -236,6 +236,26 @@ final class AntiMarkiOSUITests: XCTestCase {
 
         captureScreenshot(named: "08-incoming-share-handoff")
 
+        // RD-CS-SHARE-01/04: DocumentManager teardown on hardware can unmount the editor ~100 ms
+        // after first paint while leaving the filename chrome. Re-assert after a settle window.
+        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        assertColdStartDocumentEditorFullyRendered(
+            in: app,
+            editor: editor,
+            expectedFilename: "SharedFromSheet.md",
+            expectedMarkdownSubstring: "# Handoff Prüfung",
+            exactExpectedMarkdown: expectedMarkdown,
+            isPad: isPad,
+            context: "CS-01 cold-start share handoff after DocumentManager settle"
+        )
+        if !isPad {
+            let compactModeBar = app.descendants(matching: .any)["iosPaneModePicker"].firstMatch
+            XCTAssertTrue(
+                waitUntil({ compactModeBar.exists && compactModeBar.frame.height >= 20 }, timeout: 4),
+                "[CS-01] Compact Editor|Preview mode bar must remain visible after cold-start settle (frame: \(compactModeBar.frame))"
+            )
+        }
+
         // Negative assertions: ZERO lingering JSON or staged copy artifacts inside the real App Group folder
         XCTAssertTrue(
             waitUntil({ !FileManager.default.fileExists(atPath: payloadJSONURL.path) }, timeout: 5),
@@ -413,6 +433,14 @@ final class AntiMarkiOSUITests: XCTestCase {
             XCTAssertTrue(
                 waitUntil({ btn.exists && btn.isHittable && btn.frame.width >= 16 && btn.frame.height >= 16 }, timeout: 6),
                 "[\(context)] Right toolbar capsule button '\(id)' must be visible & hittable on cold start (exists: \(btn.exists), hittable: \(btn.isHittable), frame: \(btn.frame))"
+            )
+        }
+
+        if !isPad {
+            let compactModeBar = app.descendants(matching: .any)["iosPaneModePicker"].firstMatch
+            XCTAssertTrue(
+                waitUntil({ compactModeBar.exists && compactModeBar.frame.height >= 20 }, timeout: 6),
+                "[\(context)] Compact Editor|Preview mode bar must be visible on cold start (frame: \(compactModeBar.frame))"
             )
         }
 

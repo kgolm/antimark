@@ -46,6 +46,63 @@ final class iOSShareHandoffCoordinator {
     private var dismissHandlerID: UUID?
     private var dismissCurrentDocumentHandler: (@MainActor () -> Void)?
 
+    /// Per-document editor mount counts used as the post-open stability probe. Cold-start Files
+    /// shares can mount the editor and then immediately tear it down while DocumentManager is
+    /// still transitioning. Tracking is keyed by standardized file path so a second iPadOS window
+    /// cannot keep the settle check true after the target document unmounts.
+    private var documentEditorMountCounts: [String: Int] = [:]
+    private var awaitingMountKeys: Set<String> = []
+    private(set) var documentEditorMountGeneration = 0
+
+    func isDocumentEditorMounted(for url: URL) -> Bool {
+        (documentEditorMountCounts[Self.mountKey(for: url)] ?? 0) > 0
+    }
+
+    var isAwaitingDocumentEditorMounted: Bool {
+        awaitingMountKeys.contains { (documentEditorMountCounts[$0] ?? 0) > 0 }
+    }
+
+    func noteDocumentEditorAppeared(fileURL: URL?) {
+        guard let fileURL else { return }
+        let key = Self.mountKey(for: fileURL)
+        documentEditorMountCounts[key, default: 0] += 1
+        documentEditorMountGeneration += 1
+    }
+
+    func noteDocumentEditorDisappeared(fileURL: URL?) {
+        guard let fileURL else { return }
+        let key = Self.mountKey(for: fileURL)
+        let next = max(0, (documentEditorMountCounts[key] ?? 0) - 1)
+        if next == 0 {
+            documentEditorMountCounts.removeValue(forKey: key)
+        } else {
+            documentEditorMountCounts[key] = next
+        }
+    }
+
+    func beginAwaitingDocumentEditorMount(for url: URL) {
+        for key in awaitingMountKeys {
+            documentEditorMountCounts.removeValue(forKey: key)
+        }
+        let key = Self.mountKey(for: url)
+        awaitingMountKeys = [key]
+        documentEditorMountCounts.removeValue(forKey: key)
+    }
+
+    func noteRevealedDocumentURL(_ url: URL) {
+        awaitingMountKeys.insert(Self.mountKey(for: url))
+    }
+
+    func resetDocumentEditorMountStateForTesting() {
+        documentEditorMountCounts.removeAll()
+        awaitingMountKeys.removeAll()
+        documentEditorMountGeneration = 0
+    }
+
+    private static func mountKey(for url: URL) -> String {
+        url.standardizedFileURL.path
+    }
+
     func registerDismissCurrentDocumentHandler(
         id: UUID,
         handler: @escaping @MainActor () -> Void
@@ -92,7 +149,11 @@ final class iOSShareHandoffCoordinator {
     /// surfaces any failure to the user via an alert instead of silently swallowing errors.
     func handleIncomingURL(_ url: URL) {
         guard url.scheme?.lowercased() == ShareHandoffStore.urlScheme else { return }
-        guard claimIncomingURL(url) else { return }
+        guard claimIncomingURL(url) else {
+            Self.logger.debug("incoming URL skipped as duplicate")
+            return
+        }
+        Self.logger.debug("incoming URL claimed scheme=\(url.scheme ?? "nil", privacy: .public) host=\(url.host ?? "nil", privacy: .public)")
 
         Task { @MainActor in
             _ = await self.processIncomingURL(url)
@@ -110,6 +171,7 @@ final class iOSShareHandoffCoordinator {
         openDocument: (@MainActor (URL) async -> Bool)? = nil
     ) async -> Result<URL, Error> {
         lastIncomingErrorMessage = nil
+        Self.logger.debug("processIncomingURL start scheme=\(url.scheme ?? "nil", privacy: .public) host=\(url.host ?? "nil", privacy: .public)")
         do {
             guard let createdURL = try await consumeAndPersistSharedDocument(
                 from: url,
@@ -124,10 +186,29 @@ final class iOSShareHandoffCoordinator {
                 return .failure(error)
             }
 
+            let persistedBytes = (try? Data(contentsOf: createdURL))?.count ?? -1
+            let persistedChars = (try? documentStore.readText(at: createdURL))?.count ?? -1
+            Self.logger.debug(
+                "Incoming share persisted: file=\(createdURL.lastPathComponent, privacy: .public) bytes=\(persistedBytes, privacy: .public) chars=\(persistedChars, privacy: .public)"
+            )
+
+            let opened: Bool
             if let openDocument {
-                _ = await openDocument(createdURL)
+                opened = await openDocument(createdURL)
             } else {
-                _ = await openPersistedDocument(at: createdURL)
+                opened = await openPersistedDocument(at: createdURL)
+                Self.logger.debug(
+                    "openPersistedDocument file=\(createdURL.lastPathComponent, privacy: .public) opened=\(opened, privacy: .public)"
+                )
+            }
+            if !opened {
+                let message = iOSL10n.format(
+                    "share.incoming.failed.format",
+                    iOSL10n.string("share.incoming.openUnstable")
+                )
+                lastIncomingErrorMessage = message
+                await presentErrorAlert(message: message)
+                return .failure(ShareHandoffError.unreadablePayload("Document editor did not remain open."))
             }
             return .success(createdURL)
         } catch {
@@ -231,6 +312,9 @@ final class iOSShareHandoffCoordinator {
         locale: AppLocale = .current
     ) async throws -> URL? {
         let payload = try store.consumePayload(from: incomingURL)
+        Self.logger.debug(
+            "consumePayload kind=\(payload.kind.rawValue, privacy: .public) textChars=\(payload.text?.count ?? -1, privacy: .public) originalFilename=\(payload.originalFilename ?? "nil", privacy: .public)"
+        )
         defer {
             store.cleanupStagedCopyIfNeeded(for: payload)
         }
@@ -242,7 +326,9 @@ final class iOSShareHandoffCoordinator {
             try FileManager.default.createDirectory(at: docsDir, withIntermediateDirectories: true)
             let uniqueURL = makeUniqueDestinationURL(filename: filename, in: docsDir)
             try documentStore.writeText(markdown, to: uniqueURL)
-            Self.logger.info("Persisted incoming shared document: \(uniqueURL.lastPathComponent, privacy: .public)")
+            Self.logger.debug(
+                "Persisted incoming shared document: file=\(uniqueURL.lastPathComponent, privacy: .public) markdownChars=\(markdown.count, privacy: .public)"
+            )
             return uniqueURL
 
         case .unsupportedFile(let ext, let filename):
@@ -274,12 +360,14 @@ final class iOSShareHandoffCoordinator {
         // 0. On cold start (`scene(_:willConnectTo:options:)`), wait until a `UIWindowScene` has actually
         //    transitioned to `.foregroundActive` with a laid-out key window before driving `DocumentGroup`
         //    or modal presentation — otherwise opening mid-scene-connection leaves an unrendered SwiftUI host.
-        _ = await waitForForegroundSceneReady(timeoutSeconds: 4.0)
+        let sceneReady = await waitForForegroundSceneReady(timeoutSeconds: 4.0)
+        Self.logger.debug("waitForForegroundSceneReady result=\(sceneReady, privacy: .public)")
         await Task.yield()
 
         // 1. If a document editor is currently open, cleanly dismiss it first so SwiftUI autosaves
         //    its changes and returns control to the Document Browser before opening the new file.
         if let dismissCurrentDocumentHandler {
+            Self.logger.debug("dismissing current document before opening shared file")
             dismissCurrentDocumentHandler()
             for _ in 0..<20 {
                 try? await Task.sleep(for: .milliseconds(50))
@@ -287,22 +375,60 @@ final class iOSShareHandoffCoordinator {
                     break
                 }
             }
+            Self.logger.debug(
+                "dismiss wait finished handlerStillRegistered=\(self.dismissCurrentDocumentHandler != nil, privacy: .public)"
+            )
+        } else {
+            Self.logger.debug("no current document dismiss handler registered")
         }
 
         // 2. Locate `UIDocumentBrowserViewController` (waiting briefly on cold start until SwiftUI mounts the root scene).
         if let browser = await waitForActiveDocumentBrowser(timeoutSeconds: 1.5) {
+            Self.logger.debug("active document browser found; revealing \(url.lastPathComponent, privacy: .public)")
             await uncoverDocumentBrowserIfNeeded(browser)
-            let revealedURL = await revealDocument(url, in: browser)
+            _ = await waitForDocumentBrowserPresentationReady(timeoutSeconds: 1.5)
 
-            if let delegate = browser.delegate,
-               delegate.responds(to: #selector(UIDocumentBrowserViewControllerDelegate.documentBrowser(_:didPickDocumentsAt:))) {
-                delegate.documentBrowser?(browser, didPickDocumentsAt: [revealedURL])
+            let canPickDocuments = browser.delegate?.responds(
+                to: #selector(UIDocumentBrowserViewControllerDelegate.documentBrowser(_:didPickDocumentsAt:))
+            ) == true
+            if !canPickDocuments {
+                let revealedURL = await revealDocument(url, in: browser)
+                Self.logger.debug(
+                    "Revealed shared document \(revealedURL.lastPathComponent, privacy: .public) in UIDocumentBrowserViewController without didPickDocumentsAt."
+                )
                 return true
             }
 
-            Self.logger.info("Revealed shared document \(revealedURL.lastPathComponent, privacy: .public) in UIDocumentBrowserViewController.")
-            return true
+            beginAwaitingDocumentEditorMount(for: url)
+            let opened = await ensureDocumentEditorRemainsMounted(
+                present: { [weak self] in
+                    guard let self else { return false }
+                    let revealedURL = await self.revealDocument(url, in: browser)
+                    self.noteRevealedDocumentURL(revealedURL)
+                    Self.logger.debug(
+                        "revealDocument requested=\(url.lastPathComponent, privacy: .public) revealed=\(revealedURL.lastPathComponent, privacy: .public)"
+                    )
+                    browser.delegate?.documentBrowser?(browser, didPickDocumentsAt: [revealedURL])
+                    Self.logger.debug(
+                        "didPickDocumentsAt invoked file=\(revealedURL.lastPathComponent, privacy: .public)"
+                    )
+                    return true
+                },
+                recoverBrowser: { [weak self] in
+                    guard let self else { return }
+                    await self.uncoverDocumentBrowserIfNeeded(browser)
+                    _ = await self.waitForDocumentBrowserPresentationReady(timeoutSeconds: 1.5)
+                    self.beginAwaitingDocumentEditorMount(for: url)
+                },
+                isMounted: { [weak self] in
+                    self?.isAwaitingDocumentEditorMounted ?? false
+                }
+            )
+            awaitingMountKeys.removeAll()
+            return opened
         }
+
+        Self.logger.debug("no active document browser after wait; using standalone fallback")
 
         // 3. Fallback: if no UIDocumentBrowserViewController is reachable, present the persisted document
         //    directly in an embedded modal editor rather than calling broken `UIApplication.shared.open(file://)`.
@@ -346,7 +472,129 @@ final class iOSShareHandoffCoordinator {
                 return true
             }
         }
-        return check()
+        let ready = check()
+        if !ready {
+            Self.logger.debug("waitForForegroundSceneReady timed out after \(timeoutSeconds, privacy: .public)s")
+        }
+        return ready
+    }
+
+    /// Waits until the editor has mounted and then remains mounted through the DocumentManager
+    /// settle window. A teardown during that window returns `false` so the caller can reopen once.
+    @discardableResult
+    func waitForStableDocumentEditorMount(
+        timeoutSeconds: Double = 2.5,
+        settleSeconds: Double = 0.7,
+        pollIntervalMilliseconds: Int = 40,
+        isMounted: (@MainActor () -> Bool)? = nil
+    ) async -> Bool {
+        let check = isMounted ?? { [weak self] in
+            self?.isAwaitingDocumentEditorMounted ?? false
+        }
+        let stepMilliseconds = max(5, pollIntervalMilliseconds)
+        if !check() {
+            let maxAttempts = max(1, Int(ceil(timeoutSeconds / (Double(stepMilliseconds) / 1000.0))))
+            for _ in 0..<maxAttempts {
+                try? await Task.sleep(for: .milliseconds(stepMilliseconds))
+                if check() {
+                    break
+                }
+            }
+        }
+        guard check() else {
+            Self.logger.debug("editor mount wait timed out after \(timeoutSeconds, privacy: .public)s")
+            return false
+        }
+
+        let settleAttempts = max(1, Int(ceil(settleSeconds / (Double(stepMilliseconds) / 1000.0))))
+        for _ in 0..<settleAttempts {
+            try? await Task.sleep(for: .milliseconds(stepMilliseconds))
+            if !check() {
+                Self.logger.debug("editor unmounted during DocumentManager settle window")
+                return false
+            }
+        }
+        let stable = check()
+        Self.logger.debug("editor stable mount result=\(stable, privacy: .public)")
+        return stable
+    }
+
+    /// Presents a document, waits for a stable editor mount, and retries exactly once if the
+    /// first presentation is torn down while DocumentManager is still appearing/disappearing.
+    @discardableResult
+    func ensureDocumentEditorRemainsMounted(
+        timeoutSeconds: Double = 2.5,
+        settleSeconds: Double = 0.7,
+        pollIntervalMilliseconds: Int = 40,
+        present: @escaping @MainActor () async -> Bool,
+        recoverBrowser: @escaping @MainActor () async -> Void,
+        isMounted: (@MainActor () -> Bool)? = nil
+    ) async -> Bool {
+        guard await present() else { return false }
+        if await waitForStableDocumentEditorMount(
+            timeoutSeconds: timeoutSeconds,
+            settleSeconds: settleSeconds,
+            pollIntervalMilliseconds: pollIntervalMilliseconds,
+            isMounted: isMounted
+        ) {
+            return true
+        }
+
+        Self.logger.debug("editor did not remain mounted after open; retrying once")
+        await recoverBrowser()
+        guard await present() else { return false }
+        return await waitForStableDocumentEditorMount(
+            timeoutSeconds: timeoutSeconds,
+            settleSeconds: settleSeconds,
+            pollIntervalMilliseconds: pollIntervalMilliseconds,
+            isMounted: isMounted
+        )
+    }
+
+    /// Waits until the document browser is in a window, laid out, and not mid-transition.
+    @discardableResult
+    func waitForDocumentBrowserPresentationReady(
+        timeoutSeconds: Double = 1.5,
+        pollIntervalMilliseconds: Int = 40,
+        isReady: (@MainActor () -> Bool)? = nil
+    ) async -> Bool {
+        let check = isReady ?? { [weak self] in
+            self?.isDocumentBrowserPresentationReady() ?? false
+        }
+        if check() {
+            return true
+        }
+        let stepSeconds = max(0.005, Double(pollIntervalMilliseconds) / 1000.0)
+        let maxAttempts = max(1, Int(ceil(timeoutSeconds / stepSeconds)))
+        for _ in 0..<maxAttempts {
+            try? await Task.sleep(for: .milliseconds(pollIntervalMilliseconds))
+            if check() {
+                return true
+            }
+        }
+        let ready = check()
+        if !ready {
+            Self.logger.debug("waitForDocumentBrowserPresentationReady timed out after \(timeoutSeconds, privacy: .public)s")
+        }
+        return ready
+    }
+
+    private func isDocumentBrowserPresentationReady() -> Bool {
+        guard let browser = findActiveDocumentBrowser(),
+              browser.isViewLoaded,
+              browser.view.window != nil,
+              browser.view.bounds.width > 2,
+              browser.view.bounds.height > 2 else {
+            return false
+        }
+        if browser.transitionCoordinator != nil || browser.isBeingPresented || browser.isBeingDismissed {
+            return false
+        }
+        if let nav = browser.navigationController,
+           nav.transitionCoordinator != nil || nav.isBeingPresented || nav.isBeingDismissed {
+            return false
+        }
+        return true
     }
 
     private func hasReadyForegroundWindowScene() -> Bool {

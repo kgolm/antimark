@@ -97,6 +97,7 @@
 "saveAs.sheet.preview" = "Target file";
 "saveAs.sheet.continue" = "Continue…";
 "share.incoming.failed.format" = "Could not import shared content: %@";
+"share.incoming.openUnstable" = "The shared document could not stay open.";
 "share.incoming.unsupported.format" = "'%@' (%@) is not supported directly by AntiMark.";
 
 /* Hardware Keyboard Menu Titles */

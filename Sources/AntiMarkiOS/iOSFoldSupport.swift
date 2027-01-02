@@ -162,6 +162,8 @@ final class iOSFoldIndicatorOverlayView: UIView {
 /// Lossless TextKit-1 `UITextView` subclass supporting touch-interactive Markdown section & XML prompt
 /// folding purely at the visual/layout layer without mutating underlying text, Undo stack, or dirty state.
 final class AntiMarkiOSTextView: UITextView {
+    private static let layoutLogger = Logger(subsystem: "de.antimark.ios", category: "ShareEditor")
+
     var onToggleFoldLine: ((Int) -> Void)?
 
     var foldRegions: [FoldRegion] = [] {
@@ -271,6 +273,11 @@ final class AntiMarkiOSTextView: UITextView {
                 let fullRange = NSRange(location: 0, length: textStorage.length)
                 layoutManager.invalidateLayout(forCharacterRange: fullRange, actualCharacterRange: nil)
                 layoutManager.ensureLayout(for: textContainer)
+            }
+            if previousSize.width <= 2 || previousSize.height <= 2 {
+                Self.layoutLogger.debug(
+                    "editor layout recovered from tiny bounds previous=\(previousSize.width, privacy: .public)x\(previousSize.height, privacy: .public) current=\(currentSize.width, privacy: .public)x\(currentSize.height, privacy: .public) textStorage=\(self.textStorage.length, privacy: .public) hidden=\(self.isHidden, privacy: .public)"
+                )
             }
             syncFoldOverlayFrame(forceRedraw: true)
         } else {

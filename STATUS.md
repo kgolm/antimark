@@ -1,16 +1,16 @@
 # Projektstatus: AntiMark
 
 ## Git-Stand
-- **Aktueller Branch:** `feat/v2.0-ios-ipados-architecture` (synchronisiert mit `main` inkl. **V1.7.1 macOS QA-Hardening**; Source of Truth für Commit-Hashes ist `git log`; alle QA-Findings **`QA-V20-M3-01` bis `QA-V20-M3-18`**, der Real-Device-Kaltstart-Fix **`CS-01` bis `CS-06`** sowie der V2.0-M3-Real-Device-UX-Feinschliff **`UX-01` bis `UX-06`** geschlossen)
+- **Aktueller Branch:** `feat/v2.0-ios-ipados-architecture` (Source of Truth für Commit-Hashes ist `git log`. Hardware-P1-Fix für Kaltstart-Share aus Apple *Dateien*: Editor bleibt nach DocumentManager-Teardown gemountet. Hardware-Gegenprobe auf iPhone 15 Pro Max am 02.01.2027 vom Auftraggeber als erfolgreich bestätigt. QA-Governance-Dateien `QA.md` / `AGENTS.md` / `README.md` / `docs/FILE_INDEX.md` bleiben uncommitted.)
 - **App-Version:** macOS `AntiMark` & `AntiMarkShareExtension`: `1.7.1` (Build `9`); iOS/iPadOS `AntiMarkiOS` & `AntiMarkiOSShareExtension`: `2.0.0` (Build `1`, Bundle-IDs `de.antimark.ios` / `de.antimark.ios.ShareExtension`, App Group `group.de.antimark.shared`)
 - **Build- / Teststatus (eigene Gate-Läufe vom 02.01.2027):**
   - `./scripts/verify.sh`: **GRÜN** (4 Gates, 0 eigene Warnings/Errors; `DocumentIO` 28/28 & `CoreMarkdown` 32/32 explizit im Gate-Log ausgewiesen)
-  - `./scripts/verify-ios-ui.sh`: **GRÜN** unter `caffeinate -ims` auf frischen, sequentiellen ephemeren Simulatoren (**16m06s Exit 0** inkl. H1/H2/H3-Untermenü, RegEx-Rezepten, In-App-Hilfe-Sheet, harter Path-Traversal-Assertion `QA-V20-M3-16` sowie echter Kaltstart-Suite über Apple *Dateien* & `antimark://`; 0 verbliebene `AntiMark-Verify-*`-Simulatoren; `Verlauf leer` zu Beginn jedes Laufs; `AntiMarkiOSTests` 34/34 inkl. `QA-V20-M3-17` mit nicht-`nil` `UISceneConfiguration.name`, H1–H3, RegEx-Rezepten & Hilfe-Katalog + `AntiMarkiOSUITests` 3/3 auf **iPhone 17e** mit 16 Screenshots & 3/3 auf **iPad Pro 13-inch (M5)** mit 18 Screenshots inkl. geprüfter `02c-search-replace-bar.png`, `04c-help-sheet.png`, `08-incoming-share-handoff.png` & `09-cold-start-mdc-open.png` unter `/tmp/antimark-ios-screenshots/`)
+  - `./scripts/verify-ios-ui.sh`: **GRÜN** unter `caffeinate -ims` auf frischen, sequentiellen ephemeren Simulatoren (**16m27s Exit 0** inkl. H1/H2/H3-Untermenü, RegEx-Rezepten, In-App-Hilfe-Sheet, harter Path-Traversal-Assertion `QA-V20-M3-16`, Kaltstart-Suite über Apple *Dateien* & `antimark://` sowie CS-01-Settle-Assertion nach 1,5 s; 0 verbliebene `AntiMark-Verify-*`-Simulatoren; `AntiMarkiOSTests` 36/36 inkl. `testColdStartShareEditorMustRemainMountedAndRetryOnceAfterTeardown` und `testDocumentEditorMountTrackingIsScopedToTargetFileURL` + `AntiMarkiOSUITests` 3/3 auf **iPhone 17e** mit 16 Screenshots & 3/3 auf **iPad Pro 13-inch (M5)** mit 18 Screenshots inkl. geprüfter `08-incoming-share-handoff.png` unter `/tmp/antimark-ios-screenshots/`)
   - `swift test --package-path Packages/AntiMarkKit`: **GRÜN** (`DocumentIOTests` 28/28 + `CoreMarkdownTests` 32/32)
   - `AntiMarkKit` iOS 26 Simulator SDK (`build-for-testing`): **GRÜN** (`CoreMarkdown`, `DocumentIO`, `CoreMarkdownTests`, `DocumentIOTests`)
-  - `AntiMarkiOS` + `AntiMarkiOSShareExtension` iOS 26 Simulator App & Tests: **GRÜN** (`AntiMarkiOSTests` 34/34 + `AntiMarkiOSUITests` 6/6 — DE & EN Vollumfang inkl. H1–H3-Untermenü, RegEx-Rezepten ohne iPhone-Überlauf, zweisprachiger In-App-Hilfe, aller 5 Share-Formate, Rename/Live-Subtitle-Sync/Persistenz & echter Kaltstart-E2E-Suite `CS-01`/`CS-02`/`CS-06` auf iPhone 17e & iPad Pro 13-inch (M5))
+  - `AntiMarkiOS` + `AntiMarkiOSShareExtension` iOS 26 Simulator App & Tests: **GRÜN** (`AntiMarkiOSTests` 36/36 + `AntiMarkiOSUITests` 6/6 — DE & EN Vollumfang inkl. H1–H3-Untermenü, RegEx-Rezepten ohne iPhone-Überlauf, zweisprachiger In-App-Hilfe, aller 5 Share-Formate, Rename/Live-Subtitle-Sync/Persistenz & echter Kaltstart-E2E-Suite `CS-01`/`CS-02`/`CS-06` auf iPhone 17e & iPad Pro 13-inch (M5))
   - `xcodebuild test` (macOS): **GRÜN** (`AntiMarkTests` 33/33; `AntiMarkUITests` 2/2 Dual-Locale EN & DE)
-  - **Gesamt:** 135/135 automatisierte Tests (60 SwiftPM + 35 macOS + 34 iOS-Unit/E2E + 6 iOS/iPadOS-XCUITest-Läufe) grün
+  - **Gesamt:** 137/137 automatisierte Tests (60 SwiftPM + 35 macOS + 36 iOS-Unit/E2E + 6 iOS/iPadOS-XCUITest-Läufe) grün
 
 ## Dauerhafte iOS-/iPadOS-Qualitätsregel
 - Für `AntiMarkiOS` gilt ab sofort verbindlich: **Kein Meilenstein ohne grüne XCUITests (`./scripts/verify-ios-ui.sh`) + automatisch geprüfte Screenshots für iPhone & iPad** (getrennt vom schnellen Pre-Commit-Gate `./scripts/verify.sh`).
@@ -72,6 +72,8 @@
   - **RegEx-Rezepte in der Such-/Ersetzen-Leiste (`iOSSearchReplaceBarView.swift`, `iOSEditorSessionController.swift`):** 7 kuratierte ICU-RegEx-Rezepte (`iOSRegexRecipe`, u. a. doppelte Leerzeilen `(\n\n)\n+` → `$1`, Trailing-Whitespace, Markdown-Links, offene Checkboxes, XML-Tags, Aufzählung → Checkliste, Überschriften eine Ebene tiefer) über kompaktes Menü direkt neben `.*` erreichbar; Auswahl aktiviert `.*`, öffnet bei Replace-Rezepten das Ersetzen-Feld und lässt Dokumenttext zu 100 % unverändert (0 Überlauf im 2-zeiligen iPhone-Layout).
   - **Zweisprachiges In-App-Hilfe-Sheet (`iOSHelpSheetView.swift`, `AntiMarkiOSApp.swift`):** Offline DE/EN-Hilfe mit 5 Kapiteln (*Markdown & Dateien*, *Einklappen*, *Agentic-Workflows*, *RegEx-Suche & Rezepte*, *iPadOS-Tastaturkürzel* inkl. `Globe + M`), 2-zeiliger Kapitel-Leiste ohne Abschneiden auf iPhone, erreichbar im `Aa`-Menü (`Hilfe`/`Help`) und im iPadOS-System-`Hilfe`-Menü (`CommandGroup(replacing: .help)`, `⌘?`, inkl. Fallback-Präsentation aus dem Dokument-Browser).
   - **`QA-V20-M3-16` bis `QA-V20-M3-18`:** `CS-02` kehrt vor `CS-06` sauber in den `DocumentGroup`-Browser zurück, sodass `XCTAssertFalse(editor.exists)` nach dem Path-Traversal-Alert hart greift; `testColdStartSceneConfigurationPreservationAndCoalescedMenuRebuild` prüft explizit den Erhalt eines nicht-`nil` `UISceneConfiguration.name` (`_SwiftUIDocumentSceneConfiguration`); `CS-02`-Kommentare präzise auf den App-Group-Handoff-Seed-Pfad angeglichen.
+- [x] **V2.0 M3 Hardware-P1 Kaltstart-Share aus Apple *Dateien* (`RD-CS-SHARE`, auf `feat/v2.0-ios-ipados-architecture`):**
+  - Nach `didPickDocumentsAt` wartet `iOSShareHandoffCoordinator` auf einen stabilen Editor-Mount der Ziel-Datei (~0,7 s Settle). Ein früher DocumentManager-Teardown löst genau ein erneutes Öffnen aus. Mount-Tracking läuft pro standardisiertem Dateipfad (`QA-V20-M3-24`). Hardware-Diagnose-Logs liegen auf `.debug` ohne unredaktierte Pfade/URLs (`QA-V20-M3-25`). Nutzer-Dismiss innerhalb von 0,7 s bleibt akzeptierter Edge-Case (`QA-V20-M3-23`). Hardware-Gegenprobe auf iPhone 15 Pro Max bestätigt.
 
 ## Testmatrix V2.0 M3 + QA-Re-Check-Regressionen (alle GRÜN)
 
@@ -89,9 +91,9 @@
 | **V20-M3-10 (`UX-01`–`UX-04`):** H1–H3-Untermenü, RegEx-Rezepte & zweisprachiges In-App-Hilfe-Sheet | `Aa → Überschrift` (H1/H2/H3), `iOSSearchReplaceBarView`-Rezepte-Menü (7 ICU-Rezepte) & `iOSHelpSheetView` (DE & EN, iPhone 17e + iPad Pro 13" M5) | H1–H3 anwendbar + Undo; RegEx-Rezepte aktivieren `.*` & befüllen Such-/Ersetzen-Felder (`(\n\n)\n+` / `$1`, `02c-search-replace-bar.png`); Hilfe-Sheet zeigt alle 5 Kapitel inkl. `Globe + M` (`04c-help-sheet.png`) und schließt sauber | **0 Bytes Textmutation** bei Rezeptauswahl & Hilfe-Sheet; 0 Überlauf auf kompaktem iPhone; 0 doppelte Shortcut-Chords (`⌘?`); 0 unlokalisierte Keys |
 
 ## Nächste Arbeitsschritte
-1. **Finale Abnahme V2.0 M3** auf `feat/v2.0-ios-ipados-architecture` (inkl. kurzer Real-Device-Gegenprobe von H1–H3, RegEx-Rezepten und In-App-Hilfe auf iPhone & iPad) und anschließender Merge nach `main`.
+1. **Finale Abnahme V2.0 M3** und anschließender Merge nach `main`.
 2. **V2.0 M4 — TestFlight / App Store Release-Pipeline:** Archive-Skript, Provisioning & Beta-Distribution vorbereiten.
 
 ## Offene Fragen / Blocker
-- Keine technischen Blocker für den QA-Re-Check.
-- **Offene manuelle Real-Device-Checks (bewusst nach QA-Re-Check):** iCloud-Drive-*Verlauf*, Haptik/Ergonomie sowie Aufruf von `AntiMarkiOSShareExtension` aus fremden iOS-/iPadOS-System-Share-Sheets auf signierter Hardware.
+- P3 `QA-V20-M3-20` und `QA-V20-M3-21` bleiben bewusst offen.
+- **Offene manuelle Real-Device-Checks:** iCloud-Drive-*Verlauf*, Haptik/Ergonomie sowie Aufruf von `AntiMarkiOSShareExtension` aus fremden iOS-/iPadOS-System-Share-Sheets auf signierter Hardware.

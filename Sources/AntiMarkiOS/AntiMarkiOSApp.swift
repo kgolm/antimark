@@ -1,5 +1,6 @@
 import CoreMarkdown
 import DocumentIO
+import os
 import SwiftUI
 import UIKit
 
@@ -84,21 +85,35 @@ final class AntiMarkiOSAppDelegate: NSObject, UIApplicationDelegate {
 
 @MainActor
 final class AntiMarkiOSSceneDelegate: NSObject, UIWindowSceneDelegate {
+    private static let sceneLogger = Logger(subsystem: "de.antimark.ios", category: "ShareHandoff")
+
     func scene(
         _ scene: UIScene,
         willConnectTo session: UISceneSession,
         options connectionOptions: UIScene.ConnectionOptions
     ) {
+        Self.sceneLogger.debug(
+            "scene willConnectTo urls=\(connectionOptions.urlContexts.count, privacy: .public) activation=\(String(describing: scene.activationState), privacy: .public)"
+        )
         for context in connectionOptions.urlContexts {
             if context.url.scheme?.lowercased() == ShareHandoffStore.urlScheme {
+                Self.sceneLogger.debug(
+                    "scene willConnectTo antimark host=\(context.url.host ?? "nil", privacy: .public)"
+                )
                 iOSShareHandoffCoordinator.shared.handleIncomingURL(context.url)
             }
         }
     }
 
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
+        Self.sceneLogger.debug(
+            "scene openURLContexts urls=\(URLContexts.count, privacy: .public) activation=\(String(describing: scene.activationState), privacy: .public)"
+        )
         for context in URLContexts {
             if context.url.scheme?.lowercased() == ShareHandoffStore.urlScheme {
+                Self.sceneLogger.debug(
+                    "scene openURLContexts antimark host=\(context.url.host ?? "nil", privacy: .public)"
+                )
                 iOSShareHandoffCoordinator.shared.handleIncomingURL(context.url)
             }
         }

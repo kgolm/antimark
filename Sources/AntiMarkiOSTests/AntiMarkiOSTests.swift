@@ -1783,6 +1783,178 @@ final class AntiMarkiOSTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(timeoutPolls, 2)
     }
 
+    /// RD-CS-SHARE-04/05: After `didPickDocumentsAt`, the coordinator must wait until the editor stays
+    /// mounted through the DocumentManager settle window. A cold-start teardown must trigger exactly
+    /// one reopen; a stable mount must not reopen; a second teardown must fail closed without looping.
+    func testColdStartShareEditorMustRemainMountedAndRetryOnceAfterTeardown() async {
+        let coordinator = iOSShareHandoffCoordinator.shared
+        coordinator.resetDocumentEditorMountStateForTesting()
+        let targetURL = URL(fileURLWithPath: "/tmp/SharedFromSheet.md")
+        coordinator.beginAwaitingDocumentEditorMount(for: targetURL)
+
+        // RD-CS-SHARE-04: mounted editor that survives the settle window is accepted.
+        coordinator.noteDocumentEditorAppeared(fileURL: targetURL)
+        let stayedMounted = await coordinator.waitForStableDocumentEditorMount(
+            timeoutSeconds: 0.3,
+            settleSeconds: 0.08,
+            pollIntervalMilliseconds: 10
+        )
+        XCTAssertTrue(stayedMounted, "A mounted editor that survives the settle window must be treated as a successful open.")
+
+        // Negative: editor appears, then tears down during settle (hardware cold-start share).
+        coordinator.resetDocumentEditorMountStateForTesting()
+        coordinator.beginAwaitingDocumentEditorMount(for: targetURL)
+        coordinator.noteDocumentEditorAppeared(fileURL: targetURL)
+        let teardownGeneration = coordinator.documentEditorMountGeneration
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(30))
+            if coordinator.documentEditorMountGeneration == teardownGeneration {
+                coordinator.noteDocumentEditorDisappeared(fileURL: targetURL)
+            }
+        }
+        let tornDown = await coordinator.waitForStableDocumentEditorMount(
+            timeoutSeconds: 0.3,
+            settleSeconds: 0.12,
+            pollIntervalMilliseconds: 10
+        )
+        XCTAssertFalse(tornDown, "An editor that disappears during the DocumentManager settle window must not count as opened.")
+
+        // Negative: editor never mounts.
+        coordinator.resetDocumentEditorMountStateForTesting()
+        coordinator.beginAwaitingDocumentEditorMount(for: targetURL)
+        let neverMounted = await coordinator.waitForStableDocumentEditorMount(
+            timeoutSeconds: 0.08,
+            settleSeconds: 0.05,
+            pollIntervalMilliseconds: 10
+        )
+        XCTAssertFalse(neverMounted, "Open must fail closed if the editor never mounts.")
+
+        // RD-CS-SHARE-05: first present tears down, recovery remounts, exactly two present calls.
+        coordinator.resetDocumentEditorMountStateForTesting()
+        coordinator.beginAwaitingDocumentEditorMount(for: targetURL)
+        var presentCount = 0
+        var recoverCount = 0
+        let recovered = await coordinator.ensureDocumentEditorRemainsMounted(
+            timeoutSeconds: 0.25,
+            settleSeconds: 0.08,
+            pollIntervalMilliseconds: 10,
+            present: {
+                presentCount += 1
+                coordinator.noteDocumentEditorAppeared(fileURL: targetURL)
+                if presentCount == 1 {
+                    let generation = coordinator.documentEditorMountGeneration
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(20))
+                        if coordinator.documentEditorMountGeneration == generation {
+                            coordinator.noteDocumentEditorDisappeared(fileURL: targetURL)
+                        }
+                    }
+                }
+                return true
+            },
+            recoverBrowser: {
+                recoverCount += 1
+            }
+        )
+        XCTAssertTrue(recovered, "A single cold-start teardown must recover by reopening once the browser is stable.")
+        XCTAssertEqual(presentCount, 2, "Recovery must reopen exactly once after the first teardown.")
+        XCTAssertEqual(recoverCount, 1, "Browser recovery must run exactly once before the retry.")
+
+        // RD-CS-SHARE-03: stable first mount must not reopen.
+        coordinator.resetDocumentEditorMountStateForTesting()
+        coordinator.beginAwaitingDocumentEditorMount(for: targetURL)
+        presentCount = 0
+        recoverCount = 0
+        let stableOpen = await coordinator.ensureDocumentEditorRemainsMounted(
+            timeoutSeconds: 0.25,
+            settleSeconds: 0.08,
+            pollIntervalMilliseconds: 10,
+            present: {
+                presentCount += 1
+                coordinator.noteDocumentEditorAppeared(fileURL: targetURL)
+                return true
+            },
+            recoverBrowser: {
+                recoverCount += 1
+            }
+        )
+        XCTAssertTrue(stableOpen)
+        XCTAssertEqual(presentCount, 1, "Warm-start / stable open must not reopen the document.")
+        XCTAssertEqual(recoverCount, 0, "Stable open must not pop back to the document browser.")
+
+        // Negative: second teardown fails closed and does not loop.
+        coordinator.resetDocumentEditorMountStateForTesting()
+        coordinator.beginAwaitingDocumentEditorMount(for: targetURL)
+        presentCount = 0
+        recoverCount = 0
+        let failedClosed = await coordinator.ensureDocumentEditorRemainsMounted(
+            timeoutSeconds: 0.2,
+            settleSeconds: 0.08,
+            pollIntervalMilliseconds: 10,
+            present: {
+                presentCount += 1
+                coordinator.noteDocumentEditorAppeared(fileURL: targetURL)
+                let generation = coordinator.documentEditorMountGeneration
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(20))
+                    if coordinator.documentEditorMountGeneration == generation {
+                        coordinator.noteDocumentEditorDisappeared(fileURL: targetURL)
+                    }
+                }
+                return true
+            },
+            recoverBrowser: {
+                recoverCount += 1
+            }
+        )
+        XCTAssertFalse(failedClosed, "A second teardown must fail closed instead of reporting opened=true.")
+        XCTAssertEqual(presentCount, 2, "Failed recovery must stop after the single retry.")
+        XCTAssertEqual(recoverCount, 1, "Failed recovery must not keep recovering the browser.")
+        coordinator.resetDocumentEditorMountStateForTesting()
+    }
+
+    /// QA-V20-M3-24: A second open iPadOS window must not keep the settle probe true after the
+    /// target shared document unmounts.
+    func testDocumentEditorMountTrackingIsScopedToTargetFileURL() async {
+        let coordinator = iOSShareHandoffCoordinator.shared
+        coordinator.resetDocumentEditorMountStateForTesting()
+
+        let targetURL = URL(fileURLWithPath: "/tmp/SharedFromSheet.md")
+        let otherWindowURL = URL(fileURLWithPath: "/tmp/AlreadyOpen.md")
+        coordinator.noteDocumentEditorAppeared(fileURL: otherWindowURL)
+        coordinator.beginAwaitingDocumentEditorMount(for: targetURL)
+        coordinator.noteDocumentEditorAppeared(fileURL: targetURL)
+
+        XCTAssertTrue(coordinator.isDocumentEditorMounted(for: targetURL))
+        XCTAssertTrue(coordinator.isDocumentEditorMounted(for: otherWindowURL))
+        XCTAssertTrue(coordinator.isAwaitingDocumentEditorMounted)
+
+        coordinator.noteDocumentEditorDisappeared(fileURL: targetURL)
+        XCTAssertFalse(
+            coordinator.isDocumentEditorMounted(for: targetURL),
+            "Target document unmount must clear only that file URL."
+        )
+        XCTAssertTrue(
+            coordinator.isDocumentEditorMounted(for: otherWindowURL),
+            "A second open window must keep its own mount count."
+        )
+        XCTAssertFalse(
+            coordinator.isAwaitingDocumentEditorMounted,
+            "Settle tracking must follow the target file URL, not any other open editor."
+        )
+
+        let targetTornDownWhileOtherWindowOpen = await coordinator.waitForStableDocumentEditorMount(
+            timeoutSeconds: 0.08,
+            settleSeconds: 0.05,
+            pollIntervalMilliseconds: 10
+        )
+        XCTAssertFalse(
+            targetTornDownWhileOtherWindowOpen,
+            "An open second window must not make a torn-down target document look stably mounted."
+        )
+        coordinator.resetDocumentEditorMountStateForTesting()
+    }
+
     /// CS-05: `AntiMarkiOSTextView` mounted at `1×1` during iPadOS Windowed-Mode cold-start geometry
     /// initialization must immediately re-layout TextKit 1 glyphs and fold overlay upon resizing to real window bounds.
     func testColdStartWindowedModeTinyToFullBoundsTransitionRefreshesTextKitLayout() throws {

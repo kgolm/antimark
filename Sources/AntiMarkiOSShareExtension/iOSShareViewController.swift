@@ -121,7 +121,9 @@ final class iOSShareViewController: UIViewController {
                     try await self.openHostApp(with: handoffURL)
                 }
 
-                Self.logger.info("iOS share handoff delivered to AntiMark: kind=\(payload.kind.rawValue, privacy: .public)")
+                Self.logger.debug(
+                    "iOS share handoff delivered to AntiMark: kind=\(payload.kind.rawValue, privacy: .public) filename=\(payload.originalFilename ?? "nil", privacy: .public) textChars=\(payload.text?.count ?? -1, privacy: .public)"
+                )
                 extensionContext?.completeRequest(returningItems: nil)
             } catch {
                 Self.logger.error("iOS share handoff failed: \(error.localizedDescription, privacy: .public)")
@@ -139,11 +141,15 @@ final class iOSShareViewController: UIViewController {
         while let current = responder {
             if let application = current as? UIApplication {
                 let opened = await application.open(url)
+                Self.logger.debug(
+                    "openHostApp via UIApplication host=\(url.host ?? "nil", privacy: .public) opened=\(opened, privacy: .public)"
+                )
                 if opened { return }
                 break
             }
             responder = current.next
         }
+        Self.logger.debug("openHostApp UIApplication not found or open returned false; trying extensionContext")
 
         // Fallback via NSExtensionContext.open
         let openedViaContext: Bool = await withCheckedContinuation { continuation in
@@ -155,6 +161,9 @@ final class iOSShareViewController: UIViewController {
                 continuation.resume(returning: false)
             }
         }
+        Self.logger.debug(
+            "openHostApp via extensionContext host=\(url.host ?? "nil", privacy: .public) opened=\(openedViaContext, privacy: .public)"
+        )
         guard openedViaContext else {
             throw HandoffUIError.openHostAppFailed(localized("shareExtension.error.openFailedDetail"))
         }
