@@ -2,7 +2,7 @@
 
 ## Git-Stand
 - **Aktueller Branch:** `feat/v2.0-ios-ipados-architecture` (Source of Truth für Commit-Hashes ist `git log`. Meilenstein **V2.0 M3** formal abgenommen am 02.01.2027 nach QA-GO auf `60d4c61` und erfolgreicher Real-Device-Gegenprobe.)
-- **App-Version:** macOS `AntiMark` & `AntiMarkShareExtension`: `1.7.1` (Build `9`); iOS/iPadOS `AntiMarkiOS` & `AntiMarkiOSShareExtension`: `2.0.0` (Build `1`, Bundle-IDs `de.antimark.ios` / `de.antimark.ios.ShareExtension`, App Group `group.de.antimark.shared`)
+- **App-Version:** macOS `AntiMark` & `AntiMarkShareExtension`: `2.0.0` (Build `10`); iOS/iPadOS `AntiMarkiOS` & `AntiMarkiOSShareExtension`: `2.0.0` (Build `1`, Bundle-IDs `de.antimark.ios` / `de.antimark.ios.ShareExtension`, App Group `group.de.antimark.shared`)
 - **Build- / Teststatus (eigene Gate-Läufe vom 02.01.2027):**
   - `./scripts/verify.sh`: **GRÜN** (4 Gates, 0 eigene Warnings/Errors; `DocumentIO` 28/28 & `CoreMarkdown` 32/32 explizit im Gate-Log ausgewiesen)
   - `./scripts/verify-ios-ui.sh`: **GRÜN** unter `caffeinate -ims` auf frischen, sequentiellen ephemeren Simulatoren (**16m27s Exit 0** inkl. H1/H2/H3-Untermenü, RegEx-Rezepten, In-App-Hilfe-Sheet, harter Path-Traversal-Assertion `QA-V20-M3-16`, Kaltstart-Suite über Apple *Dateien* & `antimark://` sowie CS-01-Settle-Assertion nach 1,5 s; 0 verbliebene `AntiMark-Verify-*`-Simulatoren; `AntiMarkiOSTests` 36/36 inkl. `testColdStartShareEditorMustRemainMountedAndRetryOnceAfterTeardown` und `testDocumentEditorMountTrackingIsScopedToTargetFileURL` + `AntiMarkiOSUITests` 3/3 auf **iPhone 17e** mit 16 Screenshots & 3/3 auf **iPad Pro 13-inch (M5)** mit 18 Screenshots inkl. geprüfter `08-incoming-share-handoff.png` unter `/tmp/antimark-ios-screenshots/`)
