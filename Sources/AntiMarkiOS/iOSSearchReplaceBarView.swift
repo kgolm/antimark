@@ -63,6 +63,7 @@ struct iOSSearchReplaceBarView: View {
             searchIcon
             searchTextField
             regexToggle
+            regexRecipesMenu
             caseToggle
             matchCounter
             previousButton
@@ -82,8 +83,9 @@ struct iOSSearchReplaceBarView: View {
                 nextButton
                 closeButton
             }
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 regexToggle
+                regexRecipesMenu
                 caseToggle
                 Spacer(minLength: 4)
                 matchCounter
@@ -162,6 +164,29 @@ struct iOSSearchReplaceBarView: View {
             .controlSize(.small)
             .font(.system(.caption, design: .monospaced).weight(.semibold))
             .accessibilityIdentifier("iosSearchRegexToggle")
+    }
+
+    private var regexRecipesMenu: some View {
+        Menu {
+            ForEach(iOSRegexRecipe.all) { recipe in
+                Button {
+                    controller.applyRegexRecipe(recipe)
+                } label: {
+                    Label(
+                        recipe.localizedTitle,
+                        systemImage: recipe.isReplaceRecipe ? "arrow.triangle.2.circlepath" : "magnifyingglass"
+                    )
+                }
+                .accessibilityIdentifier("iosRegexRecipe_\(recipe.id)")
+            }
+        } label: {
+            Image(systemName: "wand.and.stars")
+                .font(.caption.weight(.semibold))
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .accessibilityLabel(iOSL10n.string("search.regexRecipes"))
+        .accessibilityIdentifier("iosSearchRegexRecipesButton")
     }
 
     private var caseToggle: some View {

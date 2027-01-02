@@ -1641,22 +1641,52 @@ final class AntiMarkiOSTests: XCTestCase {
 
     // MARK: - Cold-Start Lifecycle & Windowed-Mode Regression Tests (CS-03, CS-04, CS-05)
 
-    /// CS-03: `AntiMarkiOSAppDelegate.resolvedSceneConfiguration` must clone and preserve SwiftUI
-    /// `DocumentGroup`'s incoming `UISceneConfiguration` metadata (`name`, `role`, `sceneClass`, `storyboard`)
-    /// rather than discarding it for a blank configuration, and `iOSActiveSceneActionsRegistry` must coalesce
-    /// `UIMenuSystem.main.setNeedsRebuild()` asynchronously onto the next main-actor turn.
+    /// CS-03 & QA-V20-M3-17: `AntiMarkiOSAppDelegate.resolvedSceneConfiguration` must clone and preserve
+    /// SwiftUI `DocumentGroup`'s incoming `UISceneConfiguration` metadata (including a non-nil `name`,
+    /// `role`, `sceneClass`, `storyboard`) rather than discarding it for `UISceneConfiguration(name: nil, ...)`,
+    /// and `iOSActiveSceneActionsRegistry` must coalesce `UIMenuSystem.main.setNeedsRebuild()` asynchronously
+    /// onto the next main-actor turn.
     func testColdStartSceneConfigurationPreservationAndCoalescedMenuRebuild() async {
         final class CustomDocumentWindowScene: UIWindowScene {}
+        final class NamedDocumentSceneConfiguration: UISceneConfiguration {
+            private let preservedName: String
 
-        let baseConfig = UISceneConfiguration(name: nil, sessionRole: .windowApplication)
+            init(preservedName: String, sessionRole: UISceneSession.Role) {
+                self.preservedName = preservedName
+                super.init(name: nil, sessionRole: sessionRole)
+            }
+
+            @available(*, unavailable)
+            required init?(coder: NSCoder) {
+                fatalError("init(coder:) has not been implemented")
+            }
+
+            override var name: String? { preservedName }
+
+            override func copy(with zone: NSZone? = nil) -> Any {
+                let cloned = NamedDocumentSceneConfiguration(preservedName: preservedName, sessionRole: role)
+                cloned.sceneClass = sceneClass
+                cloned.delegateClass = delegateClass
+                cloned.storyboard = storyboard
+                return cloned
+            }
+        }
+
+        let expectedConfigName = "_SwiftUIDocumentSceneConfiguration"
+        let baseConfig = NamedDocumentSceneConfiguration(
+            preservedName: expectedConfigName,
+            sessionRole: .windowApplication
+        )
         baseConfig.sceneClass = CustomDocumentWindowScene.self
+        XCTAssertEqual(baseConfig.name, expectedConfigName, "Test fixture must carry a non-nil UISceneConfiguration name.")
 
         let resolved = AntiMarkiOSAppDelegate.resolvedSceneConfiguration(
             from: baseConfig,
             role: .windowApplication
         )
         XCTAssertFalse(resolved === baseConfig, "resolvedSceneConfiguration must copy rather than mutate in place.")
-        XCTAssertEqual(resolved.name, baseConfig.name)
+        XCTAssertNotNil(resolved.name, "resolvedSceneConfiguration must preserve a non-nil DocumentGroup scene configuration name.")
+        XCTAssertEqual(resolved.name, expectedConfigName)
         XCTAssertEqual(resolved.role, .windowApplication)
         XCTAssertTrue(
             resolved.sceneClass === CustomDocumentWindowScene.self,
@@ -1810,6 +1840,146 @@ final class AntiMarkiOSTests: XCTestCase {
         XCTAssertFalse(
             textView.visibleFoldControls().isEmpty,
             "Fold gutter chevrons must be visible immediately after cold-start bounds transition."
+        )
+    }
+
+    // MARK: - V2.0 M3 Real-Device UX Hardening (UX-01, UX-02, UX-04)
+
+    /// UX-01: Heading H1, H2, and H3 formatting commands exposed in the toolbar Headings submenu must apply
+    /// exact `# `, `## `, and `### ` prefixes cleanly and remain fully reversible via Undo.
+    func testHeadingLevelsH1H2H3FormattingAndUndo() {
+        let controller = iOSEditorSessionController()
+        let hostView = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+            .first?.rootViewController?.view
+        let textView = AntiMarkiOSTextView.makeTextKit1()
+        hostView?.addSubview(textView)
+        defer { textView.removeFromSuperview() }
+
+        let initial = "Abschnitt Eins\nZweite Zeile"
+        var text = initial
+        textView.text = text
+        textView.selectedRange = NSRange(location: 4, length: 0)
+        controller.textView = textView
+        controller.onExternalTextSync = { updated in text = updated }
+
+        controller.applyFormatting(.heading1, documentText: &text)
+        XCTAssertEqual(text, "# Abschnitt Eins\nZweite Zeile")
+
+        controller.applyFormatting(.heading2, documentText: &text)
+        XCTAssertEqual(text, "## Abschnitt Eins\nZweite Zeile")
+
+        controller.applyFormatting(.heading3, documentText: &text)
+        XCTAssertEqual(text, "### Abschnitt Eins\nZweite Zeile")
+
+        // Undo step-by-step restores exact original bytes
+        controller.undo()
+        XCTAssertEqual(text, "## Abschnitt Eins\nZweite Zeile")
+        controller.undo()
+        XCTAssertEqual(text, "# Abschnitt Eins\nZweite Zeile")
+        controller.undo()
+        XCTAssertEqual(text, initial)
+    }
+
+    /// UX-02: Every curated `iOSRegexRecipe` must activate `.*`, populate valid ICU regex patterns (and open
+    /// the Replace row for replace recipes), match realistic Markdown, and NEVER mutate document text on selection.
+    func testRegexRecipesPopulateFieldsWithoutMutatingDocumentText() {
+        let controller = iOSEditorSessionController()
+        let hostView = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+            .first?.rootViewController?.view
+        let textView = AntiMarkiOSTextView.makeTextKit1()
+        hostView?.addSubview(textView)
+        defer { textView.removeFromSuperview() }
+
+        let originalText = """
+        # Titel
+
+        Absatz mit Leerzeichen am Ende   
+
+
+
+        - Einfacher Punkt
+        - [ ] Offene Aufgabe
+        [AntiMark](https://example.com)
+        <instructions>
+        Nutze präzise Tests.
+        </instructions>
+        """
+        var boundText = originalText
+        textView.text = boundText
+        controller.textView = textView
+        controller.onExternalTextSync = { updated in boundText = updated }
+
+        XCTAssertGreaterThanOrEqual(iOSRegexRecipe.all.count, 5, "Must offer curated regex recipes.")
+        XCTAssertEqual(Set(iOSRegexRecipe.all.map(\.id)).count, iOSRegexRecipe.all.count, "Recipe IDs must be unique.")
+
+        for recipe in iOSRegexRecipe.all {
+            controller.isRegexSearch = false
+            controller.isReplaceRowVisible = false
+            controller.searchPattern = ""
+            controller.replaceTemplate = ""
+
+            controller.applyRegexRecipe(recipe, explicitSource: boundText)
+
+            XCTAssertTrue(controller.isRegexSearch, "Recipe '\(recipe.id)' must enable regex mode.")
+            XCTAssertEqual(controller.searchPattern, recipe.findPattern, "Recipe '\(recipe.id)' must populate searchPattern.")
+            XCTAssertNil(controller.searchRegexError, "Recipe '\(recipe.id)' must compile as valid ICU regex.")
+            XCTAssertFalse(controller.searchMatches.isEmpty, "Recipe '\(recipe.id)' must find matches in realistic Markdown.")
+            if let expectedReplacement = recipe.replacePattern {
+                XCTAssertTrue(controller.isReplaceRowVisible, "Replace recipe '\(recipe.id)' must open the Replace row.")
+                XCTAssertEqual(controller.replaceTemplate, expectedReplacement)
+            } else {
+                XCTAssertFalse(controller.isReplaceRowVisible, "Find-only recipe '\(recipe.id)' must not force Replace row open.")
+            }
+
+            // HARD INVARIANT: Selecting a recipe must NEVER mutate document text (0 bytes changed).
+            XCTAssertEqual(boundText, originalText, "Selecting recipe '\(recipe.id)' must never alter document text.")
+            XCTAssertEqual(textView.text, originalText, "Selecting recipe '\(recipe.id)' must never alter UITextView text.")
+        }
+
+        // Explicitly executing Replace All on duplicate blank lines mutates text and stays atomically undoable
+        let blankLinesRecipe = iOSRegexRecipe.all.first { $0.id == "duplicateBlankLines" }!
+        controller.applyRegexRecipe(blankLinesRecipe, explicitSource: boundText)
+        controller.performReplaceAll(documentText: &boundText)
+        XCTAssertFalse(boundText.contains("\n\n\n"), "Replace All with duplicateBlankLines recipe must collapse 3+ newlines.")
+        XCTAssertTrue(boundText.contains("\n\n"))
+
+        controller.undo()
+        XCTAssertEqual(boundText, originalText, "Single Undo after Replace All must restore original document text byte-identically.")
+    }
+
+    /// UX-04: Offline bilingual Help catalog must maintain full DE/EN chapter parity, zero key leaks,
+    /// explicit iPadOS 26+ `Globe + M` top menu bar guidance, and register `help.open` (`⌘?`) uniquely.
+    func testBilingualInAppHelpCatalogAndShortcutParity() {
+        let deChapters = iOSHelpContentCatalog.chapters(for: .german)
+        let enChapters = iOSHelpContentCatalog.chapters(for: .english)
+
+        XCTAssertEqual(deChapters.count, 5)
+        XCTAssertEqual(deChapters.map(\.id), enChapters.map(\.id), "DE and EN help chapters must have identical IDs and ordering.")
+
+        for (de, en) in zip(deChapters, enChapters) {
+            XCTAssertFalse(de.title.isEmpty)
+            XCTAssertFalse(en.title.isEmpty)
+            XCTAssertFalse(de.summary.isEmpty)
+            XCTAssertFalse(en.summary.isEmpty)
+            XCTAssertFalse(de.sections.isEmpty)
+            XCTAssertFalse(en.sections.isEmpty)
+            XCTAssertNotNil(UIImage(systemName: de.systemImage), "Help chapter '\(de.id)' must use a valid SF Symbol.")
+        }
+
+        let deShortcutChapter = deChapters.first { $0.id == "ipad-shortcuts" }
+        let enShortcutChapter = enChapters.first { $0.id == "ipad-shortcuts" }
+        let deBullets = deShortcutChapter?.sections.flatMap(\.bullets).joined(separator: " ") ?? ""
+        let enBullets = enShortcutChapter?.sections.flatMap(\.bullets).joined(separator: " ") ?? ""
+        XCTAssertTrue(deBullets.contains("Globe + M"), "DE Help must document iPadOS 26+ Globe + M menu bar access.")
+        XCTAssertTrue(enBullets.contains("Globe + M"), "EN Help must document iPadOS 26+ Globe + M menu bar access.")
+
+        XCTAssertTrue(
+            iOSKeyboardShortcutCatalog.all.contains(where: { $0.id == "help.open" && $0.key == "?" && $0.modifiers == "cmd" }),
+            "Shortcut catalog must include Help menu command (⌘?)."
         )
     }
 }

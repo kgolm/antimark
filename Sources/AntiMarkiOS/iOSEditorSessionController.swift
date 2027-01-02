@@ -24,6 +24,68 @@ enum iOSPaneMode: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+/// Curated ICU Regular Expression recipe offered directly inside `iOSSearchReplaceBarView`.
+/// Selecting a recipe ONLY populates Find/Replace fields and activates `.*` — never mutating document text.
+struct iOSRegexRecipe: Identifiable, Equatable, Sendable {
+    let id: String
+    let titleKey: String
+    let findPattern: String
+    let replacePattern: String?
+
+    var localizedTitle: String {
+        iOSL10n.string(titleKey)
+    }
+
+    var isReplaceRecipe: Bool {
+        replacePattern != nil
+    }
+
+    static let all: [iOSRegexRecipe] = [
+        iOSRegexRecipe(
+            id: "duplicateBlankLines",
+            titleKey: "search.recipe.duplicateBlankLines",
+            findPattern: #"(\n\n)\n+"#,
+            replacePattern: "$1"
+        ),
+        iOSRegexRecipe(
+            id: "trailingWhitespace",
+            titleKey: "search.recipe.trailingWhitespace",
+            findPattern: #"[ \t]+$"#,
+            replacePattern: ""
+        ),
+        iOSRegexRecipe(
+            id: "markdownLinks",
+            titleKey: "search.recipe.markdownLinks",
+            findPattern: #"\[([^\]]+)\]\(([^)]+)\)"#,
+            replacePattern: nil
+        ),
+        iOSRegexRecipe(
+            id: "openCheckboxes",
+            titleKey: "search.recipe.openCheckboxes",
+            findPattern: #"^\s*[-*]\s+\[ \]\s+"#,
+            replacePattern: nil
+        ),
+        iOSRegexRecipe(
+            id: "xmlTags",
+            titleKey: "search.recipe.xmlTags",
+            findPattern: #"</?[A-Za-z][A-Za-z0-9_-]*>"#,
+            replacePattern: nil
+        ),
+        iOSRegexRecipe(
+            id: "bulletToChecklist",
+            titleKey: "search.recipe.bulletToChecklist",
+            findPattern: #"^(\s*)[-*]\s+(?!\[[ xX]\])(.+)$"#,
+            replacePattern: "$1- [ ] $2"
+        ),
+        iOSRegexRecipe(
+            id: "demoteHeadings",
+            titleKey: "search.recipe.demoteHeadings",
+            findPattern: #"^(#{1,5})\s+(.+)$"#,
+            replacePattern: "$1# $2"
+        )
+    ]
+}
+
 /// Supported file extensions offered in the iOS/iPadOS "Save As…" pre-export options sheet.
 enum iOSSaveAsExtension: String, CaseIterable, Identifiable, Sendable {
     case md
@@ -125,6 +187,7 @@ final class iOSEditorSessionController {
     var activeOperationLabel: String?
     var transientStatusMessage: String?
     var alertMessage: String?
+    var isPresentingHelpSheet: Bool = false
     var canUndo: Bool = false
     var canRedo: Bool = false
 
@@ -620,6 +683,18 @@ final class iOSEditorSessionController {
         onRefreshSearchHighlights?()
     }
 
+    /// Populates Find (and optionally Replace) fields with a curated ICU regex recipe and activates `.*`.
+    /// Never mutates document text directly — users explicitly confirm replacement via Replace / Replace All.
+    func applyRegexRecipe(_ recipe: iOSRegexRecipe, explicitSource: String? = nil) {
+        isRegexSearch = true
+        searchPattern = recipe.findPattern
+        if let replacement = recipe.replacePattern {
+            isReplaceRowVisible = true
+            replaceTemplate = replacement
+        }
+        refreshSearchMatches(selectFirstIfNeeded: true, explicitSource: explicitSource)
+    }
+
     func refreshSearchMatches(selectFirstIfNeeded: Bool, explicitSource: String? = nil) {
         let source = explicitSource ?? textView?.text ?? ""
         let query = MarkdownSearchQuery(
@@ -983,6 +1058,7 @@ final class iOSActiveEditorActions: Equatable {
     var unfoldSectionAtCursor: @MainActor () -> Void = {}
     var foldAllSections: @MainActor () -> Void = {}
     var unfoldAllSections: @MainActor () -> Void = {}
+    var presentHelp: @MainActor () -> Void = {}
 
     /// Resets all action closures back to no-ops to release any captured references on teardown.
     func clear() {
@@ -1003,6 +1079,7 @@ final class iOSActiveEditorActions: Equatable {
         unfoldSectionAtCursor = {}
         foldAllSections = {}
         unfoldAllSections = {}
+        presentHelp = {}
     }
 
     nonisolated static func == (lhs: iOSActiveEditorActions, rhs: iOSActiveEditorActions) -> Bool {

@@ -14,6 +14,8 @@
 "toolbar.heading1" = "Titel (H1)";
 "toolbar.heading" = "Überschrift (H2)";
 "toolbar.heading3" = "Unterüberschrift (H3)";
+"toolbar.headingsMenu" = "Überschrift";
+"toolbar.help" = "Hilfe";
 "toolbar.body" = "Fließtext";
 "toolbar.checklist" = "Checkliste";
 "toolbar.toggleChecklist" = "Checkliste umschalten";
@@ -70,6 +72,14 @@
 "search.next" = "Weitersuchen";
 "search.previous" = "Rückwärts suchen";
 "search.close" = "Suche schließen";
+"search.regexRecipes" = "RegEx-Rezepte";
+"search.recipe.duplicateBlankLines" = "Doppelte Leerzeilen entfernen";
+"search.recipe.trailingWhitespace" = "Leerzeichen am Zeilenende entfernen";
+"search.recipe.markdownLinks" = "Markdown-Links finden";
+"search.recipe.openCheckboxes" = "Offene Checkboxes finden";
+"search.recipe.xmlTags" = "XML-Tags finden";
+"search.recipe.bulletToChecklist" = "Aufzählung → Checkliste";
+"search.recipe.demoteHeadings" = "Überschriften eine Ebene tiefer";
 
 /* Share Formats & Incoming Handoff */
 "share.markdownText" = "Markdown (Text)";
@@ -107,3 +117,8 @@
 /* Common */
 "common.ok" = "OK";
 "common.cancel" = "Abbrechen";
+
+/* In-App Help */
+"help.menu.title" = "AntiMark-Hilfe";
+"help.sheet.title" = "AntiMark-Hilfe";
+"help.sheet.close" = "Schließen";

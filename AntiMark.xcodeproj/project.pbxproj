@@ -28,6 +28,7 @@
 		3E2D83DBF3EB0CFE648FD9E7 /* ImportExportCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 686CF26263E7CCEF66E8B43F /* ImportExportCoordinator.swift */; };
 		40F30F6D8AB487FF767CA6E6 /* iOSMarkdownPreviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A8FC8BAFAC13A0E78FB36A9 /* iOSMarkdownPreviewView.swift */; };
 		4700C107C894A0DE00F94C9E /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 4D5060D640486F42E96DA1F4 /* InfoPlist.strings */; };
+		4E05A8FCA388BA2E1B4DB657 /* iOSHelpSheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CCDB1E15B95E399065EA2996 /* iOSHelpSheetView.swift */; };
 		4F3FAEF930931DFF95178CA1 /* iOSNativePDFExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A3D04554221E6553214CA37 /* iOSNativePDFExporter.swift */; };
 		4FF5F620ECFFFA329FCF923E /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97C44933EC47989BB929B4DC /* ShareViewController.swift */; };
 		500796A18305730B46784148 /* MarkdownPreviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECF666BB2D59713F25D08E74 /* MarkdownPreviewView.swift */; };
@@ -200,6 +201,7 @@
 		C537C8BED0FC9C44E758DFF4 /* AntiMarkiOSTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = AntiMarkiOSTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		C788EF96E9F40EBD7E5231C0 /* NativePDFExporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativePDFExporter.swift; sourceTree = "<group>"; };
 		CC0BE1DB259828E1EC95D8E8 /* AntiMarkTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AntiMarkTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		CCDB1E15B95E399065EA2996 /* iOSHelpSheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = iOSHelpSheetView.swift; sourceTree = "<group>"; };
 		D01865128EE4F919545DB80E /* AntiMarkShareExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = AntiMarkShareExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		D2FE38DBB1F1F11FA25EE6DB /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
 		D5E57C7FA902FCCD832DB0E5 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -327,6 +329,7 @@
 				E0B0E1923EB33F990E978E69 /* iOSDocumentEditorView.swift */,
 				2EA0EECECCE4EA0E9D70F219 /* iOSEditorSessionController.swift */,
 				78EC3B3A51FED34A9367CB0E /* iOSFoldSupport.swift */,
+				CCDB1E15B95E399065EA2996 /* iOSHelpSheetView.swift */,
 				617551CF7970793CF9AC7EEB /* iOSL10n.swift */,
 				5A882FF060548570B3BA81E5 /* iOSMarkdownEditorView.swift */,
 				9A8FC8BAFAC13A0E78FB36A9 /* iOSMarkdownPreviewView.swift */,
@@ -800,6 +803,7 @@
 				75567754C6EA9ACB127AF764 /* iOSDocumentEditorView.swift in Sources */,
 				7E0C3CB4F7DEEBDDB1E8BEBA /* iOSEditorSessionController.swift in Sources */,
 				543DC5D4F2EE4438F197CF85 /* iOSFoldSupport.swift in Sources */,
+				4E05A8FCA388BA2E1B4DB657 /* iOSHelpSheetView.swift in Sources */,
 				F232E0E932B6B5FED0B6F87A /* iOSL10n.swift in Sources */,
 				0A9DB01045CA201705DFD632 /* iOSMarkdownEditorView.swift in Sources */,
 				40F30F6D8AB487FF767CA6E6 /* iOSMarkdownPreviewView.swift in Sources */,

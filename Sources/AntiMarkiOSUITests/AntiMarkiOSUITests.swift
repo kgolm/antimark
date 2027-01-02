@@ -23,6 +23,16 @@ final class AntiMarkiOSUITests: XCTestCase {
         let renameTitle: String
         let saveAsTitle: String
         let findTitle: String
+        let headingsMenuTitle: String
+        let heading1Title: String
+        let heading2Title: String
+        let heading3Title: String
+        let regexRecipesTitle: String
+        let duplicateBlankLinesRecipeTitle: String
+        let helpMenuTitle: String
+        let helpSheetTitle: String
+        let helpCloseTitle: String
+        let helpShortcutsChapterTitle: String
         let foldingMenuTitle: String
         let foldAllTitle: String
         let agentFrontmatterTitle: String
@@ -49,6 +59,16 @@ final class AntiMarkiOSUITests: XCTestCase {
             renameTitle: "Umbenennen",
             saveAsTitle: "Speichern unter…",
             findTitle: "Suchen…",
+            headingsMenuTitle: "Überschrift",
+            heading1Title: "Titel (H1)",
+            heading2Title: "Überschrift (H2)",
+            heading3Title: "Unterüberschrift (H3)",
+            regexRecipesTitle: "RegEx-Rezepte",
+            duplicateBlankLinesRecipeTitle: "Doppelte Leerzeilen entfernen",
+            helpMenuTitle: "Hilfe",
+            helpSheetTitle: "AntiMark-Hilfe",
+            helpCloseTitle: "Schließen",
+            helpShortcutsChapterTitle: "iPadOS-Tastaturkürzel",
             foldingMenuTitle: "Einklappen",
             foldAllTitle: "Alle Abschnitte einklappen",
             agentFrontmatterTitle: "YAML-Frontmatter einfügen",
@@ -82,6 +102,16 @@ final class AntiMarkiOSUITests: XCTestCase {
             renameTitle: "Rename",
             saveAsTitle: "Save As…",
             findTitle: "Find…",
+            headingsMenuTitle: "Heading",
+            heading1Title: "Title (H1)",
+            heading2Title: "Heading (H2)",
+            heading3Title: "Subheading (H3)",
+            regexRecipesTitle: "Regex Recipes",
+            duplicateBlankLinesRecipeTitle: "Remove Duplicate Blank Lines",
+            helpMenuTitle: "Help",
+            helpSheetTitle: "AntiMark Help",
+            helpCloseTitle: "Close",
+            helpShortcutsChapterTitle: "iPadOS Shortcuts",
             foldingMenuTitle: "Folding",
             foldAllTitle: "Fold All Sections",
             agentFrontmatterTitle: "Insert YAML Frontmatter",
@@ -124,10 +154,13 @@ final class AntiMarkiOSUITests: XCTestCase {
     /// 1. `CS-01`: True cold-start `antimark://share?file=...` (`app.terminate()` -> `app.open(handoffURL)`),
     ///    verifying non-empty right toolbar capsule, non-empty editor/preview body, non-empty status bar,
     ///    `SharedFromSheet.md` navigation title (no `Fertig`), and zero lingering App Group files.
-    /// 2. `CS-02`: Exporting `ColdStartRule.mdc` via Save As…, terminating AntiMark while a document is open,
-    ///    and cold-opening `ColdStartRule.mdc` from Apple's *Dateien* (`com.apple.DocumentsApp`) Recents/Browse
-    ///    view, verifying full `.mdc` cold-start rendering (`09-cold-start-mdc-open.png`).
-    /// 3. `CS-06`: True cold-start path-traversal rejection (`app.terminate()` -> `app.open(traversalURL)`).
+    /// 2. `CS-02`: Seeding `ColdStartRule.mdc` into AntiMark's live `Documents/` directory via the
+    ///    App Group share-handoff persistence path, terminating AntiMark while an editor scene is active,
+    ///    and cold-opening `ColdStartRule.mdc` directly from Apple's *Dateien* (`com.apple.DocumentsApp`)
+    ///    app, verifying full `.mdc` cold-start rendering (`09-cold-start-mdc-open.png`).
+    /// 3. `CS-06` (`QA-V20-M3-16`): Returning cleanly to the `DocumentGroup` browser before terminating
+    ///    completely and delivering a path-traversal URL (`app.open(traversalURL)`), asserting both the
+    ///    localized error alert AND the hard negative invariant `XCTAssertFalse(editor.exists)`.
     @MainActor
     func testIncomingShareURLHandoffAndPathTraversalRejection() throws {
         guard let rawAppGroupDir = ProcessInfo.processInfo.environment["ANTIMARK_APP_GROUP_DIR"],
@@ -217,10 +250,11 @@ final class AntiMarkiOSUITests: XCTestCase {
             "Staged payload folder must leave zero leftover directories in App Group staging"
         )
 
-        // 2. CS-02 (Repro 1): Persist a real `.mdc` file (`ColdStartRule.mdc`) into AntiMark's Documents
-        //    directory, verify the leading back button works, terminate AntiMark completely while an editor
-        //    document session is active, and cold-open `ColdStartRule.mdc` directly from Apple's *Dateien*
-        //    (`com.apple.DocumentsApp`) app (`Auf meinem iPad/iPhone -> AntiMark -> ColdStartRule.mdc`)!
+        // 2. CS-02 (Repro 1 & QA-V20-M3-18): Seed a real `.mdc` file (`ColdStartRule.mdc`) into AntiMark's
+        //    live `Documents/` container via the App Group share-handoff persistence path (ensuring
+        //    `fileproviderd` indexes it cleanly), verify the leading back button is present, terminate
+        //    AntiMark completely while the editor document session is active, and cold-open
+        //    `ColdStartRule.mdc` directly from Apple's *Dateien* (`com.apple.DocumentsApp`) app!
         let navBar = app.navigationBars.firstMatch
         let handoffBackButton = try XCTUnwrap(
             findNavigationBackButton(in: app),
@@ -277,7 +311,25 @@ final class AntiMarkiOSUITests: XCTestCase {
         RunLoop.current.run(until: Date().addingTimeInterval(0.35))
         captureScreenshot(named: "09-cold-start-mdc-open")
 
-        // 3. CS-06: Negative Cold-Start E2E assertion — terminate completely, then deliver path-traversal URL
+        // QA-V20-M3-16: Navigate cleanly back to the DocumentGroup browser before terminating so iOS does not
+        // restore `ColdStartRule.mdc` during CS-06 — enabling the hard `XCTAssertFalse(editor.exists)` check!
+        let mdcBackButton = try XCTUnwrap(
+            findNavigationBackButton(in: app),
+            "Cold-opened .mdc editor must expose a navigation back button before CS-06"
+        )
+        XCTAssertTrue(waitUntilHittable(mdcBackButton, timeout: 5), "Cold-opened .mdc back button must be hittable")
+        mdcBackButton.tap()
+        XCTAssertTrue(
+            editor.waitForNonExistence(timeout: 8),
+            "Returning to DocumentGroup browser must close the .mdc editor before CS-06"
+        )
+        XCTAssertTrue(
+            waitUntilHittable(createDocButton, timeout: 8),
+            "DocumentGroup browser must be active prior to CS-06 cold-start path-traversal test"
+        )
+
+        // 3. CS-06 (QA-V20-M3-16): Negative Cold-Start E2E assertion — terminate cleanly from browser state,
+        //    then deliver path-traversal URL and assert hard `XCTAssertFalse(editor.exists)`.
         app.terminate()
         XCTAssertTrue(app.wait(for: .notRunning, timeout: 10), "AntiMarkiOS must terminate before cold-start traversal check")
 
@@ -294,11 +346,10 @@ final class AntiMarkiOSUITests: XCTestCase {
         okButton.tap()
         XCTAssertTrue(errorAlert.waitForNonExistence(timeout: 5), "Dismissing traversal error alert must return cleanly")
 
-        // If DocumentGroup restored the legitimate `.mdc` scene prior to the rejected traversal URL, navigate back to browser
-        if editor.exists, let backBtn = findNavigationBackButton(in: app), backBtn.exists && backBtn.isHittable {
-            backBtn.tap()
-            _ = editor.waitForNonExistence(timeout: 6)
-        }
+        XCTAssertFalse(
+            editor.exists,
+            "Cold-start path-traversal URL must NEVER open iosMarkdownEditor"
+        )
         XCTAssertTrue(
             createDocButton.waitForExistence(timeout: 8),
             "After dismissing traversal alert, DocumentGroup browser must remain cleanly accessible"
@@ -630,9 +681,46 @@ final class AntiMarkiOSUITests: XCTestCase {
             "Tapping the folded status badge must unfold line 1 cleanly"
         )
 
-        // 2b-iii. Inline Search & Replace bar (`iOSSearchReplaceBarView`): actually open, search, verify layout, screenshot, close
+        // 2b-iii. Inline Search & Replace bar (`iOSSearchReplaceBarView`): actually open, search, verify layout + Regex Recipes (UX-03), screenshot, close
+        let textBeforeSearchAndRecipes = (editor.value as? String) ?? ""
         let formatButtonForSearch = app.buttons["iosFormatMenuButton"].firstMatch
         XCTAssertTrue(formatButtonForSearch.waitForExistence(timeout: 5) && formatButtonForSearch.isHittable)
+        formatButtonForSearch.tap()
+
+        // UX-01: Verify Headings submenu (`Überschrift` / `Heading`) exposes H1, H2, and H3 and applies H3 cleanly
+        let headingsSubmenu = app.buttons[locale.headingsMenuTitle].firstMatch
+        XCTAssertTrue(
+            headingsSubmenu.waitForExistence(timeout: 5),
+            "Format menu must expose localized '\(locale.headingsMenuTitle)' submenu instead of H2-only button"
+        )
+        headingsSubmenu.tap()
+        let h1Item = app.buttons[locale.heading1Title].firstMatch
+        let h2Item = app.buttons[locale.heading2Title].firstMatch
+        let h3Item = app.buttons[locale.heading3Title].firstMatch
+        XCTAssertTrue(h1Item.waitForExistence(timeout: 5), "Headings submenu must expose '\(locale.heading1Title)'")
+        XCTAssertTrue(h2Item.exists, "Headings submenu must expose '\(locale.heading2Title)'")
+        XCTAssertTrue(h3Item.exists, "Headings submenu must expose '\(locale.heading3Title)'")
+        h3Item.tap()
+        XCTAssertTrue(
+            waitUntil({ ((editor.value as? String) ?? "").contains("### ") }, timeout: 5),
+            "Selecting '\(locale.heading3Title)' from Format -> Headings submenu must apply '### ' prefix"
+        )
+        // Revert the H3 heading test change via Undo so the baseline document stays identical for subsequent assertions
+        if isPad {
+            let undoButton = app.buttons["iosUndoButton"].firstMatch
+            XCTAssertTrue(waitUntil({ undoButton.exists && undoButton.isEnabled }, timeout: 5))
+            undoButton.tap()
+        } else {
+            formatButtonForSearch.tap()
+            let undoMenuAction = app.buttons[locale.undoTitle].firstMatch
+            XCTAssertTrue(undoMenuAction.waitForExistence(timeout: 5))
+            undoMenuAction.tap()
+        }
+        XCTAssertTrue(
+            waitUntil({ ((editor.value as? String) ?? "") == textBeforeSearchAndRecipes }, timeout: 5),
+            "Undo after applying H3 from toolbar submenu must restore exact prior Markdown text"
+        )
+
         formatButtonForSearch.tap()
         let findAction = app.buttons[locale.findTitle].firstMatch
         XCTAssertTrue(
@@ -650,23 +738,48 @@ final class AntiMarkiOSUITests: XCTestCase {
         searchQueryField.typeText("Code")
 
         let regexToggle = app.descendants(matching: .any)["iosSearchRegexToggle"].firstMatch
+        let regexRecipesButton = app.buttons["iosSearchRegexRecipesButton"].firstMatch
         let caseToggle = app.descendants(matching: .any)["iosSearchCaseToggle"].firstMatch
         let matchCounter = app.staticTexts["iosSearchMatchCounter"].firstMatch
         let toggleReplaceButton = app.buttons["iosToggleReplaceRowButton"].firstMatch
         let closeSearchButton = app.buttons["iosCloseSearchBarButton"].firstMatch
 
         XCTAssertTrue(regexToggle.waitForExistence(timeout: 5), "Search bar must expose .* regex toggle")
+        XCTAssertTrue(
+            waitUntil({ regexRecipesButton.exists && regexRecipesButton.isHittable }, timeout: 5),
+            "Search bar must expose hittable Regex Recipes menu button next to .*"
+        )
         XCTAssertTrue(caseToggle.exists, "Search bar must expose Aa case toggle")
         XCTAssertTrue(matchCounter.waitForExistence(timeout: 5), "Search bar must display match counter for matching query")
         XCTAssertTrue(toggleReplaceButton.exists, "Search bar must expose Replace row toggle")
         XCTAssertTrue(closeSearchButton.exists, "Search bar must expose Close button")
 
         if !isPad {
-            // Compact iPhone: verify clean two-row header (Row 1: query + nav/close; Row 2: .*, Aa, counter, replace toggle)
+            // Compact iPhone: verify clean two-row header with zero horizontal overflow (Row 1: query + nav/close; Row 2: .*, Recipes, Aa, counter, replace toggle)
             XCTAssertGreaterThan(
                 regexToggle.frame.minY,
                 searchQueryField.frame.maxY - 2,
-                "Compact iPhone search bar must wrap .* / Aa / counter onto a second row below the search field"
+                "Compact iPhone search bar must wrap .* / Recipes / Aa / counter onto a second row below the search field"
+            )
+            XCTAssertGreaterThan(
+                regexRecipesButton.frame.minY,
+                searchQueryField.frame.maxY - 2,
+                "Compact iPhone Regex Recipes button must sit cleanly on row 2 beside .*"
+            )
+            XCTAssertGreaterThanOrEqual(
+                regexRecipesButton.frame.width,
+                20,
+                "Compact iPhone Regex Recipes button must remain comfortably hittable (width: \(regexRecipesButton.frame.width))"
+            )
+            XCTAssertLessThanOrEqual(
+                regexRecipesButton.frame.maxX,
+                app.frame.maxX,
+                "Compact iPhone Regex Recipes button must stay within screen bounds"
+            )
+            XCTAssertLessThanOrEqual(
+                toggleReplaceButton.frame.maxX,
+                app.frame.maxX,
+                "Compact iPhone row 2 controls must not overflow screen bounds (replaceToggle maxX: \(toggleReplaceButton.frame.maxX), screen maxX: \(app.frame.maxX))"
             )
             XCTAssertGreaterThanOrEqual(
                 searchQueryField.frame.width,
@@ -675,10 +788,33 @@ final class AntiMarkiOSUITests: XCTestCase {
             )
         }
 
-        // Open Replace row and verify controls + capture screenshot
-        toggleReplaceButton.tap()
+        // UX-03: Select a Regex Replace recipe from the menu -> must activate .*, open Replace row, populate fields, and NEVER mutate document text!
+        regexRecipesButton.tap()
+        let duplicateBlankLinesItem = app.buttons[locale.duplicateBlankLinesRecipeTitle].firstMatch
+        XCTAssertTrue(
+            duplicateBlankLinesItem.waitForExistence(timeout: 5),
+            "Regex Recipes menu must expose localized '\(locale.duplicateBlankLinesRecipeTitle)'"
+        )
+        duplicateBlankLinesItem.tap()
+
         let replaceField = app.textFields["iosReplaceTemplateField"].firstMatch
-        XCTAssertTrue(replaceField.waitForExistence(timeout: 5), "Toggling replace row must display iosReplaceTemplateField")
+        XCTAssertTrue(
+            replaceField.waitForExistence(timeout: 5),
+            "Selecting a Replace Regex recipe must automatically reveal iosReplaceTemplateField"
+        )
+        XCTAssertTrue(
+            waitUntil({ ((searchQueryField.value as? String) ?? "").contains("(\\n\\n)\\n+") }, timeout: 5),
+            "Selecting duplicateBlankLines recipe must populate search query with (\\n\\n)\\n+ (actual: '\((searchQueryField.value as? String) ?? "")')"
+        )
+        XCTAssertTrue(
+            waitUntil({ ((replaceField.value as? String) ?? "") == "$1" }, timeout: 5),
+            "Selecting duplicateBlankLines recipe must populate replace field with $1 (actual: '\((replaceField.value as? String) ?? "")')"
+        )
+        XCTAssertEqual(
+            (editor.value as? String) ?? "",
+            textBeforeSearchAndRecipes,
+            "Selecting a Regex recipe must NEVER mutate the underlying document text"
+        )
         XCTAssertTrue(app.buttons["iosReplaceSingleButton"].firstMatch.exists)
         XCTAssertTrue(app.buttons["iosReplaceAllButton"].firstMatch.exists)
         if locale.screenshotPrefix.isEmpty {
@@ -699,6 +835,51 @@ final class AntiMarkiOSUITests: XCTestCase {
                 _ = doneButton.waitForNonExistence(timeout: 4)
             }
         }
+
+        // UX-04: Open bilingual In-App Help sheet from Format menu, switch to iPadOS Shortcuts chapter, verify `Globe + M`, capture screenshot, close cleanly
+        formatButtonForSearch.tap()
+        let helpMenuAction = app.buttons[locale.helpMenuTitle].firstMatch
+        XCTAssertTrue(
+            helpMenuAction.waitForExistence(timeout: 5),
+            "Format menu must expose localized '\(locale.helpMenuTitle)' button"
+        )
+        helpMenuAction.tap()
+        let helpNavBar = app.navigationBars[locale.helpSheetTitle].firstMatch
+        XCTAssertTrue(
+            helpNavBar.waitForExistence(timeout: 6),
+            "Tapping '\(locale.helpMenuTitle)' must present bilingual Help sheet titled '\(locale.helpSheetTitle)'"
+        )
+        let helpShortcutsTab = app.buttons["iosHelpChapter_ipad-shortcuts"].firstMatch
+        XCTAssertTrue(
+            waitUntil({ helpShortcutsTab.exists && helpShortcutsTab.frame.maxX <= app.frame.maxX && helpShortcutsTab.isHittable }, timeout: 5),
+            "Help sheet must display all chapters within screen bounds including selectable iPadOS Shortcuts pill (frame: \(helpShortcutsTab.frame), screen: \(app.frame))"
+        )
+        helpShortcutsTab.tap()
+        let helpSelectedTitle = app.staticTexts["iosHelpSelectedChapterTitle"].firstMatch
+        XCTAssertTrue(
+            waitUntil({ helpSelectedTitle.exists && helpSelectedTitle.label == locale.helpShortcutsChapterTitle }, timeout: 5),
+            "Selecting Shortcuts chapter must display '\(locale.helpShortcutsChapterTitle)' (actual: '\(helpSelectedTitle.label)')"
+        )
+        let globeMGuidance = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Globe + M'")).firstMatch
+        XCTAssertTrue(
+            globeMGuidance.waitForExistence(timeout: 5),
+            "Help Shortcuts chapter must document iPadOS 26+ 'Globe + M' top menu bar discovery"
+        )
+        if locale.screenshotPrefix.isEmpty {
+            captureScreenshot(named: "04c-help-sheet")
+        }
+        let helpCloseButton = app.buttons["iosHelpCloseButton"].firstMatch
+        XCTAssertTrue(waitUntilHittable(helpCloseButton, timeout: 5), "Help sheet must expose hittable Close button")
+        helpCloseButton.tap()
+        XCTAssertTrue(
+            helpNavBar.waitForNonExistence(timeout: 5),
+            "Tapping '\(locale.helpCloseTitle)' must dismiss the Help sheet cleanly"
+        )
+        XCTAssertEqual(
+            (editor.value as? String) ?? "",
+            textBeforeSearchAndRecipes,
+            "Opening and closing the Help sheet must never mutate document text"
+        )
 
         // 2c. M3 Agentic Workflow menu: insert YAML frontmatter & verify zero key leaks
         let agentButton = app.buttons["iosAgentMenuButton"].firstMatch
@@ -775,6 +956,8 @@ final class AntiMarkiOSUITests: XCTestCase {
             foldedBadge.waitForNonExistence(timeout: 5),
             "Tapping the folded status badge must unfold all sections and hide the badge"
         )
+        // Let iPadOS 26 Liquid Glass toolbar & WKWebView unfold settle before tapping the segmented control
+        RunLoop.current.run(until: Date().addingTimeInterval(0.35))
 
         // 3. Verify Pane Mode Switcher labels (localized, untruncated, no foreign locale leaks)
         let segmentedPicker = app.segmentedControls["iosPaneModePicker"].firstMatch

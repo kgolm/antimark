@@ -49,7 +49,9 @@ enum iOSKeyboardShortcutCatalog {
         .init(id: "fold.fold", key: "leftArrow", modifiers: "opt+cmd"),
         .init(id: "fold.unfold", key: "rightArrow", modifiers: "opt+cmd"),
         .init(id: "fold.foldAll", key: "leftArrow", modifiers: "opt+shift+cmd"),
-        .init(id: "fold.unfoldAll", key: "rightArrow", modifiers: "opt+shift+cmd")
+        .init(id: "fold.unfoldAll", key: "rightArrow", modifiers: "opt+shift+cmd"),
+        // Help
+        .init(id: "help.open", key: "?", modifiers: "cmd")
     ]
 }
 
@@ -416,6 +418,18 @@ private struct AntiMarkiOSCommands: Commands {
                 .keyboardShortcut(.rightArrow, modifiers: [.option, .shift, .command])
                 .disabled(editorActions == nil)
             }
+        }
+
+        // Help menu (`⌘?`, replaces empty default iPadOS Help menu)
+        CommandGroup(replacing: .help) {
+            Button(iOSL10n.string("help.menu.title")) {
+                if let editorActions {
+                    editorActions.presentHelp()
+                } else {
+                    iOSHelpModalPresenter.presentStandaloneHelpSheet()
+                }
+            }
+            .keyboardShortcut("?", modifiers: .command)
         }
     }
 }

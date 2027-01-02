@@ -222,6 +222,9 @@ struct iOSDocumentEditorView: View {
             .presentationDetents([.height(300)])
             .presentationDragIndicator(.visible)
         }
+        .sheet(isPresented: $controller.isPresentingHelpSheet) {
+            iOSHelpSheetView()
+        }
         .fileExporter(
             isPresented: $controller.isPresentingFileExporter,
             document: MarkdownDocument(text: document.text),
@@ -445,12 +448,34 @@ struct iOSDocumentEditorView: View {
             }
             .disabled(!isEditorVisible)
 
-            Button {
-                controller.applyFormatting(.heading2, documentText: &document.text)
+            Menu {
+                Button {
+                    controller.applyFormatting(.heading1, documentText: &document.text)
+                } label: {
+                    Label(iOSL10n.string("toolbar.heading1"), systemImage: "textformat.size.larger")
+                }
+                .disabled(!isEditorVisible)
+                .accessibilityIdentifier("iosFormatHeading1Button")
+
+                Button {
+                    controller.applyFormatting(.heading2, documentText: &document.text)
+                } label: {
+                    Label(iOSL10n.string("toolbar.heading"), systemImage: "textformat.size")
+                }
+                .disabled(!isEditorVisible)
+                .accessibilityIdentifier("iosFormatHeading2Button")
+
+                Button {
+                    controller.applyFormatting(.heading3, documentText: &document.text)
+                } label: {
+                    Label(iOSL10n.string("toolbar.heading3"), systemImage: "textformat.size.smaller")
+                }
+                .disabled(!isEditorVisible)
+                .accessibilityIdentifier("iosFormatHeading3Button")
             } label: {
-                Label(iOSL10n.string("toolbar.heading"), systemImage: "textformat.size")
+                Label(iOSL10n.string("toolbar.headingsMenu"), systemImage: "textformat.size")
             }
-            .disabled(!isEditorVisible)
+            .accessibilityIdentifier("iosHeadingsSubmenu")
 
             Button {
                 controller.applyFormatting(.checklist, documentText: &document.text)
@@ -471,6 +496,15 @@ struct iOSDocumentEditorView: View {
             Toggle(isOn: $controller.isSyntaxHighlightingEnabled) {
                 Label(iOSL10n.string("toolbar.syntaxHighlighting"), systemImage: "paintbrush")
             }
+
+            Divider()
+
+            Button {
+                controller.isPresentingHelpSheet = true
+            } label: {
+                Label(iOSL10n.string("toolbar.help"), systemImage: "questionmark.circle")
+            }
+            .accessibilityIdentifier("iosHelpMenuButton")
         } label: {
             Label(iOSL10n.string("toolbar.format"), systemImage: "textformat")
         }
@@ -787,6 +821,9 @@ struct iOSDocumentEditorView: View {
         }
         actions.unfoldAllSections = { [weak controller] in
             controller?.unfoldAllSections()
+        }
+        actions.presentHelp = { [weak controller] in
+            controller?.isPresentingHelpSheet = true
         }
     }
 
