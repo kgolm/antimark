@@ -99,6 +99,7 @@ struct DocumentIOTests {
         #expect(try Data(contentsOf: saved.fileURL) == pngData)
     }
 
+    #if os(macOS)
     @Test("ExportAdapterRegistry exports Markdown and reports unavailable Pandoc cleanly")
     func testsExportAdapters() throws {
         let tempDir = try makeTempDirectory()
@@ -120,6 +121,7 @@ struct DocumentIOTests {
             try unavailablePandoc.export(DocumentExportRequest(markdown: "# Hi", destinationURL: docxURL, format: .docx))
         }
     }
+    #endif
 
     @Test("Save As optionally copies sibling Attachments folder to a new directory and handles same-directory rename")
     func testsSaveAsWithOptionalAttachmentsCopy() throws {
@@ -239,6 +241,7 @@ struct DocumentIOTests {
         #expect(rewritten.contains("Attachments/spec.pdf)"))
     }
 
+    #if os(macOS)
     @Test("Mock PandocExportAdapter passes exact flags for DOCX (+reference-doc), self-contained HTML, and RTF")
     func mockPandocExportPassesExpectedFlags() throws {
         let tempDir = try makeTempDirectory()
@@ -396,6 +399,7 @@ struct DocumentIOTests {
             try exporter.export(DocumentExportRequest(markdown: "# Test", destinationURL: outURL, format: .docx))
         }
     }
+    #endif
 
     @Test("PDFKitImportAdapter extracts multi-page PDF raw text with clear page separators")
     func pdfKitImportsMultiPagePDF() throws {
@@ -420,6 +424,7 @@ struct DocumentIOTests {
         #expect(result.markdown.contains("Second page architecture notes."))
     }
 
+    #if os(macOS)
     @Test("Live Pandoc DOCX round-trip smoke test when pandoc is installed locally")
     func livePandocDocxRoundTripIfAvailable() throws {
         let exporter = PandocExportAdapter()
@@ -929,6 +934,7 @@ struct DocumentIOTests {
             }
         }
     }
+    #endif
 
     // MARK: - V1.3 Agent Context Bundle & PDF-Cleanup E2E Tests (V13-A3, V13-S3)
 
@@ -1155,6 +1161,7 @@ struct DocumentIOTests {
         #expect(store.load(for: .pages).referenceDocumentURL?.standardizedFileURL == pagesTemplate.standardizedFileURL)
     }
 
+    #if os(macOS)
     @Test("V14-C2: Real Pandoc DOCX export -> re-import -> extended TextToMarkdownCleaner round-trip preserves code & images cleanly")
     func pandocDocxRoundTripWithExtendedCleanerV14C2() throws {
         let exporter = PandocExportAdapter()
@@ -1234,6 +1241,7 @@ struct DocumentIOTests {
         proc.waitUntilExit()
         return String(data: data, encoding: .utf8) ?? ""
     }
+    #endif
 
     private func makeMockPagesAppBundle(
         in dir: URL,
@@ -1440,6 +1448,7 @@ struct DocumentIOTests {
         #expect(IncomingFileClassifier.classify(fileURL: binURL) == .unsupported(fileExtension: "bin", filename: "blob.bin"))
     }
 
+    #if os(macOS)
     @Test("V17-A1 (IO): ICloudDriveLocator resolves existing iCloud Drive directory and falls back cleanly when unavailable")
     func iCloudDriveLocatorFallbackV17A1() throws {
         let workspace = try makeTempDirectory()
@@ -1476,5 +1485,63 @@ struct DocumentIOTests {
         #expect(availableResolution == .available(fakeICloudDir))
         #expect(availableResolution.isICloudAvailable == true)
         #expect(availableResolution.directoryURL == fakeICloudDir)
+    }
+    #endif
+
+    @Test("V20-M1-3: Cross-platform adapter registries and App-Group ShareHandoffStore work cleanly with fallback and traversal protection")
+    func crossPlatformRegistriesAndAppGroupHandoffV20M13() throws {
+        let workspace = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: workspace) }
+
+        // 1. Default registries always provide Markdown export and PDFKit import on all Apple platforms
+        let exportRegistry = ExportAdapterRegistry()
+        #expect(exportRegistry.adapter(for: .markdown)?.identifier == "de.antimark.adapter.markdown")
+        #expect(exportRegistry.availableFormats.contains(.markdown))
+
+        let importRegistry = ImportAdapterRegistry()
+        #expect(importRegistry.adapter(for: .pdf)?.identifier == "de.antimark.adapter.pdfkit.import")
+
+        #if os(macOS)
+        #expect(exportRegistry.adapter(for: .docx)?.identifier == "de.antimark.adapter.pandoc.export")
+        #expect(exportRegistry.adapter(for: .pages)?.identifier == "de.antimark.adapter.pages.export")
+        #expect(importRegistry.adapter(for: .docx)?.identifier == "de.antimark.adapter.pandoc.import")
+        #expect(importRegistry.adapter(for: .pages)?.identifier == "de.antimark.adapter.pages.import")
+        #endif
+
+        // 2. App Group constant matches Team Q5T8G47UPB iOS/iPadOS configuration
+        #expect(ShareHandoffStore.appGroupIdentifier == "group.de.antimark.shared")
+
+        // 3. When App Group container resolves, payloads round-trip inside container + path traversal stays blocked
+        let fakeGroupContainer = workspace.appendingPathComponent("AppGroupContainer", isDirectory: true)
+        try FileManager.default.createDirectory(at: fakeGroupContainer, withIntermediateDirectories: true)
+
+        let groupStore = ShareHandoffStore.forAppGroup(
+            ShareHandoffStore.appGroupIdentifier,
+            containerURLProvider: { identifier in
+                #expect(identifier == "group.de.antimark.shared")
+                return fakeGroupContainer
+            }
+        )
+        #expect(groupStore.writeDirectory == fakeGroupContainer.appendingPathComponent(ShareHandoffStore.stagingDirectoryName, isDirectory: true))
+
+        let payload = ShareHandoffPayload(kind: .markdown, text: "# Shared from iPadOS")
+        let writtenURL = try groupStore.writePayload(payload)
+        let handoffURL = try #require(groupStore.makeHandoffURL(for: writtenURL))
+        let consumed = try groupStore.consumePayload(from: handoffURL)
+        #expect(consumed.text == "# Shared from iPadOS")
+        #expect(!FileManager.default.fileExists(atPath: writtenURL.path))
+
+        let traversalURL = URL(string: "antimark://share?file=%2Fetc%2Fpasswd")!
+        #expect(throws: ShareHandoffError.self) {
+            _ = try groupStore.resolveHandoffFileURL(from: traversalURL)
+        }
+
+        // 4. Negative Assertion: When App Group container is unavailable (nil), store falls back safely without crashing
+        let fallbackStore = ShareHandoffStore.forAppGroup(
+            ShareHandoffStore.appGroupIdentifier,
+            containerURLProvider: { _ in nil }
+        )
+        #expect(fallbackStore.writeDirectory == ShareHandoffStore.defaultTemporaryStagingDirectory)
+        #expect(fallbackStore.allowedBaseDirectories == [ShareHandoffStore.defaultTemporaryStagingDirectory])
     }
 }

@@ -1,0 +1,9 @@
+"shareExtension.sending" = "An AntiMark senden…";
+"shareExtension.close" = "Schließen";
+"shareExtension.error.empty" = "Nichts zum Teilen";
+"shareExtension.error.emptyDetail" = "Es wurde kein unterstützter Text, Link oder keine Markdown-Datei übergeben.";
+"shareExtension.error.unsupportedTypes.format" = "Nicht unterstützte geteilte Datentypen: %@";
+"shareExtension.error.openFailed" = "AntiMark konnte nicht geöffnet werden";
+"shareExtension.error.openFailedDetail" = "AntiMark konnte nicht automatisch geöffnet werden. Bitte stelle sicher, dass AntiMark installiert ist, und versuche es erneut.";
+"shareExtension.error.appGroupTitle" = "Geteilter Speicher nicht verfügbar";
+"shareExtension.error.appGroupDetail" = "Der gemeinsame App-Group-Container von AntiMark ist nicht verfügbar. Bitte installiere AntiMark neu oder prüfe die Signatur-Konfiguration.";

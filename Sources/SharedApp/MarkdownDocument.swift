@@ -4,6 +4,13 @@ import UniformTypeIdentifiers
 
 extension UTType {
     nonisolated static let markdownDocument = UTType(importedAs: "net.daringfireball.markdown", conformingTo: .plainText)
+    #if os(iOS)
+    nonisolated static let mdcDocument = UTType(importedAs: "de.antimark.mdc", conformingTo: .markdownDocument)
+    nonisolated static let promptDocument = UTType(importedAs: "de.antimark.prompt", conformingTo: .markdownDocument)
+    #else
+    nonisolated static let mdcDocument = UTType(filenameExtension: "mdc", conformingTo: .markdownDocument) ?? .markdownDocument
+    nonisolated static let promptDocument = UTType(filenameExtension: "prompt", conformingTo: .markdownDocument) ?? .markdownDocument
+    #endif
 }
 
 /// Thread-safe FIFO queue supplying initial Markdown text for new unsaved windows opened via
@@ -30,8 +37,17 @@ final class PendingDocumentTextQueue: Sendable {
 }
 
 struct MarkdownDocument: FileDocument {
-    static let readableContentTypes: [UTType] = [.markdownDocument, .plainText]
-    static let writableContentTypes: [UTType] = [.markdownDocument, .plainText]
+    static var readableContentTypes: [UTType] {
+        var types: [UTType] = [.markdownDocument, .mdcDocument, .promptDocument, .plainText, .utf8PlainText]
+        for ext in ["md", "markdown", "mdown", "mkd", "mdc", "prompt"] {
+            if let resolved = UTType(filenameExtension: ext), !types.contains(resolved) {
+                types.append(resolved)
+            }
+        }
+        return types
+    }
+
+    static let writableContentTypes: [UTType] = [.markdownDocument, .mdcDocument, .promptDocument, .plainText]
 
     var text: String
 

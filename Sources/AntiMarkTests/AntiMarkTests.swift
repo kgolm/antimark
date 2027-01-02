@@ -1216,8 +1216,8 @@ final class AntiMarkTests: XCTestCase {
     func testAboutBoxMetadataCopyrightAndEnglishTaglineV15A1() {
         let model = AboutPanelModel.fromBundle(.main)
         XCTAssertEqual(model.appName, "AntiMark")
-        XCTAssertEqual(model.version, "1.7.1")
-        XCTAssertEqual(model.build, "9")
+        XCTAssertEqual(model.version, "2.0.0")
+        XCTAssertEqual(model.build, "10")
         XCTAssertEqual(model.copyright, "© 2026 Kilian Golm")
         XCTAssertEqual(model.tagline, "A lean, native Markdown editor built for agentic workflows.")
         XCTAssertFalse(model.copyright.contains("All rights reserved"), "V15-A1: Legacy placeholder copyright must be replaced")
@@ -2266,11 +2266,11 @@ final class AntiMarkTests: XCTestCase {
         let appBundleURL = Bundle.main.bundleURL
         let appInfo = try XCTUnwrap(Bundle.main.infoDictionary)
 
-        // 1. Host app registers `antimark` custom URL scheme & version 1.7.1 / Build 9
+        // 1. Host app registers `antimark` custom URL scheme & version 2.0.0 / Build 10
         let appShortVersion = try XCTUnwrap(appInfo["CFBundleShortVersionString"] as? String)
         let appBuildVersion = try XCTUnwrap(appInfo["CFBundleVersion"] as? String)
-        XCTAssertEqual(appShortVersion, "1.7.1")
-        XCTAssertEqual(appBuildVersion, "9")
+        XCTAssertEqual(appShortVersion, "2.0.0")
+        XCTAssertEqual(appBuildVersion, "10")
 
         let urlTypes = try XCTUnwrap(appInfo["CFBundleURLTypes"] as? [[String: Any]])
         let registeredSchemes = urlTypes.flatMap { ($0["CFBundleURLSchemes"] as? [String]) ?? [] }

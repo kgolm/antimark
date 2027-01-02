@@ -169,6 +169,7 @@ public enum PandocMarkdownPreprocessor {
     }
 }
 
+#if os(macOS)
 /// Pandoc-backed exporter supporting Word (DOCX), Self-Contained HTML, and Rich Text (RTF).
 public struct PandocExportAdapter: DocumentExportAdapter {
     public let identifier = "de.antimark.adapter.pandoc.export"
@@ -656,3 +657,4 @@ public struct PandocImportAdapter: DocumentImportAdapter {
         }
     }
 }
+#endif

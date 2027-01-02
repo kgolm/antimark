@@ -6,6 +6,7 @@
 - **Sprache:** Kommunikation auf **Deutsch**, technische Fachbegriffe und Code/Kommentare auf **Englisch**.
 - **Know-how-Transfer:** Erkläre Architektur-Entscheidungen, Agentic-Coding-Muster (Loops, Harnesses, Verification-Gates) und relevante macOS/Swift-Konzepte knapp und präzise, damit der Auftraggeber den Workflow durchdringt und auf andere Toolchains übertragen kann.
 - **Kein Raten:** Bei fachlichen oder technischen Unklarheiten (z. B. Apple-Notizen-Exportformat, UI-Details) immer gezielt nachfragen, bevor Annahmen implementiert werden.
+- **Unabhängige QA:** Die QA-Rolle, Finding-Format und Abnahme-Empfehlung stehen in [`QA.md`](QA.md). Dev- und QA-Aufträge bleiben getrennt.
 
 ## 2. Technologie-Stack & Projekt-Setup
 - **Sprache & Framework:** Natives macOS-Projekt in **Swift** und **SwiftUI** (ergänzt durch AppKit-Bridging nur dort, wo macOS-Pasteboard oder NSTextView/WebView es erfordern).
@@ -24,6 +25,7 @@
   3. Relevante Dokumentation (`README.md`, `DECISIONS.md`, `STATUS.md`) aktuell ist.
 - **Test-First / Regression:** Für jedes Bugfix und jede Format-Eigenheit (insbesondere Apple-Notizen-Import/Export) ist vor bzw. mit der Implementierung ein automatisierter Regressionstest anzulegen.
 - **Echte End-to-End-Systemtests statt reiner Mocks (Pflicht vor Abnahme):** Sobald ein Feature externe Tools (`pandoc`, `WKWebView`, `PDFKit`), Dateiformate, Medien/Anhänge oder macOS-Plattform-Schnittstellen berührt, reichen Unit-Tests und CLI-Mocks allein **nicht** aus. Vor einer Abnahme müssen automatisierte E2E-Systemtests echte Ausgabedateien gegen realistische Golden-Master-Fixtures (inkl. realer Bilder, Anhänge, Leerzeichen/Umlaute) erzeugen, die resultierenden Artefakte inhaltlich inspizieren (z. B. `PDFAnnotation.url`, HTML-DOM/Base64, DOCX-ZIP-`rels`, RTF-`HYPERLINK`, extrahierte Dateien auf Disk + gerenderte Vorschau) und Teil von `scripts/verify.sh` sein.
+- **iOS-/iPadOS-UI-Gate (`AntiMarkiOS`, Pflicht vor Meilenstein-Abnahme):** Für `AntiMarkiOS` gilt verbindlich: **Kein Meilenstein ohne grüne XCUITests (`./scripts/verify-ios-ui.sh`) inklusive automatisch erzeugter Screenshots für mindestens ein kompaktes iPhone und ein iPad** (`AntiMarkiOSUITests`, bewusst getrennt vom schnellen Pre-Commit-Gate `./scripts/verify.sh`). Manuelles Klicken auf dem Simulator entfällt; manuelle Prüfungen beschränken sich auf echte Geräte (Ergonomie & Haptik), sobald die automatisierte Suite grün ist.
 
 ## 4. Token-Effizienz & Session-Kontinuität (Handover-Protokoll)
 - **Token-Disziplin:** Lies keine unnötigen Build-Artefakte oder riesige Logs komplett ein; filtere Compiler- und Testausgaben gezielt auf Fehler (`xcbeautify` oder `grep`). Halte Antworten strukturiert und frei von Fülltext.

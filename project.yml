@@ -3,6 +3,7 @@ options:
   bundleIdPrefix: de.antimark
   deploymentTarget:
     macOS: "26.0"
+    iOS: "26.0"
   xcodeVersion: "27.2"
   generateEmptyDirectories: true
 
@@ -42,6 +43,7 @@ targets:
     type: application
     platform: macOS
     sources:
+      - path: Sources/SharedApp
       - path: Sources/AntiMarkApp
     settings:
       base:
@@ -111,6 +113,200 @@ targets:
     dependencies:
       - target: AntiMark
 
+  AntiMarkiOS:
+    type: application
+    platform: iOS
+    deploymentTarget: "26.0"
+    sources:
+      - path: Sources/SharedApp
+      - path: Sources/AntiMarkiOS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: de.antimark.ios
+        PRODUCT_NAME: AntiMark
+        PRODUCT_MODULE_NAME: AntiMarkiOS
+        INFOPLIST_FILE: Sources/AntiMarkiOS/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Sources/AntiMarkiOS/AntiMarkiOS.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SUPPORTS_MACCATALYST: NO
+        IPHONEOS_DEPLOYMENT_TARGET: "26.0"
+        ENABLE_HARDENED_RUNTIME: NO
+        OTHER_CODE_SIGN_FLAGS: ""
+        CODE_SIGN_INJECT_BASE_ENTITLEMENTS: YES
+        PROVISIONING_PROFILE_SPECIFIER: ""
+        GENERATE_INFOPLIST_FILE: NO
+      configs:
+        Debug:
+          CODE_SIGN_STYLE: Automatic
+          CODE_SIGN_IDENTITY: "Apple Development"
+          DEVELOPMENT_TEAM: Q5T8G47UPB
+          "CODE_SIGN_STYLE[sdk=iphonesimulator*]": Manual
+          "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
+          "DEVELOPMENT_TEAM[sdk=iphonesimulator*]": ""
+        Release:
+          CODE_SIGN_STYLE: Automatic
+          CODE_SIGN_IDENTITY: "Apple Development"
+          DEVELOPMENT_TEAM: Q5T8G47UPB
+          "CODE_SIGN_STYLE[sdk=iphonesimulator*]": Manual
+          "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
+          "DEVELOPMENT_TEAM[sdk=iphonesimulator*]": ""
+        SignedRelease:
+          CODE_SIGN_STYLE: Automatic
+          CODE_SIGN_IDENTITY: "Apple Development"
+          DEVELOPMENT_TEAM: Q5T8G47UPB
+          CODE_SIGN_INJECT_BASE_ENTITLEMENTS: YES
+          "CODE_SIGN_STYLE[sdk=iphonesimulator*]": Manual
+          "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
+          "DEVELOPMENT_TEAM[sdk=iphonesimulator*]": ""
+    dependencies:
+      - package: AntiMarkKit
+        product: CoreMarkdown
+      - package: AntiMarkKit
+        product: DocumentIO
+      - target: AntiMarkiOSShareExtension
+        embed: true
+
+  AntiMarkiOSShareExtension:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "26.0"
+    sources:
+      - path: Sources/AntiMarkiOSShareExtension
+      - path: Sources/SharediOSShareExtension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: de.antimark.ios.ShareExtension
+        PRODUCT_NAME: AntiMarkiOSShareExtension
+        PRODUCT_MODULE_NAME: AntiMarkiOSShareExtension
+        INFOPLIST_FILE: Sources/AntiMarkiOSShareExtension/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Sources/AntiMarkiOSShareExtension/AntiMarkiOSShareExtension.entitlements
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SUPPORTS_MACCATALYST: NO
+        IPHONEOS_DEPLOYMENT_TARGET: "26.0"
+        ENABLE_HARDENED_RUNTIME: NO
+        OTHER_CODE_SIGN_FLAGS: ""
+        CODE_SIGN_INJECT_BASE_ENTITLEMENTS: YES
+        PROVISIONING_PROFILE_SPECIFIER: ""
+        GENERATE_INFOPLIST_FILE: NO
+        SKIP_INSTALL: YES
+      configs:
+        Debug:
+          CODE_SIGN_STYLE: Automatic
+          CODE_SIGN_IDENTITY: "Apple Development"
+          DEVELOPMENT_TEAM: Q5T8G47UPB
+          "CODE_SIGN_STYLE[sdk=iphonesimulator*]": Manual
+          "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
+          "DEVELOPMENT_TEAM[sdk=iphonesimulator*]": ""
+        Release:
+          CODE_SIGN_STYLE: Automatic
+          CODE_SIGN_IDENTITY: "Apple Development"
+          DEVELOPMENT_TEAM: Q5T8G47UPB
+          "CODE_SIGN_STYLE[sdk=iphonesimulator*]": Manual
+          "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
+          "DEVELOPMENT_TEAM[sdk=iphonesimulator*]": ""
+        SignedRelease:
+          CODE_SIGN_STYLE: Automatic
+          CODE_SIGN_IDENTITY: "Apple Development"
+          DEVELOPMENT_TEAM: Q5T8G47UPB
+          CODE_SIGN_INJECT_BASE_ENTITLEMENTS: YES
+          "CODE_SIGN_STYLE[sdk=iphonesimulator*]": Manual
+          "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
+          "DEVELOPMENT_TEAM[sdk=iphonesimulator*]": ""
+    dependencies:
+      - package: AntiMarkKit
+        product: DocumentIO
+
+  AntiMarkiOSTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "26.0"
+    sources:
+      - path: Sources/AntiMarkiOSTests
+      - path: Sources/SharediOSShareExtension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: de.antimark.ios.tests
+        GENERATE_INFOPLIST_FILE: YES
+        IPHONEOS_DEPLOYMENT_TARGET: "26.0"
+        ENABLE_HARDENED_RUNTIME: NO
+        OTHER_CODE_SIGN_FLAGS: ""
+        CODE_SIGN_INJECT_BASE_ENTITLEMENTS: YES
+        PROVISIONING_PROFILE_SPECIFIER: ""
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/AntiMark.app/AntiMark"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+      configs:
+        Debug:
+          CODE_SIGN_STYLE: Automatic
+          CODE_SIGN_IDENTITY: "Apple Development"
+          DEVELOPMENT_TEAM: Q5T8G47UPB
+          "CODE_SIGN_STYLE[sdk=iphonesimulator*]": Manual
+          "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
+          "DEVELOPMENT_TEAM[sdk=iphonesimulator*]": ""
+        Release:
+          CODE_SIGN_STYLE: Automatic
+          CODE_SIGN_IDENTITY: "Apple Development"
+          DEVELOPMENT_TEAM: Q5T8G47UPB
+          "CODE_SIGN_STYLE[sdk=iphonesimulator*]": Manual
+          "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
+          "DEVELOPMENT_TEAM[sdk=iphonesimulator*]": ""
+        SignedRelease:
+          CODE_SIGN_STYLE: Automatic
+          CODE_SIGN_IDENTITY: "Apple Development"
+          DEVELOPMENT_TEAM: Q5T8G47UPB
+          CODE_SIGN_INJECT_BASE_ENTITLEMENTS: YES
+          "CODE_SIGN_STYLE[sdk=iphonesimulator*]": Manual
+          "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
+          "DEVELOPMENT_TEAM[sdk=iphonesimulator*]": ""
+    dependencies:
+      - target: AntiMarkiOS
+      - package: AntiMarkKit
+        product: CoreMarkdown
+      - package: AntiMarkKit
+        product: DocumentIO
+
+  AntiMarkiOSUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "26.0"
+    sources:
+      - path: Sources/AntiMarkiOSUITests
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: de.antimark.ios.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: AntiMarkiOS
+        IPHONEOS_DEPLOYMENT_TARGET: "26.0"
+        ENABLE_HARDENED_RUNTIME: NO
+        OTHER_CODE_SIGN_FLAGS: ""
+        CODE_SIGN_INJECT_BASE_ENTITLEMENTS: YES
+        PROVISIONING_PROFILE_SPECIFIER: ""
+      configs:
+        Debug:
+          CODE_SIGN_STYLE: Automatic
+          CODE_SIGN_IDENTITY: "Apple Development"
+          DEVELOPMENT_TEAM: Q5T8G47UPB
+          "CODE_SIGN_STYLE[sdk=iphonesimulator*]": Manual
+          "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
+          "DEVELOPMENT_TEAM[sdk=iphonesimulator*]": ""
+        Release:
+          CODE_SIGN_STYLE: Automatic
+          CODE_SIGN_IDENTITY: "Apple Development"
+          DEVELOPMENT_TEAM: Q5T8G47UPB
+          "CODE_SIGN_STYLE[sdk=iphonesimulator*]": Manual
+          "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
+          "DEVELOPMENT_TEAM[sdk=iphonesimulator*]": ""
+        SignedRelease:
+          CODE_SIGN_STYLE: Automatic
+          CODE_SIGN_IDENTITY: "Apple Development"
+          DEVELOPMENT_TEAM: Q5T8G47UPB
+          CODE_SIGN_INJECT_BASE_ENTITLEMENTS: YES
+          "CODE_SIGN_STYLE[sdk=iphonesimulator*]": Manual
+          "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
+          "DEVELOPMENT_TEAM[sdk=iphonesimulator*]": ""
+    dependencies:
+      - target: AntiMarkiOS
+
 schemes:
   AntiMark:
     build:
@@ -125,3 +321,27 @@ schemes:
       targets:
         - AntiMarkTests
         - AntiMarkUITests
+
+  AntiMarkiOS:
+    build:
+      targets:
+        AntiMarkiOS: all
+        AntiMarkiOSTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - AntiMarkiOSTests
+
+  AntiMarkiOSUI:
+    build:
+      targets:
+        AntiMarkiOS: all
+        AntiMarkiOSUITests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - AntiMarkiOSUITests

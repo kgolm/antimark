@@ -135,6 +135,7 @@ public enum ShareHandoffError: Error, Sendable, Equatable, LocalizedError {
     case disallowedHandoffPath(String)
     case missingPayloadFile(String)
     case unreadablePayload(String)
+    case unavailableAppGroup(String)
 
     public var errorDescription: String? {
         localizedDescription(isGerman: Self.prefersGermanLocale)
@@ -151,6 +152,8 @@ public enum ShareHandoffError: Error, Sendable, Equatable, LocalizedError {
                 return "Die geteilte Übergabedatei wurde nicht gefunden: \(path)"
             case .unreadablePayload(let detail):
                 return "Die geteilten Daten konnten nicht gelesen werden: \(detail)"
+            case .unavailableAppGroup(let identifier):
+                return "Der gemeinsame App-Group-Container (\(identifier)) ist nicht verfügbar."
             }
         }
         switch self {
@@ -162,6 +165,8 @@ public enum ShareHandoffError: Error, Sendable, Equatable, LocalizedError {
             return "The shared handoff file could not be found: \(path)"
         case .unreadablePayload(let detail):
             return "The shared payload could not be read: \(detail)"
+        case .unavailableAppGroup(let identifier):
+            return "The shared App Group container (\(identifier)) is unavailable."
         }
     }
 
@@ -190,6 +195,8 @@ public struct ShareHandoffStore: Sendable {
     public static let fileQueryItemName = "file"
     public static let stagingDirectoryName = "AntiMarkShareHandoff"
     public static let extensionBundleIdentifier = "de.antimark.app.ShareExtension"
+    /// Shared App Group identifier used by sandboxed iOS/iPadOS App & Share Extension (Team Q5T8G47UPB).
+    public static let appGroupIdentifier = "group.de.antimark.shared"
 
     public let writeDirectory: URL
     public let allowedBaseDirectories: [URL]
@@ -202,13 +209,62 @@ public struct ShareHandoffStore: Sendable {
         self.allowedBaseDirectories = allowedBaseDirectories
     }
 
-    public static var defaultWriteDirectory: URL {
+    public static var defaultTemporaryStagingDirectory: URL {
         FileManager.default.temporaryDirectory
             .appendingPathComponent(stagingDirectoryName, isDirectory: true)
     }
 
+    /// Creates a `ShareHandoffStore` rooted strictly in the App Group container.
+    /// Throws `ShareHandoffError.unavailableAppGroup` when the container cannot be resolved
+    /// (preventing iOS Share Extensions from silently staging files into an unreachable private `tmp`).
+    public static func requireAppGroup(
+        _ identifier: String = ShareHandoffStore.appGroupIdentifier,
+        containerURLProvider: (String) -> URL? = {
+            FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0)
+        }
+    ) throws -> ShareHandoffStore {
+        guard let containerURL = containerURLProvider(identifier) else {
+            throw ShareHandoffError.unavailableAppGroup(identifier)
+        }
+        let groupStaging = containerURL.appendingPathComponent(stagingDirectoryName, isDirectory: true)
+        return ShareHandoffStore(
+            writeDirectory: groupStaging,
+            allowedBaseDirectories: [groupStaging]
+        )
+    }
+
+    /// Creates a `ShareHandoffStore` rooted in an App Group container when available,
+    /// falling back safely to temporary staging if the container cannot be resolved.
+    public static func forAppGroup(
+        _ identifier: String = ShareHandoffStore.appGroupIdentifier,
+        containerURLProvider: (String) -> URL? = {
+            FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0)
+        }
+    ) -> ShareHandoffStore {
+        if let containerURL = containerURLProvider(identifier) {
+            let groupStaging = containerURL.appendingPathComponent(stagingDirectoryName, isDirectory: true)
+            return ShareHandoffStore(
+                writeDirectory: groupStaging,
+                allowedBaseDirectories: [groupStaging, defaultTemporaryStagingDirectory]
+            )
+        }
+        return ShareHandoffStore(
+            writeDirectory: defaultTemporaryStagingDirectory,
+            allowedBaseDirectories: [defaultTemporaryStagingDirectory]
+        )
+    }
+
+    public static var defaultWriteDirectory: URL {
+        #if os(macOS)
+        return defaultTemporaryStagingDirectory
+        #else
+        return forAppGroup().writeDirectory
+        #endif
+    }
+
     public static var defaultAllowedBaseDirectories: [URL] {
-        var dirs: [URL] = [defaultWriteDirectory]
+        #if os(macOS)
+        var dirs: [URL] = [defaultTemporaryStagingDirectory]
         let home = FileManager.default.homeDirectoryForCurrentUser
         let extensionContainerTmp = home
             .appendingPathComponent("Library", isDirectory: true)
@@ -219,6 +275,9 @@ public struct ShareHandoffStore: Sendable {
             .appendingPathComponent(stagingDirectoryName, isDirectory: true)
         dirs.append(extensionContainerTmp)
         return dirs
+        #else
+        return forAppGroup().allowedBaseDirectories
+        #endif
     }
 
     /// Writes `payload` atomically as `<id>.json` inside `writeDirectory` and returns its file URL.
@@ -460,6 +519,7 @@ public struct OutgoingShareStagingStore: Sendable {
     }
 }
 
+#if os(macOS)
 /// Resolves the user's local macOS iCloud Drive folder (`~/Library/Mobile Documents/com~apple~CloudDocs`)
 /// with a deterministic fallback to a local directory when iCloud Drive is unavailable or signed out.
 public struct ICloudDriveLocator: Sendable {
@@ -524,4 +584,5 @@ public struct ICloudDriveLocator: Sendable {
         return .unavailable(fallbackDirectory: defaultLocalFallbackURL(homeDirectory: homeDirectory))
     }
 }
+#endif
 

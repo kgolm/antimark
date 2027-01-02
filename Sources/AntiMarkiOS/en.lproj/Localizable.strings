@@ -1,0 +1,125 @@
+/* Pane Modes & Toolbar */
+"pane.editor" = "Editor";
+"pane.split" = "Split";
+"pane.preview" = "Preview";
+"toolbar.viewMode" = "View Mode";
+"toolbar.undo" = "Undo";
+"toolbar.redo" = "Redo";
+"toolbar.format" = "Format";
+"toolbar.agent" = "Agent";
+"toolbar.bold" = "Bold";
+"toolbar.italic" = "Italic";
+"toolbar.strikethrough" = "Strikethrough";
+"toolbar.monospace" = "Monospace";
+"toolbar.heading1" = "Title (H1)";
+"toolbar.heading" = "Heading (H2)";
+"toolbar.heading3" = "Subheading (H3)";
+"toolbar.headingsMenu" = "Heading";
+"toolbar.help" = "Help";
+"toolbar.body" = "Body";
+"toolbar.checklist" = "Checklist";
+"toolbar.toggleChecklist" = "Toggle Checklist Item";
+"toolbar.bulletList" = "Bulleted List";
+"toolbar.numberedList" = "Numbered List";
+"toolbar.blockquote" = "Blockquote";
+"toolbar.link" = "Link";
+"toolbar.syntaxHighlighting" = "Syntax Highlighting";
+"toolbar.share" = "Share";
+"toolbar.done" = "Done";
+"toolbar.saveAs" = "Save As…";
+"toolbar.find" = "Find…";
+"toolbar.findAndReplace" = "Find & Replace…";
+
+/* Folding */
+"folding.menu" = "Folding";
+"folding.toggle" = "Toggle Fold at Cursor";
+"folding.fold" = "Fold Section";
+"folding.unfold" = "Unfold Section";
+"folding.foldAll" = "Fold All Sections";
+"folding.unfoldAll" = "Unfold All Sections";
+"status.folded.one" = "1 folded";
+"status.folded.many.format" = "%d folded";
+
+/* Agentic Workflows */
+"agent.insertFrontmatter" = "Insert YAML Frontmatter";
+"agent.insertTemplate" = "Insert Template";
+"agent.template.structuredPrompt" = "Structured Agent Prompt";
+"agent.template.preCodeTestMatrix" = "Pre-Code Test Matrix";
+"agent.template.agentSkillSkeleton" = "Agent Skill / Rule Skeleton";
+"agent.wrapXMLTag" = "Wrap in XML Tag";
+"agent.customXMLTag" = "Custom XML Tag…";
+"agent.customXMLTag.title" = "Wrap in Custom XML Tag";
+"agent.customXMLTag.message" = "Enter a valid XML tag name (letters, digits, hyphens, underscores).";
+"agent.customXMLTag.placeholder" = "context";
+"agent.customXMLTag.wrap" = "Wrap";
+"agent.customXMLTag.invalid.format" = "Invalid XML tag name: '%@'. Use letters, digits, hyphens, or underscores.";
+"agent.cleanUpMarkdown" = "Clean Up Text to Markdown";
+"agent.copyXMLContext" = "Copy as Agent XML Context";
+"status.frontmatter.exists" = "YAML frontmatter already present";
+"status.copiedXML.format" = "Copied Agent XML (%d chars · ~%d tokens)";
+"status.savedCopy.format" = "Saved copy: %@";
+
+/* Search & Replace */
+"search.placeholder" = "Find in Markdown…";
+"search.replace.placeholder" = "Replace with…";
+"search.replaceRegex.placeholder" = "Replace ($1, $2…)";
+"search.replace.button" = "Replace";
+"search.replaceAll.button" = "All";
+"search.invalidRegex" = "Invalid regex";
+"search.zeroMatches" = "0 matches";
+"search.matchIndex.format" = "%d / %d";
+"search.matchCount.format" = "%d matches";
+"search.next" = "Find Next";
+"search.previous" = "Find Previous";
+"search.close" = "Close Search";
+"search.regexRecipes" = "Regex Recipes";
+"search.recipe.duplicateBlankLines" = "Remove Duplicate Blank Lines";
+"search.recipe.trailingWhitespace" = "Strip Trailing Whitespace";
+"search.recipe.markdownLinks" = "Find Markdown Links";
+"search.recipe.openCheckboxes" = "Find Open Checkboxes";
+"search.recipe.xmlTags" = "Find XML Tags";
+"search.recipe.bulletToChecklist" = "Bullet List → Checklist";
+"search.recipe.demoteHeadings" = "Demote Headings (H1–H5 → H2–H6)";
+
+/* Share Formats & Incoming Handoff */
+"share.markdownText" = "Markdown (Text)";
+"share.markdownFile" = "Markdown File (.md)";
+"share.richText" = "Rich Text / HTML";
+"share.pdf" = "PDF (.pdf)";
+"share.agentXML" = "Agent Context Bundle (.xml)";
+"share.progress.format" = "Preparing %@…";
+"share.failed.format" = "Could not prepare document for sharing: %@";
+"saveAs.failed.format" = "Could not save a copy: %@";
+"saveAs.sheet.title" = "Save As…";
+"saveAs.sheet.filename" = "Filename";
+"saveAs.sheet.filenamePlaceholder" = "Document name";
+"saveAs.sheet.extension" = "File Extension";
+"saveAs.sheet.preview" = "Target file";
+"saveAs.sheet.continue" = "Continue…";
+"share.incoming.failed.format" = "Could not import shared content: %@";
+"share.incoming.openUnstable" = "The shared document could not stay open.";
+"share.incoming.unsupported.format" = "'%@' (%@) is not supported directly by AntiMark.";
+
+/* Hardware Keyboard Menu Titles */
+"menu.file" = "File";
+"menu.find" = "Find";
+"menu.format" = "Format";
+"menu.agent" = "Agent";
+"menu.view" = "View";
+"menu.view.togglePreview" = "Toggle Preview Pane";
+
+/* Status Bar & Diagnostics */
+"status.summary.format" = "%d words · %d chars · %d lines";
+"status.yaml.oneIssue" = "1 YAML Issue";
+"status.yaml.manyIssues.format" = "%d YAML Issues";
+"status.yaml.popoverTitle" = "YAML Frontmatter Hints";
+"status.yaml.line.format" = "Line %d";
+
+/* Common */
+"common.ok" = "OK";
+"common.cancel" = "Cancel";
+
+/* In-App Help */
+"help.menu.title" = "AntiMark Help";
+"help.sheet.title" = "AntiMark Help";
+"help.sheet.close" = "Close";
